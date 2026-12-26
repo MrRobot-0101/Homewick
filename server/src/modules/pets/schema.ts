@@ -290,4 +290,13 @@ export const petMigrations: Migration[] = [
     id: 'pets-004-last-dose-index',
     sql: `CREATE INDEX IF NOT EXISTS pets_doses_last ON pets_doses (med_id, status, date);`,
   },
+  {
+    // Who recorded a dose (not always who gave it), and whether a child put themselves down for a swapped walk.
+    // Columns only: doses already stored have no recorder, and stored swaps count as arranged for them.
+    id: 'pets-005-who-recorded',
+    sql: `
+      ALTER TABLE pets_doses ADD COLUMN recorded_by TEXT;
+      ALTER TABLE pets_walk_swaps ADD COLUMN taken_on INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

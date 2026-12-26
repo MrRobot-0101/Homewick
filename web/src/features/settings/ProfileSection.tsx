@@ -9,6 +9,7 @@ import { useSignOutWarning } from './signOutWarning';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, SWATCHES, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { SettingsSection } from './SettingsSection';
+import { changedFields } from './draft';
 import { FormGroup, Notice, Panel, Pill, PinField, SaveRow, pinProblem, useDraft } from './components';
 import { DevicesSection } from './DevicesSection';
 import { ForgetChoice } from './ForgetChoice';
@@ -70,7 +71,9 @@ function DetailsForm({ me }: { me: Member }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (nameError || birthdayError) return;
-    save.mutate({ name: d.name.trim(), avatar: d.avatar, color: d.color, birthday: d.birthday || null });
+    // Only what was changed here, so correcting a name does not undo a colour chosen elsewhere in the meantime.
+    const { name, birthday, ...look } = changedFields(source, d);
+    save.mutate({ ...look, ...(name === undefined ? {} : { name: name.trim() }), ...(birthday === undefined ? {} : { birthday: birthday || null }) });
   }
 
   return (

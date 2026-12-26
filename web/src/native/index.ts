@@ -30,7 +30,7 @@
 import { queryClient } from '../lib/queryClient';
 import { accessHeaderNames, installAccessHeaders } from './accessHeaders';
 import { capacitor, guard, isNative, plugins, warn } from './capacitor';
-import { applyLocationSharing, initLocation, refreshLocationSharing, reportLocationNow } from './location';
+import { applyLocationPrefs, applyLocationSharing, initLocation, refreshLocationSharing, reportLocationNow } from './location';
 import {
   cancelAllReminders,
   lastReminderSyncAt,
@@ -126,12 +126,12 @@ function followAppData(): void {
       }
 
       if (topic === 'locations' && Array.isArray(key) && key[1] === 'prefs' && action === 'success') {
-        const prefs = event.query.state.data as { sharing?: boolean } | undefined;
+        const prefs = event.query.state.data as { sharing?: boolean; pausedUntil?: string | null } | undefined;
         if (typeof prefs?.sharing !== 'boolean') return;
         // false → true while the app is open means the switch in Settings was just turned on.
         const switchedOn = sharing === false && prefs.sharing;
         sharing = prefs.sharing;
-        void applyLocationSharing(prefs.sharing, switchedOn);
+        void applyLocationPrefs(prefs, switchedOn);
         return;
       }
 

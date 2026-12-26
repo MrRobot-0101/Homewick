@@ -65,6 +65,8 @@ export interface MoneyIncome {
   payDay: number | null;
   /** The next pay date, when Homewick can work it out. */
   nextDate: IsoDate | null;
+  /** The first pay date, while it is still to come (nothing is counted before that month). */
+  startsOn?: IsoDate | null;
   /** Normalised to a month. */
   monthly: number;
   notes: string;
@@ -214,11 +216,13 @@ export interface MoneyPriceChange {
   upcoming: boolean;
   /** "tracked" = entered in Money; "renewed" = taken from the renewal's own "renewed" history. */
   source: 'tracked' | 'renewed';
+  /** Only in the answer to recording a change: whether it became the price now. */
+  priceUpdated?: boolean;
 }
 /**
  * POST /api/money/price-changes → MoneyPriceChange. Give exactly one of newAmount, increaseAmount or increasePercent
  * (the last two may be negative for a price cut). A date in the past or today is recorded as history and
- * updates the price now; a future date is applied automatically on the day.
+ * updates the price now, unless a later change is on record; a future date is applied automatically on the day.
  * DELETE /api/money/price-changes/:id → { ok: true }
  */
 export interface MoneyPriceChangeInput {
@@ -516,6 +520,8 @@ export interface MoneySubscriptionsView {
   reviewDue: number;
   /** Free trials still running (in `items`, but not in the totals): what they will cost a month once they turn into paid ones. */
   trials?: { count: number; monthlyAfter: number };
+  /** First payment still to come (in `items`, but not in the totals). */
+  notStarted?: { count: number; monthlyAfter: number };
 }
 
 /* ─────────────────────── Contracts and price-increase tracking ─────────────── */
@@ -677,6 +683,8 @@ export interface RunningCosts {
   undated: MoneyCommitment[];
   /** Free trials still running: not part of any figure above until the day they start being paid for. */
   trials?: MoneyCommitment[];
+  /** Regular costs whose first payment is still to come: not part of any figure above until then. */
+  notStarted?: MoneyCommitment[];
   /** Costs left out: marked "do not count", covered by a regular payment, the same bill as another, or part of another. */
   notCounted: {
     ref: MoneyCostRef;

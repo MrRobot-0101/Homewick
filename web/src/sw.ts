@@ -27,11 +27,13 @@ import {
   SHARE_NAME_HEADER,
   SHARE_PREFIX,
   SHARE_TARGET_PATH,
+  WAIT_FOR_SERVER_HEADER,
   urlBase64ToUint8Array,
   type NavigateMessage,
 } from './pwa/shared';
 import { answerEndsCopy, apiRequestIsCacheable, copyToKeep, copyToServe, endsAtUpdate, responseIsCacheable } from './pwa/cachePolicy';
 import { reconcileAlbumCopies } from './pwa/albumCopies';
+import { inTurn } from './pwa/noticeTurns';
 
 import {
   ACT_TIMEOUT_MS,
@@ -153,15 +155,13 @@ const checkedPhotos = {
   },
 };
 
-registerRoute(
-  ({ url, request, sameOrigin }) =>
-    sameOrigin && apiRequestIsCacheable({ method: request.method, pathname: url.pathname, destination: request.destination, accept: request.headers.get('accept') }),
-  new NetworkFirst({
-    cacheName: API_CACHE,
-    networkTimeoutSeconds: 4,
-    plugins: [tidyCopies, sameSession, okOnly, markCopies, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })],
-  }),
-);
+const apiRead = ({ url, request, sameOrigin }: { url: URL; request: Request; sameOrigin: boolean }): boolean =>
+  sameOrigin && apiRequestIsCacheable({ method: request.method, pathname: url.pathname, destination: request.destination, accept: request.headers.get('accept') });
+const apiPlugins = [tidyCopies, sameSession, okOnly, markCopies, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })];
+
+// The page knows the kept copy is out of date (see lib/api): the server is given longer before the copy is used.
+registerRoute((args) => apiRead(args) && args.request.headers.has(WAIT_FOR_SERVER_HEADER), new NetworkFirst({ cacheName: API_CACHE, networkTimeoutSeconds: 12, plugins: apiPlugins }));
+registerRoute(apiRead, new NetworkFirst({ cacheName: API_CACHE, networkTimeoutSeconds: 4, plugins: apiPlugins }));
 
 // Photo thumbnails and display-size renditions never change once written, but who may see them can, so the server is
 // asked first (the browser's own cache answers while the server lets it) and the copy is for when there is no
@@ -227,8 +227,8 @@ const pushPorts: PushPorts = {
   get maxActions() {
     return maxActions();
   },
-  show: (title, options) => self.registration.showNotification(title, options as NotificationOptions),
-  list: async () => (await self.registration.getNotifications()).map(wrap),
+  show: (title, options) => inTurn(() => self.registration.showNotification(title, options as NotificationOptions)),
+  list: async () => (await inTurn(() => self.registration.getNotifications())).map(wrap),
   windowVisible: async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some((c) => c.visibilityState === 'visible'),
   setBadge: async (count) => {
     const nav = self.navigator as WorkerNavigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
@@ -280,7 +280,7 @@ self.addEventListener('notificationclick', (event) => {
     },
     // Not after everything has been taken down (someone signed out while the press was on its way).
     show: async (title, options) => {
-      if (swept === since) await self.registration.showNotification(title, options as NotificationOptions);
+      if (swept === since) await inTurn(() => self.registration.showNotification(title, options as NotificationOptions));
     },
     open: openFromNotification,
   };

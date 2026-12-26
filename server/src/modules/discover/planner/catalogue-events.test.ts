@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CatalogueEventsStatus, LocalEvent } from '@homewick/shared';
 import { addDays, localDate, weekday } from '../../../core/util.js';
-import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { categorise } from '../events/model.js';
 import { catalogueEvent } from './catalogue-events.js';
 import { BLACKPOOL } from './fixtures.js';
@@ -103,6 +103,20 @@ describe('catalogue items as Discover listings', () => {
   });
 });
 
+describe('a listing that cannot be used as it stands', () => {
+  it('does not stop the others: an end with no day after it is left off, and an unknown category is passed over', async () => {
+    const t = await appWith('on');
+    const odd = dt('7', 'Open Ended Display', { allDay: true, start: saturday(), end: '9999-12-31', categories: ['constructor'], status: 'constructor' as never });
+    stub(() => [odd, ...items()]);
+    expect((await t.api('POST', '/api/discover/catalogue/refresh', { force: true })).status).toBe(200);
+    const events = (await t.api('GET', '/api/discover/local')).body.events as LocalEvent[];
+    expect(byTitle(events, 'Open Ended Display')).toMatchObject({ endDate: saturday(), status: 'scheduled' });
+    expect(byTitle(events, 'Lantern Walk')).toBeTruthy();
+    vi.unstubAllGlobals();
+    await t.close();
+  });
+});
+
 describe('categories for listings that carry none (the same rules as the catalogue)', () => {
   const cats = (title: string, tags: string[] = []) => categorise({ title, tags, allDay: false, startTime: '10:00' }).categories;
   it.each([
@@ -183,7 +197,7 @@ describe('Discover on Homewick Cloud with the catalogue switched on', () => {
   });
 
   it('puts in calendar feeds only listings whose provider allows them to leave the server', async () => {
-    const feeds = (await t.api('GET', '/api/discover/feeds')).body;
+    const feeds = (await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).body;
     const path = (feeds.household[0].url as string).replace(/^https?:\/\/[^/]+/, '');
     const ics = (await t.app.inject({ method: 'GET', url: path })).body.replace(/\r\n[ \t]/g, '');
     expect(ics).toContain('SUMMARY:Toddler Rhyme Time');

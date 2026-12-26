@@ -167,6 +167,30 @@ export function createActivity(app: FastifyInstance) {
         app.log.error({ err, module: entry?.module }, 'activity: could not record');
       }
     },
+    restrict({ module, recordIds = [], url }, to) {
+      try {
+        const v = normaliseVisibility(to, module);
+        const rows = db
+          .prepare('SELECT * FROM platform_activity WHERE module = ? AND (record_id IN (SELECT value FROM json_each(?)) OR url = ?)')
+          .all(module, JSON.stringify(recordIds), url ?? null) as Row[];
+        const narrow = db.prepare('UPDATE platform_activity SET admin_only = ?, adult_only = ?, hidden_from = ?, member_ids = ? WHERE id = ?');
+        db.transaction(() => {
+          for (const r of rows) {
+            const was = visibilityOf(r);
+            let named = was.memberIds ?? [];
+            if (v.memberIds.length) {
+              named = named.length ? named.filter((id) => v.memberIds.includes(id)) : v.memberIds;
+              // An empty list means everyone.
+              if (!named.length) named = ['nobody'];
+            }
+            narrow.run(was.adminOnly || v.adminOnly ? 1 : 0, was.adultOnly || v.adultOnly ? 1 : 0, JSON.stringify([...new Set([...(was.hiddenFrom ?? []), ...v.hiddenFrom])]), JSON.stringify(named), r.id);
+          }
+        })();
+        if (rows.length) app.bus.publish('activity');
+      } catch (err) {
+        app.log.error({ err, module }, 'activity: could not narrow earlier lines');
+      }
+    },
   };
 
   /** One page for `viewer`, newest first. The cursor is the position of the last entry returned. */

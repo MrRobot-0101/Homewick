@@ -8,7 +8,8 @@
  * the route again. Requests without the header are untouched, so older apps behave as before.
  *
  * - Only signed-in writes (`POST`, `PUT`, `PATCH`, `DELETE`) to the addresses the outbox sends to
- *   (`REMEMBERED`: list items, chore ticks, pet feeds) are remembered, and only successful ones (2xx).
+ *   (`REMEMBERED`: list items, chore ticks, pet feeds, photo and file uploads) are remembered, and only
+ *   successful ones (2xx).
  *   A refused request changed nothing, so running it again is safe. Answers from anywhere else (sign-in,
  *   devices, invites) can carry tokens, so they are never stored, even if a client sends an id.
  * - An id belongs to whoever first sent it (the member, or the wall display's session) and to that
@@ -41,6 +42,14 @@ export const idempotencyMigrations: Migration[] = [
   },
 ];
 
+/**
+ * One person's (or wall display's) newest answers that are kept, far more than a phone holds back while offline. Trimmed
+ * every `TRIM_EVERY` new ones, so there can be that many more for a while.
+ */
+export const KEEP_PER_OWNER = 2000;
+const TRIM_EVERY = 100;
+/** Longer addresses than any the app sends are not remembered. */
+const MAX_URL_CHARS = 512;
 /** Answers bigger than this are not kept word for word; a repeat gets the status and an empty body. */
 const MAX_BODY_CHARS = 256 * 1024;
 /** A copy still "in progress" after this long is assumed lost (the connection dropped mid-way). */
@@ -61,11 +70,16 @@ interface LogRow {
   created_at: string;
 }
 
-/** The addresses the outbox writes to. Their answers carry no secrets, so they are safe to keep. */
+/**
+ * The addresses the outbox writes to, and the two the upload queues send files to (a lost answer must not add a
+ * photo or a file twice). Their answers carry no secrets, so they are safe to keep.
+ */
 const REMEMBERED = [
   /^\/api\/lists\/[^/]+\/items(?:\/[^/]+)?$/,
   /^\/api\/chores\/[^/]+\/complete$/,
   /^\/api\/pets\/meals\/[^/]+\/fed$/,
+  /^\/api\/attachments$/,
+  /^\/api\/albums\/[^/]+\/photos$/,
 ];
 export const isRemembered = (path: string): boolean => REMEMBERED.some((r) => r.test(path));
 
@@ -86,6 +100,14 @@ export function registerIdempotency(app: FastifyInstance): void {
       `INSERT OR IGNORE INTO request_log (id, who, method, url, status, content_type, body, created_at)
        VALUES (@id, @who, @method, @url, @status, @content_type, @body, @created_at)`,
     ),
+    trim: db.prepare('DELETE FROM request_log WHERE rowid IN (SELECT rowid FROM request_log WHERE who = ? ORDER BY rowid DESC LIMIT -1 OFFSET ?)'),
+  };
+  /** Owner → answers stored since theirs were last trimmed. */
+  const sinceTrim = new Map<string, number>();
+  const trim = (who: string) => {
+    const n = sinceTrim.get(who) ?? TRIM_EVERY;
+    if (n >= TRIM_EVERY) q.trim.run(who, KEEP_PER_OWNER);
+    sinceTrim.set(who, n >= TRIM_EVERY ? 1 : n + 1);
   };
   /** Request id → when its first copy started. */
   const inFlight = new Map<string, number>();
@@ -130,7 +152,7 @@ export function registerIdempotency(app: FastifyInstance): void {
       return reply.send(seen.body ?? '');
     }
     // Anywhere else the id is checked (above) but the answer is not kept.
-    if (!isRemembered(path)) return;
+    if (!isRemembered(path) || req.url.length > MAX_URL_CHARS) return;
 
     const started = inFlight.get(id);
     if (started !== undefined && Date.now() - started < IN_FLIGHT_LIMIT_MS) {
@@ -160,6 +182,7 @@ export function registerIdempotency(app: FastifyInstance): void {
         body,
         created_at: new Date().toISOString(),
       });
+      trim(p.who);
       prune();
     } catch (err) {
       // The change itself is done; failing to remember it only loses the protection against a repeat.

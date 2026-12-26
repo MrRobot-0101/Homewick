@@ -10,6 +10,7 @@ import { UsagePanel } from './UsagePanel';
 import { ChildrenChatsPanel } from './ChildrenChatsPanel';
 import { CloudPanel } from './CloudPanel';
 import { ConsentPanel } from './EmberConsent';
+import { isRefusal } from '../../lib/api';
 import './ember-admin.css';
 
 const JUMPS: [string, string][] = [
@@ -31,7 +32,7 @@ const JUMPS: [string, string][] = [
 export function EmberAdminSection() {
   const q = useEmberAdmin();
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const s = q.data;
   return (
     <>

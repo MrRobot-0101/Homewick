@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import QRCode from 'qrcode';
 import { Check, CircleAlert, Copy, Eye, EyeOff, Info, Lock, Share2 } from 'lucide-react';
 import { Button, Card, IconButton, Spinner, TextInput, toast } from '../../ui';
+import { rebase } from './draft';
 
 /* ───────── Hooks ───────── */
 
@@ -32,16 +33,16 @@ export interface Draft<T> {
 }
 
 /**
- * Editable copy of server data. Follows `source` while untouched, but keeps the
- * user's edits if the data is refetched underneath them (realtime updates).
+ * Editable copy of server data. Each field follows `source` while untouched; the
+ * user's own edits are kept if the data is refetched underneath them (realtime updates).
  */
 export function useDraft<T extends object>(source: T): Draft<T> {
   const sourceKey = JSON.stringify(source);
   const [draft, setDraft] = useState(source);
-  const [baseKey, setBaseKey] = useState(sourceKey);
-  if (sourceKey !== baseKey) {
-    if (JSON.stringify(draft) === baseKey) setDraft(source);
-    setBaseKey(sourceKey);
+  const [base, setBase] = useState(source);
+  if (sourceKey !== JSON.stringify(base)) {
+    setDraft((d) => rebase(d, base, source));
+    setBase(source);
   }
   return {
     value: draft,

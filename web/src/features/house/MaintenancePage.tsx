@@ -8,6 +8,7 @@ import { Button, Chip, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock,
 import { houseApi, useAct, useContacts, useJobTemplates, useJobs } from './api';
 import { fromNumber, inDays, intervalText, longDate, money, orNull, pounds, shortDate, toNumber, useToday } from './format';
 import { DateField, FieldRow, HousePage, IconTile, LoadError, MoneyField, NotesField, Pill, SelectField, SheetFooter, TextField, useFields, type Tone } from './parts';
+import { isRefusal } from '../../lib/api';
 
 const ICONS = ['🔧', '🔥', '🚨', '🧹', '🍂', '🌱', '🚿', '⚡', '🏠', '🪟', '🧺', '🪜', '🚪', '🧯', '🌡️', '🪴'];
 const INTERVALS = [
@@ -389,7 +390,7 @@ export function MaintenancePage() {
     >
       {query.isPending ? (
         <LoadingBlock label="Loading the jobs…" />
-      ) : query.isError || !jobs ? (
+      ) : !jobs || isRefusal(query.error) ? (
         <LoadError what="the maintenance jobs" error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>

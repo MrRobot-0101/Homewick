@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Search } from 'lucide-react';
 import clsx from 'clsx';
@@ -18,6 +18,10 @@ const TYPES: { value: VehicleType; label: string }[] = [
   { value: 'other', label: 'Something else' },
 ];
 const isRegDate = (text: string): boolean => /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/.test(text);
+/** A registration as the server keeps it: capitals and numbers only. */
+const plain = (registration: string): string => registration.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** The boxes a DVLA look-up can fill in. */
+const LOOKED_UP = ['nickname', 'make', 'colour', 'year', 'firstRegistered', 'vehicleType', 'fuel'] as const;
 
 interface Draft {
   nickname: string;
@@ -105,6 +109,8 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
   const refresh = useAct(calls.dvlaRefresh);
   const [d, setD] = useState<Draft>(blank);
   const [found, setFound] = useState<Extract<DvlaLookup, { ok: true }> | null>(null);
+  /** What the look-up put in each box, and what was there before it. */
+  const filled = useRef<Partial<Record<(typeof LOOKED_UP)[number], { was: unknown; now: unknown }>>>({});
   const [lookupNote, setLookupNote] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [showSensors, setShowSensors] = useState(false);
@@ -115,6 +121,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
     if (!open) return;
     setD(vehicle ? fromVehicle(vehicle) : blank);
     setFound(null);
+    filled.current = {};
     setLookupNote(null);
     setShowErrors(false);
     setShowSensors(Boolean(vehicle && (vehicle.sensors.battery || vehicle.sensors.charging)));
@@ -157,19 +164,39 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
           return;
         }
         setFound(res);
-        setD((x) => ({
-          ...x,
-          registration: res.registration,
-          make: x.make || res.make,
-          colour: x.colour || res.colour,
-          year: x.year || str(res.year),
-          firstRegistered: x.firstRegistered || res.firstRegistered || '',
-          vehicleType: vehicle ? x.vehicleType : (res.vehicleType ?? x.vehicleType),
-          fuel: vehicle ? x.fuel : (res.fuel ?? x.fuel),
-          nickname: x.nickname || res.make,
-        }));
+        setD((x) => {
+          const next: Draft = {
+            ...x,
+            registration: res.registration,
+            make: x.make || res.make,
+            colour: x.colour || res.colour,
+            year: x.year || str(res.year),
+            firstRegistered: x.firstRegistered || res.firstRegistered || '',
+            vehicleType: vehicle ? x.vehicleType : (res.vehicleType ?? x.vehicleType),
+            fuel: vehicle ? x.fuel : (res.fuel ?? x.fuel),
+            nickname: x.nickname || res.make,
+          };
+          for (const key of LOOKED_UP) if (next[key] !== x[key]) filled.current[key] = { was: x[key], now: next[key] };
+          return next;
+        });
       },
       onError: (e) => setLookupNote(e instanceof Error ? e.message : 'Something went wrong'),
+    });
+  };
+
+  /** A different registration from the one looked up: what that look-up filled in belongs to the other car. */
+  const typeRegistration = (registration: string) => {
+    if (!found || plain(registration) === found.registration) return set({ registration });
+    const took = filled.current;
+    filled.current = {};
+    setFound(null);
+    setD((x) => {
+      const next: Draft = { ...x, registration };
+      for (const key of LOOKED_UP) {
+        const box = took[key];
+        if (box && x[key] === box.now) Object.assign(next, { [key]: box.was });
+      }
+      return next;
     });
   };
 
@@ -206,6 +233,13 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
           onSuccess: () => {
             toast('Saved', 'success');
             onClose();
+            // A new registration: ask DVLA about it now, as after adding a car.
+            // The answer is told even if this page has been left meanwhile.
+            if (dvla && input.registration && plain(input.registration) !== vehicle.registration)
+              void refresh.mutateAsync(vehicle.id).then(
+                (checked) => checked.dvlaCleared && toast(checked.dvlaCleared, 'info'),
+                (err: unknown) => toast(`Saved, but DVLA could not check the new registration. The car’s details and dates have been kept. ${err instanceof Error ? err.message : ''}`.trim(), 'error'),
+              );
           },
           onError: toastError,
         },
@@ -248,7 +282,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
         <div className="veh-form__row">
           <Field label="Registration" hint={dvla ? undefined : 'Optional'}>
             <span className="veh-lookup">
-              <TextInput value={d.registration} onChange={(e) => set({ registration: e.target.value.toUpperCase() })} placeholder="AB12 CDE" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+              <TextInput value={d.registration} onChange={(e) => typeRegistration(e.target.value.toUpperCase())} placeholder="AB12 CDE" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
               {dvla && (
                 <Button icon={<Search size={16} />} onClick={doLookup} loading={lookup.isPending} disabled={d.registration.trim().length < 2}>
                   Look up

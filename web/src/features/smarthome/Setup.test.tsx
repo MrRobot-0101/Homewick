@@ -25,6 +25,8 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PermissionsCard as AccessPermissions } from './Access';
 import { HistoryCard, PermissionsCard } from './Setup';
+import { setSessionOwner } from '../../lib/sessionOwner';
+import { useLightCommand, usePatchThing } from './api';
 
 let sent: unknown[];
 beforeEach(() => {
@@ -70,4 +72,37 @@ describe('how long readings are kept', () => {
     expect(box('b')).toMatchObject({ checked: true, disabled: true });
     expect(box('c').disabled).toBe(true);
   });
+});
+
+describe('a change that fails after someone else has signed in', () => {
+  const view = { lights: [{ id: 'hall', name: 'Hall', on: false, brightness: null, dimmable: false }] };
+  const setup = { rooms: [], unassigned: [{ id: 'hall', included: false }] };
+
+  for (const [name, key, value, useChange, vars] of [
+    ['dashboard', ['smarthome', 'view'], view, useLightCommand, { id: 'hall', command: { on: true } }],
+    ['set-up page', ['smarthome', 'setup'], setup, usePatchThing, { id: 'hall', patch: { included: true } }],
+  ] as const) {
+    it(`does not put the last person’s ${name} back`, async () => {
+      let answer: (res: Response) => void = () => undefined;
+      vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (answer = resolve)));
+      setSessionOwner('anna');
+      const client = new QueryClient();
+      client.setQueryData(key, value);
+      let change: (v: never) => void = () => undefined;
+      function Tap() {
+        change = useChange().mutate as (v: never) => void;
+        return null;
+      }
+      await act(async () => createRoot(page.container()).render(<QueryClientProvider client={client}><Tap /></QueryClientProvider>));
+      await act(async () => change(vars as never));
+      await settle();
+      setSessionOwner(null);
+      client.clear();
+      setSessionOwner('ben');
+      await act(async () => answer(Response.json({ error: 'refused', message: 'Home Assistant could not do that' }, { status: 502 })));
+      await settle();
+      expect(client.getQueryData(key)).toBeUndefined();
+      setSessionOwner(null);
+    });
+  }
 });

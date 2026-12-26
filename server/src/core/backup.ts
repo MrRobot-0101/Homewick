@@ -78,6 +78,8 @@ import {
   encryptFile,
   newProtection,
   PROTECTED_FILE,
+  readBackupText,
+  SMALL_NOTE_BYTES,
   readProtectedHeader,
   readProtection,
   saveProtection,
@@ -124,6 +126,8 @@ const BACKUP_PREFIXES = [BACKUP_PREFIX, LEGACY_BACKUP_PREFIX];
 const MANIFEST = 'manifest.json';
 const VERIFIED = 'verified.json';
 const DB_FILE = DB_FILE_NAME;
+/** A manifest names every photo and document, at about 150 bytes each: this is room for some 400,000. */
+export const MANIFEST_BYTES = 64 * 1024 * 1024;
 const BACKUP_FORMATS = ['homewick-backup', 'hearth-backup'];
 
 /** A backup's database file, as its manifest names it: homewick.db, or hearth.db in a backup made before the rename. */
@@ -361,7 +365,7 @@ async function previousManifest(backupDir: string, protection: Protection | null
 /** A backup's manifest. A protected backup needs its key. Throws when it can't be read. */
 async function readManifest(dir: string, key: BackupKey | null): Promise<Manifest> {
   const file = path.join(dir, MANIFEST);
-  const manifest = JSON.parse(key ? await decryptText(key, `${file}${ENC}`, MANIFEST) : await fsp.readFile(file, 'utf8')) as Manifest;
+  const manifest = JSON.parse(key ? await decryptText(key, `${file}${ENC}`, MANIFEST) : await readBackupText(file, MANIFEST_BYTES)) as Manifest;
   if (!isWholeManifest(manifest)) throw new Error('not a Homewick backup');
   return manifest;
 }
@@ -386,8 +390,8 @@ async function writeBackup(opts: BackupOptions, scratch: string | null): Promise
   try {
     // 1. What will be copied, and is there room?
     const prev = opts.noLinks ? null : await previousManifest(backupDir, protection);
-    const sources: { rel: string; abs: string; bytes: number }[] = [];
-    for (const dir of FILE_DIRS) sources.push(...(await listFiles(path.join(dataDir, dir), dir)));
+    const listSources = async () => (await Promise.all(FILE_DIRS.map((dir) => listFiles(path.join(dataDir, dir), dir)))).flat();
+    let sources = await listSources();
     let dbBytes = 0;
     try {
       dbBytes = fs.statSync(path.join(dataDir, DB_FILE)).size;
@@ -411,6 +415,9 @@ async function writeBackup(opts: BackupOptions, scratch: string | null): Promise
     // 2. The database, through SQLite's backup API (safe while Homewick keeps writing).
     const dbCopy = path.join(scratch ?? work, DB_FILE);
     await db.backup(dbCopy);
+    // Listed again, now the database is copied: a photo or document is on disk before its row is written, so every one
+    // the copy knows of is in this list, including any added while the copy was being made.
+    sources = await listSources();
     // The copy inherits write-ahead mode, which would make every reader create -wal/-shm files beside it.
     // A plain rollback-journal file is self-contained; Homewick switches it back to WAL when it opens it.
     const plain = new Database(dbCopy);
@@ -423,6 +430,14 @@ async function writeBackup(opts: BackupOptions, scratch: string | null): Promise
         plain.prepare(`DELETE FROM backup_runs WHERE state = 'running'`).run();
       } catch {
         /* no backup log in this database */
+      }
+      // Where people are now is not part of the household's records: backups are kept for weeks, and switching sharing
+      // off removes the position. Overwritten, not only unlinked.
+      try {
+        plain.pragma('secure_delete = ON');
+        plain.prepare('DELETE FROM location_last').run();
+      } catch {
+        /* a database from before locations */
       }
     } finally {
       plain.close();
@@ -592,9 +607,17 @@ async function verifyOpened(dir: string, key: BackupKey | null, work: string | n
     return { ok: false, problems: ['The manifest is missing or unreadable'], checked };
   }
 
+  // Only ordinary files are opened: what is in the folder is looked at first.
+  const ordinary = async (file: string) => {
+    const st = await fsp.stat(file);
+    if (!st.isFile()) throw new Error('not an ordinary file');
+    return st;
+  };
+
   // Database: checksum, integrity, row counts.
   try {
     let dbPath = path.join(dir, backupDbFile(manifest));
+    await ordinary(key ? `${dbPath}${ENC}` : dbPath);
     let sha: string;
     let size: number;
     if (key) {
@@ -636,7 +659,7 @@ async function verifyOpened(dir: string, key: BackupKey | null, work: string | n
       continue;
     }
     try {
-      const st = await fsp.stat(key ? `${abs}${ENC}` : abs);
+      const st = await ordinary(key ? `${abs}${ENC}` : abs);
       if (!key && st.size !== f.bytes) problems.push(`${f.path} is the wrong size`);
       else if ((key ? await digestEncrypted(key, `${abs}${ENC}`, f.path).then((d) => d.sha256, damaged) : await sha256File(abs)) !== f.sha256) problems.push(`${f.path} doesn't match its checksum`);
       checked.files++;
@@ -731,7 +754,7 @@ export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
       const manifest = header ? headerAsManifest(header) : await readManifest(path.join(backupDir, name), null);
       let verifiedAt: string | null = null;
       try {
-        const v = JSON.parse(await fsp.readFile(path.join(backupDir, name, VERIFIED), 'utf8')) as { verifiedAt?: string; sha256?: string };
+        const v = JSON.parse(await readBackupText(path.join(backupDir, name, VERIFIED), SMALL_NOTE_BYTES)) as { verifiedAt?: string; sha256?: string };
         if (isTimestamp(v.verifiedAt) && v.sha256 === (header ? header.manifestSha256 : manifest.database.sha256)) verifiedAt = v.verifiedAt;
       } catch {
         /* not verified */
@@ -1085,7 +1108,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   /** The newest verified backup this server can open: not one protected with an earlier passphrase. */
   const newestToTest = async (): Promise<OnDiskBackup | undefined> => {
     const { keyId } = protectionNow();
-    return (await scanBackups(dir)).find((b) => b.verifiedAt && (b.keyId === null || b.keyId === keyId));
+    // Nor a plain copy of a backup that was made protected: that is only restored when somebody says so.
+    return (await scanBackups(dir)).find((b) => b.verifiedAt && (b.keyId === null ? !wasProtected(db, b.name) : b.keyId === keyId));
   };
 
   const tz = () => app.settings.get().timezone || 'Europe/London';
@@ -1141,7 +1165,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     }
   }
 
-  async function prune(): Promise<string[]> {
+  /** `just`: the backup made a moment ago, which stays whatever dates the other folders give. */
+  async function prune(just?: string): Promise<string[]> {
     const onDisk = await scanBackups(dir);
     const s = settings();
     const { keep } = planRetention(
@@ -1156,6 +1181,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       const newest = onDisk.find((b) => b.verifiedAt)?.name;
       for (const b of onDisk) if (b.name !== newest && b.manifest.createdAt < cutoff) keep.delete(b.name);
     }
+    if (just) keep.add(just);
     const removed: string[] = [];
     for (const b of onDisk) {
       if (keep.has(b.name)) continue;
@@ -1207,7 +1233,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     }
     q.finishRun.run(state, nowIso(), name, size, count, message, id);
     if (state === 'verified') {
-      await prune().catch((err) => app.log.warn({ err }, 'backup retention failed'));
+      await prune(name!).catch((err) => app.log.warn({ err }, 'backup retention failed'));
       if (control.quotaBytes !== null) await fitQuota(control.quotaBytes).catch((err) => app.log.warn({ err }, 'backup allowance check failed'));
       // The nightly run has no route to announce it; this lets a "didn't work" notice end now, not at the five-minute check.
       app.bus.publish('settings');
@@ -1219,9 +1245,15 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
 
   async function runRestoreTest(): Promise<RestoreTest | null> {
     if (busy()) throw httpError(409, 'busy', running === 'restore-test' ? 'A restoration test is already running' : busyMessage('try again when it finishes'));
-    const latest = await newestToTest();
-    if (!latest) return null;
+    // Claimed before the first await, so that one test runs at a time.
     running = 'restore-test';
+    let latest: OnDiskBackup | undefined;
+    try {
+      latest = await newestToTest();
+    } finally {
+      if (!latest) running = null;
+    }
+    if (!latest) return null;
     const id = newId();
     q.insertTest.run(id, latest.name, 'running', nowIso());
     let result: RestoreResult;
@@ -1551,6 +1583,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       const some = (await scanBackups(dir)).some((b) => b.verifiedAt);
       throw badRequest(some ? 'The backups here are protected with an earlier passphrase, so Homewick can’t test them. Make a backup first.' : 'There is no verified backup to test yet. Make a backup first.');
     }
+    // Looked at again: another request may have started something while this one was reading the folder.
+    if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? busyMessage('') : 'Something is already running; try again when it finishes');
     void runRestoreTest()
       .then(() => app.bus.publish('settings'))
       .catch((err) => app.log.error({ err }, 'restoration test failed'));
@@ -1580,13 +1614,14 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       }
       const who = app.homewickAuth.confirmParent(req, input.parentPin);
       if (!BACKUP_NAME.test(input.name)) throw badRequest('Choose one of the backups listed in Settings → Backups.');
-      const found = (await scanBackups(dir)).find((b) => b.name === input.name);
-      if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');
-      if (found.keyId && !input.passphrase?.trim()) throw httpError(400, 'passphrase_required', 'This backup is protected. Type its passphrase or its recovery key.');
-      if (!found.keyId && input.unprotected !== true && wasProtected(db, input.name)) throw httpError(409, 'was_protected', NO_LONGER_PROTECTED);
+      // Claimed before the first await, so nothing else starts while the folder is being read.
       running = 'restore';
       let folder: string | null = null;
       try {
+        const found = (await scanBackups(dir)).find((b) => b.name === input.name);
+        if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');
+        if (found.keyId && !input.passphrase?.trim()) throw httpError(400, 'passphrase_required', 'This backup is protected. Type its passphrase or its recovery key.');
+        if (!found.keyId && input.unprotected !== true && wasProtected(db, input.name)) throw httpError(409, 'was_protected', NO_LONGER_PROTECTED);
         const known = (q.applied.all() as { id: string }[]).map((r) => r.id);
         const backup = path.join(dir, input.name);
         // A protected backup is decrypted now, beside the household's data, while there is somebody to type the passphrase.

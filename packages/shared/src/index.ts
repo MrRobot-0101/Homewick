@@ -1030,6 +1030,10 @@ export interface ListWithItems extends List {
 
 /* ────────────────────────────────── Chores ──────────────────────────────── */
 
+/** How many days back a tick can be made or undone: by a child or at the wall display, and by a grown-up. */
+export const CHORE_CHILD_LOOKBACK_DAYS = 7;
+export const CHORE_ADULT_LOOKBACK_DAYS = 31;
+
 export interface Chore {
   id: ID;
   title: string;
@@ -1096,6 +1100,8 @@ export interface Album {
    * camera details. Everywhere else, and in every shared album, the location is always removed.
    */
   keepLocation?: boolean;
+  /** A private album whose owner has left the family: the admins see it, and nobody's downloads keep a location. */
+  ownerless?: boolean;
 }
 export type AlbumInput = Partial<Pick<Album, 'description' | 'date' | 'eventId' | 'coverPhotoId' | 'private' | 'keepLocation'>> & { title: string };
 
@@ -1116,6 +1122,12 @@ export interface Photo {
   mediumUrl?: string;
   displayUrl: string; // ~1920px
   originalUrl: string;
+  /**
+   * Only from /api/photos/memories: the day the picture is a memory of (the day it was taken, or else its album's
+   * date), and the earlier year whose week it was found in. Missing from an older server.
+   */
+  memoryDate?: IsoDate;
+  memoryYear?: number;
 }
 
 export interface AlbumWithPhotos extends Album {
@@ -1244,8 +1256,9 @@ export interface BinOverride {
 
 export interface BinCollection {
   date: IsoDate;
-  bins: Pick<Bin, 'id' | 'name' | 'color' | 'icon'>[];
-  /** True when the date was moved by an override. */
+  /** `moved`: present (and true) on each bin that an override moved to this date. */
+  bins: (Pick<Bin, 'id' | 'name' | 'color' | 'icon'> & { moved?: boolean })[];
+  /** True when the date was moved by an override (of any bin on it). */
   moved: boolean;
   /**
    * Present (and true) when at least one bin on this date is a guess: the bin
@@ -1984,6 +1997,8 @@ export interface RenewalView extends Renewal {
   /** Places to compare prices for this kind (comparison sites, official services). */
   compareLinks: { label: string; url: string }[];
   history: RenewalHistoryEntry[];
+  /** Only in the answer to "renewed": the term named in `renewing` had been marked already, so nothing was saved. */
+  alreadyRenewed?: boolean;
 }
 
 /** POST /api/renewals/:id/renewed body — "done it": records history and rolls the date forward by repeatMonths. */
@@ -2040,6 +2055,8 @@ export interface EnergyReference {
   periodTo?: IsoDate | null;
   /** Price cap only: the period has ended, so these are not today's figures. */
   stale?: boolean;
+  /** Price cap only: typed-in figures for a period that has not begun, and its first day. Not compared with until then. */
+  startsOn?: IsoDate;
   /** Price cap only: which region and payment type the figures are for ("Great Britain average, Direct Debit"). */
   basis?: string | null;
 }

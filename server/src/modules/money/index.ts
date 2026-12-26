@@ -38,8 +38,12 @@ const mod: HomewickModule = {
     registerPayments(engine);
     const sharing = registerSharing(engine);
     // Files hang only off payments and shared expenses that exist; a private expense's receipt is only for the people in it.
-    guardRecordsExist(app, 'money.', { 'money.payment': 'money_payments', 'money.expense': 'money_expenses' }, (ownerType, ownerId, viewer) =>
-      ownerType !== 'money.expense' || sharing.seesExpense(ownerId, viewer.memberId),
+    guardRecordsExist(
+      app,
+      'money.',
+      { 'money.payment': 'money_payments', 'money.expense': 'money_expenses' },
+      (ownerType, ownerId, viewer) => ownerType !== 'money.expense' || sharing.seesExpense(ownerId, viewer.memberId),
+      (ownerType, ownerId) => (ownerType === 'money.expense' ? sharing.privateTo(ownerId) : null),
     );
     const goals = registerGoals(engine);
     registerViews(engine, budget, goals);

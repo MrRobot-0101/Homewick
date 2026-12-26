@@ -108,7 +108,7 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
                     key={c.id}
                     icon={COST_KINDS.find((k) => k.value === c.kind)?.emoji ?? '🐾'}
                     title={c.label}
-                    sub={[c.nextDue ? (c.frequency === 'one-off' ? `${c.nextDue < todayIso() ? 'Paid' : 'Due'} ${dayLabel(c.nextDue)}` : `Next ${dayLabel(c.nextDue)}`) : '', c.notes].filter(Boolean).join(' · ') || undefined}
+                    sub={[c.nextDue ? (c.frequency === 'one-off' ? `${c.nextDue < todayIso() ? 'Paid' : 'Due'} ${dayLabel(c.nextDue)}` : `Next ${dayLabel(c.nextPayment ?? c.nextDue)}`) : '', c.notes].filter(Boolean).join(' · ') || undefined}
                     right={
                       <>
                         <span className="pets-amount">

@@ -72,7 +72,9 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   add_list_items: write('lists', true),
   set_list_item_done: write('lists', true),
   get_chores_schedule: read('chores', true),
-  complete_chore: write('chores', true),
+  // Ticking something off for another person is in their name: ask first, unless the request was plainly the
+  // person's own (tools.ts: mustConfirm).
+  complete_chore: write('chores', true, { confirmWhen: (i) => namesSomeoneElse(i, 'member') }),
   // Meals
   get_meals: read('meals', true),
   get_meal_planning_context: read('meals', false),
@@ -175,7 +177,7 @@ export function groupOpen(group: EmberToolGroup, who: PolicyAudience): boolean {
 }
 
 /** Tools that put words where other people in the family can read them. */
-export const WRITES_WORDS: ReadonlySet<string> = new Set(['add_list_items', 'create_event', 'add_meal_request', 'add_to_trip', 'add_gift_idea', 'mark_home_job_done']);
+export const WRITES_WORDS: ReadonlySet<string> = new Set(['add_list_items', 'create_event', 'add_meal_request', 'add_to_trip', 'add_gift_idea', 'mark_home_job_done', 'create_place_reminder']);
 
 /** Tools whose answer holds nothing that someone else wrote, and nothing that not everyone may see. */
 const NOTHING_OF_OTHERS: ReadonlySet<string> = new Set(['get_family', 'get_weather']);

@@ -13,6 +13,7 @@ import { LoadError } from './LoadError';
 import { useChoreTicker } from './ticker';
 import { settle, useRecentlyDone } from './settle';
 import { iso, pastDayLabel, points } from './util';
+import { isRefusal } from '../../lib/api';
 
 /** "yesterday" in lower case, weekday names as they are. */
 const fromDay = (date: IsoDate, today: IsoDate) => {
@@ -86,7 +87,7 @@ export function TodayView({ today }: { today: IsoDate }) {
   }, [data, today, caughtUp, isAdult, meId, members, memberMap]);
 
   if (schedule.isPending) return <LoadingBlock label="Fetching today's chores…" />;
-  if (schedule.isError) return <LoadError error={schedule.error} onRetry={() => schedule.refetch()} />;
+  if (!data || isRefusal(schedule.error)) return <LoadError error={schedule.error} onRetry={() => schedule.refetch()} />;
 
   const { todays, overdue, mine, grabs, others } = groups;
 

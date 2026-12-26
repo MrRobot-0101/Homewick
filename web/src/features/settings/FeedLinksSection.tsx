@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Copy, Link2, RotateCcw, Trash2 } from 'lucide-react';
 import type { DiscoverFeedLinksView } from '@homewick/shared';
-import { api, apiRequest } from '../../lib/api';
+import { api, apiRequest, isRefusal } from '../../lib/api';
 import { Button, LoadingBlock, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { CalendarExport } from './home/CalendarExport';
@@ -92,7 +92,7 @@ function DiscoverLinks() {
         <Panel>
           <LoadingBlock label="Fetching the Discover links…" />
         </Panel>
-      ) : q.isError || !v ? (
+      ) : !v || isRefusal(q.error) ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} what="the Discover links" />
       ) : (
         <Panel>

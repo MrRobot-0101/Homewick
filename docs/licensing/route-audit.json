@@ -569,6 +569,8 @@
     "POST /api/house/projects/:id/quotes/:quoteId/choose": "Plus: house.quotes",
     "POST /api/house/projects/:id/spending": "Plus: house.projects",
     "POST /api/house/projects/:id/tasks": "Plus: house.projects",
+    "POST /api/house/rooms": "Plus: house.projects",
+    "POST /api/house/rooms/remove": "Plus: house.projects",
     "POST /api/house/rooms/rename": "Plus: house.projects",
     "POST /api/house/utilities": "Plus: house.property",
     "POST /api/licence/import": "Free",

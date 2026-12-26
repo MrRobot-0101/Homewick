@@ -32,10 +32,12 @@ const blank = (setup: SmartHomeSetup): SmartApplianceInput => {
   };
 };
 
-const num = (text: string, fallback: number): number => {
-  const n = Number(text);
-  return text.trim() !== '' && Number.isFinite(n) ? n : fallback;
-};
+/** The fine-tuning numbers, each typed into its own box. */
+type Tuning = 'startWatts' | 'startMinutes' | 'stopWatts' | 'stopMinutes';
+const TUNING: Tuning[] = ['startWatts', 'startMinutes', 'stopWatts', 'stopMinutes'];
+
+/** The number a box holds, or null while it is empty or not a number. */
+const num = (text: string): number | null => (text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null);
 
 /** Add or change an appliance: what to call it, which sensor to watch, and who to tell. */
 export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHomeSetup; appliance: SmartApplianceConfig | null; onClose: () => void }) {
@@ -46,6 +48,14 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
     return { ...settings, runningStates: settings.runningStates ?? [] };
   });
   const [advanced, setAdvanced] = useState(false);
+  // What is in the boxes, kept as typed so one can be emptied and written again.
+  const [typed, setTyped] = useState<Record<Tuning, string>>(() => ({ startWatts: String(form.startWatts), startMinutes: String(form.startMinutes), stopWatts: String(form.stopWatts), stopMinutes: String(form.stopMinutes) }));
+  const tune = (key: Tuning, text: string) => {
+    setTyped((t) => ({ ...t, [key]: text }));
+    const n = num(text);
+    if (n !== null) set(key, n);
+  };
+  const missing = (key: Tuning) => (num(typed[key]) === null ? 'Type a number.' : undefined);
   const create = useCreateAppliance();
   const update = useUpdateAppliance();
   const remove = useDeleteAppliance();
@@ -58,7 +68,8 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
   const hasPower = setup.applianceSensors.power.length > 0;
   const hasState = setup.applianceSensors.state.length > 0;
   const busy = create.isPending || update.isPending;
-  const valid = form.name.trim() !== '' && sensors.some((s) => s.id === form.sensorId) && (form.mode !== 'power' || form.stopWatts <= form.startWatts);
+  const unfinished = form.mode === 'power' && TUNING.some((key) => missing(key));
+  const valid = form.name.trim() !== '' && sensors.some((s) => s.id === form.sensorId) && !unfinished && (form.mode !== 'power' || form.stopWatts <= form.startWatts);
 
   const save = () => {
     const done = { onSuccess: () => (toast('Saved', 'success'), onClose()) };
@@ -158,24 +169,24 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
 
       {form.mode === 'power' && (
         <>
-          <button type="button" className="sh-linkbtn" onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced}>
-            {advanced ? 'Hide the fine-tuning' : 'Fine-tune when it counts as running or finished'}
+          <button type="button" className="sh-linkbtn" onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced || unfinished}>
+            {advanced || unfinished ? 'Hide the fine-tuning' : 'Fine-tune when it counts as running or finished'}
           </button>
-          {advanced && (
+          {(advanced || unfinished) && (
             <div className="sh-finetune">
               <p className="muted">The defaults suit most machines.</p>
               <div className="sh-grid2">
-                <Field label="Running above (watts)">
-                  <TextInput type="number" inputMode="decimal" min={0.5} step="any" value={form.startWatts} onChange={(e) => set('startWatts', num(e.target.value, form.startWatts))} />
+                <Field label="Running above (watts)" error={missing('startWatts')}>
+                  <TextInput type="number" inputMode="decimal" min={0.5} step="any" value={typed.startWatts} onChange={(e) => tune('startWatts', e.target.value)} />
                 </Field>
-                <Field label="…for (minutes)">
-                  <TextInput type="number" inputMode="decimal" min={0} step="any" value={form.startMinutes} onChange={(e) => set('startMinutes', num(e.target.value, form.startMinutes))} />
+                <Field label="…for (minutes)" error={missing('startMinutes')}>
+                  <TextInput type="number" inputMode="decimal" min={0} step="any" value={typed.startMinutes} onChange={(e) => tune('startMinutes', e.target.value)} />
                 </Field>
-                <Field label="Finished below (watts)" error={form.stopWatts > form.startWatts ? 'Must not be higher than “running above”.' : undefined}>
-                  <TextInput type="number" inputMode="decimal" min={0.1} step="any" value={form.stopWatts} onChange={(e) => set('stopWatts', num(e.target.value, form.stopWatts))} />
+                <Field label="Finished below (watts)" error={missing('stopWatts') ?? (form.stopWatts > form.startWatts ? 'Must not be higher than “running above”.' : undefined)}>
+                  <TextInput type="number" inputMode="decimal" min={0.1} step="any" value={typed.stopWatts} onChange={(e) => tune('stopWatts', e.target.value)} />
                 </Field>
-                <Field label="…for (minutes)">
-                  <TextInput type="number" inputMode="decimal" min={0} step="any" value={form.stopMinutes} onChange={(e) => set('stopMinutes', num(e.target.value, form.stopMinutes))} />
+                <Field label="…for (minutes)" error={missing('stopMinutes')}>
+                  <TextInput type="number" inputMode="decimal" min={0} step="any" value={typed.stopMinutes} onChange={(e) => tune('stopMinutes', e.target.value)} />
                 </Field>
               </div>
             </div>

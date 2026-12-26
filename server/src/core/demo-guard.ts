@@ -13,8 +13,8 @@ import { httpError } from './util.js';
  *   - no backups, restore tests or exports;
  *   - the people, their PINs and who may sign in stay as they are: no invites, no joining, no new people;
  *   - trusted devices and wall displays cannot be removed, paired or signed out by another visitor;
- *   - the server's own settings stay put: storage limit, data providers, Ember's set-up, the licence,
- *     and the household's sign-in rules.
+ *   - the server's own settings stay put: storage limit, data providers and keys, Ember's set-up, the licence,
+ *     which areas are on, and the household's sign-in rules.
  *
  * Everything else (events, lists, chores, plans, the look of the app) can be tried freely and is put back when
  * the demo resets.
@@ -25,6 +25,9 @@ const NOT_IN_DEMO = 'This is the demo household, so that is switched off here.';
 const REFUSED_WRITES: [RegExp, string][] = [
   [/^\/api\/admin\//, NOT_IN_DEMO],
   [/^\/api\/storage\//, NOT_IN_DEMO],
+  // Data providers and their keys. Fetching the sample sources again is still allowed.
+  [/^\/api\/discover\/admin\/sources\/[^/]+$/, NOT_IN_DEMO],
+  [/^\/api\/vehicles\/dvla\/key$/, NOT_IN_DEMO],
   [/^\/api\/security\//, 'Devices are looked after for you in the demo.'],
   [/^\/api\/auth\/(invites|join|pin-upgrade|display-links|devices)(\/|$)/, 'The demo’s people and devices stay as they are.'],
   // Nobody new, and no PIN reset links. The sample people's own name, PIN, role and place in the household are
@@ -72,11 +75,13 @@ export function registerDemoGuard(app: FastifyInstance): void {
     for (const [re, message] of REFUSED_WRITES) if (re.test(path)) throw refuse(message);
   });
 
-  // The household's sign-in rules are part of who may sign in.
+  // Settings everyone shares: who may sign in, outside services and their keys, and which areas are on.
   app.addHook('preHandler', async (req) => {
     if (paused.has(app) || req.method !== 'PATCH' || (req.url.split('?')[0] ?? '') !== '/api/settings') return;
     const body = req.body as Record<string, unknown> | null | undefined;
-    if (body && typeof body === 'object' && 'security' in body) throw refuse('The demo’s sign-in rules stay as they are.');
+    if (!body || typeof body !== 'object') return;
+    if ('security' in body) throw refuse('The demo’s sign-in rules stay as they are.');
+    if ('integrations' in body || 'disabledModules' in body) throw refuse(NOT_IN_DEMO);
   });
 
   // Every visitor's browser gets a trusted-device row. Old ones go, so the table cannot grow without end.
@@ -93,13 +98,19 @@ export function registerDemoGuard(app: FastifyInstance): void {
   });
 }
 
-/** Remove demo visitors' device rows not used for a day, then the oldest beyond the limit. Exported for the tests. */
+/**
+ * Remove demo visitors' device rows not used for a day, then those beyond the limit: browsers nobody is signed in
+ * on go first, then the longest unused. Exported for the tests.
+ */
 export function sweepDemoDevices(app: FastifyInstance, now = Date.now(), limit = DEMO_DEVICE_LIMIT): number {
   const db = app.db;
   const cutoff = new Date(now - DEMO_DEVICE_DAYS * 86_400_000).toISOString();
   const stale = db.prepare("SELECT id FROM devices WHERE requested_via = 'demo' AND COALESCE(last_active_at, approved_at, requested_at) < ?").all(cutoff) as { id: string }[];
   const over = db
-    .prepare("SELECT id FROM devices WHERE requested_via = 'demo' ORDER BY COALESCE(last_active_at, approved_at, requested_at) DESC LIMIT -1 OFFSET ?")
+    .prepare(
+      `SELECT d.id FROM devices d WHERE d.requested_via = 'demo'
+       ORDER BY EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = d.id) DESC, COALESCE(d.last_active_at, d.approved_at, d.requested_at) DESC LIMIT -1 OFFSET ?`,
+    )
     .all(limit) as { id: string }[];
   const ids = [...new Set([...stale, ...over].map((r) => r.id))];
   if (!ids.length) return 0;

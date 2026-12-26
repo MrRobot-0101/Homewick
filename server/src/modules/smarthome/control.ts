@@ -9,8 +9,8 @@
  *      (plain plugs, routines and scenes that change more than lights do not exist for
  *      children or wall displays, whatever they are allowed; and children and displays only
  *      have the things a grown-up put on their allow-list)
- *   4. on a wall display, anything beyond ordinary lights needs a person's PIN (step-up),
- *      and that person must be allowed it too                       (403 step_up_required)
+ *   4. on a wall display, anything beyond ordinary lights needs a person's PIN (step-up), and on
+ *      a look-only one lights do too; that person must be allowed it (403 step_up_required)
  *   5. the value is valid for this particular device, and heating stays inside the family's
  *      safe range                                                   (400)
  *   6. nobody else is changing the same thing at this moment       (409 busy; the very same
@@ -60,6 +60,9 @@ const heatingCommand = z
 
 const hotWaterCommand = z.object({ on: z.boolean() }).strict();
 
+/** What heating is set to when it is turned on without saying what temperature it is at, kept inside the safe range. */
+const COMFORT = { '°C': 20, '°F': 68 } as const;
+
 /* ───────────── What "it worked" looks like, for each command ───────────── */
 
 const SLACK_MS = 5_000;
@@ -91,16 +94,19 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
   }
 
   /**
-   * Gate 4. On a wall display, ordinary lights on its list need nothing more; anything else needs
-   * someone to say who they are with their PIN, and they must be allowed to use it themselves.
+   * Gate 4. On a wall display, ordinary lights on its list need nothing more (unless it is set to
+   * look only); anything else needs someone to say who they are with their PIN, and they must be
+   * allowed to use it themselves. `person` is who gave their PIN.
    */
-  function actorFor(req: FastifyRequest, thing: Thing | null, ordinaryLights = false): Who {
+  function actorFor(req: FastifyRequest, thing: Thing | null, ordinaryLights = false): { who: Who; person: AuthContext | null } {
     const auth = req.auth!;
-    if (auth.role !== 'display' || ordinaryLights || (thing && rt.lightLike(thing))) return whoOf(app, req);
+    const lookOnly = req.homewickDisplay?.config.allowTicks === false;
+    const nothingMore = !lookOnly && (ordinaryLights || Boolean(thing && rt.lightLike(thing)));
+    if (auth.role !== 'display' || nothingMore) return { who: whoOf(app, req), person: null };
     const person = requireStepUp(req);
     const as: AuthContext = { sessionId: auth.sessionId, role: person.role, memberId: person.memberId };
     if (thing && !rt.mayUse(as, thing)) throw forbidden(`${person.name} is not allowed to use ${thing.name}`);
-    return whoOf(app, req, person);
+    return { who: whoOf(app, req, person), person: as };
   }
 
   const responding = (thing: Thing) => {
@@ -170,8 +176,10 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
     }
     // Lights and lamps only: "all off" must never switch off a plug with the freezer on it. Children
     // and displays only switch off the ones on their own list.
-    const on = store.things().filter((t) => rt.lightLike(t) && rt.mayUse(auth, t) && (!body.roomId || t.roomId === body.roomId) && rt.stateOf(t)?.state === 'on');
-    const who = actorFor(req, null, true);
+    const listed = store.things().filter((t) => rt.lightLike(t) && rt.mayUse(auth, t) && (!body.roomId || t.roomId === body.roomId) && rt.stateOf(t)?.state === 'on');
+    const { who, person } = actorFor(req, null, true);
+    if (person && !rt.groupCan(person).lights) throw forbidden('You are not allowed to control the lights');
+    const on = person ? listed.filter((t) => rt.mayUse(person, t)) : listed;
     if (!on.length) return { ok: true, changed: 0, confirmed: true, outcome: 'confirmed', commandId: null };
     const res = await exclusive(req, on, `all-off:${on.map((t) => t.id).sort().join(',')}`, async () => {
       const lights = on.filter((t) => t.kind === 'light');
@@ -194,7 +202,7 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
     // A plain plug is for grown-ups; to anyone else it does not exist.
     const thing = thingOf(auth, req.params.id, ['light', 'switch'], 'light');
     const body = parse(lightCommand, req.body);
-    const who = actorFor(req, thing);
+    const { who } = actorFor(req, thing);
     const light = readLight(thing, responding(thing));
 
     let service: 'turn_on' | 'turn_off';
@@ -250,7 +258,7 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
     const thing = thingOf(auth, req.params.id, ['scene', 'script'], 'scene');
     parse(z.object({}).strict(), req.body ?? {});
     if (!rt.stateOf(thing) || rt.stateOf(thing)?.state === 'unavailable') throw httpError(409, 'unavailable', `${thing.name} is not available at the moment`);
-    const who = actorFor(req, thing);
+    const { who } = actorFor(req, thing);
     const res = await exclusive(req, [thing], `scene:${thing.id}`, async () => {
       const sentAt = Date.now();
       const confirmed = await rt.call([thing], 'turn_on');
@@ -297,11 +305,20 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
     if (body.boost === true && !zone.boost.available) throw badRequest(`${thing.name} does not have a boost`);
     // A boost heats past any temperature set here, so it is not for a child where the family has set a highest one.
     if (body.boost === true && boostBlocked(rt, auth, thing)) throw forbidden(`Ask a grown-up to boost ${thing.name}. The family has set a highest temperature for it.`);
-    // Turning it on with a target outside the safe range (set before the range was, or by Home
-    // Assistant itself) brings the target inside it too.
     const turningOn = (hvac !== null && hvac !== 'off') || onOff === 'turn_on';
-    if (target === null && turningOn && range.safe && zone.target !== null && (zone.target < range.min || zone.target > range.max)) {
-      target = Math.min(range.max, Math.max(range.min, zone.target));
+    if (range.unmet && auth.role === 'child' && (target !== null || turningOn)) {
+      throw forbidden(`Ask a grown-up to change ${thing.name}. The family’s safe range no longer fits this thermostat.`);
+    }
+    // Turning it on with a target outside the safe range (set before the range was, or by Home
+    // Assistant itself) brings the target inside it too. A thermostat that gives no target while off
+    // may remember any temperature, so it is given one. (A schedule or two-temperature mode takes none.)
+    if (target === null && turningOn && range.safe) {
+      const inside = (t: number) => Math.min(range.max, Math.max(range.min, t));
+      if (zone.target !== null) {
+        if (inside(zone.target) !== zone.target) target = inside(zone.target);
+      } else if (hvac === 'heat' || onOff === 'turn_on') {
+        target = inside(zone.unit === '°F' ? COMFORT['°F'] : COMFORT['°C']);
+      }
     }
 
     const sig = `heating:${thing.id}:${JSON.stringify({ target, hvac, onOff, boost: body.boost ?? null })}`;

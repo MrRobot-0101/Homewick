@@ -141,11 +141,11 @@ const contactPatch = z.object(contactFields).partial();
 /**
  * Does a line's label sound like something only the grown-ups should see ("Alarm code", "Key safe",
  * "Wi-Fi password", "Safe PIN")? A new line like that starts hidden from children and the wall
- * display unless the adult says otherwise. Smoke and fire alarms are for everyone.
+ * display unless the adult says otherwise. Smoke and fire alarms and detectors are for everyone.
  */
 export function looksPrivate(label: string): boolean {
-  if (/\b(smoke|fire|carbon|co)\b/i.test(label) && !/\b(codes?|passwords?|passcodes?|pins?|keys?)\b/i.test(label)) return false;
-  return /\b(alarms?|codes?|keys?|safe|passwords?|passcodes?|pins?|combinations?)\b/i.test(label);
+  const rest = label.replace(/\b(smoke|fire|heat|carbon(\s+monoxide)?|co)\s+(alarms?|detectors?|panels?)\b/gi, ' ');
+  return /\b(alarms?|codes?|keys?|key\s?safes?|key\s?box(es)?|lock\s?box(es)?|safes?|passwords?|passcodes?|pins?|combinations?)\b/i.test(rest);
 }
 
 const numberFields = { label: zName(80), number: zText(40), note: zText(300), adultsOnly: z.boolean() };
@@ -176,6 +176,62 @@ const isAdult = (req: FastifyRequest): boolean => req.auth?.role === 'admin' || 
 
 const UK_POSTCODE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i;
 
+/** A word a street's name ends with. */
+const STREET_END = 'road|rd|street|lane|ln|avenue|ave|close|drive|way|crescent|terrace|mews';
+/** "St" and "Dr" end a name only after another word, and not before one like "Mary's": those are "Saint" and "Doctor". */
+const SHORT_END = '(?<=\\S\\s+)(?:st|dr)(?!\\.?\\s+[a-z]+[\'’]s\\b)';
+/** A word that ends a street's name but just as often a house's or a place's. */
+const PLACE_END = 'court|place|gardens|grove|hill|walk|rise|row|square|park|green|view|meadows?|end|gate|parade|croft|fields?|vale|mount|circus|quay|wharf|yard|chase|drove|broadway';
+const endingIn = (words: string) => new RegExp(`^.*\\b(${words})\\b\\.?(\\s+(north|south|east|west)\\b)?`, 'i');
+const ENDS_AS_STREET = endingIn(`${STREET_END}|${SHORT_END}`);
+const ENDS_AS_EITHER = endingIn(`${STREET_END}|${SHORT_END}|${PLACE_END}`);
+/** "12", "12a", "12-14", "12/14", "No. 12" at the start of a line. */
+const HOUSE_NUMBER = /^(?:(?:no\.?|number)\s*)?\d+[a-z]?(?:\s*[-–/&]\s*\d+[a-z]?)*(?![a-z0-9])[\s.,:]*/i;
+/** A house's own name: one of these words with more than the street's ending after it. */
+const HOUSE_NAME = new RegExp(`\\b(cottage|house|farm|lodge|villa|bungalow|barn)\\b(?!\\s+(${STREET_END}|st|dr|${PLACE_END})\\b)`, 'i');
+
+/**
+ * The street of an address, without the house's number or name and without the postcode. Only a line that can
+ * be told apart as a street is shown: one that had a house number in front of it, or ends like a street.
+ * When in doubt, nothing.
+ */
+function streetOf(address: string): string {
+  const lines: { text: string; numbered: boolean }[] = [];
+  let numberAlone = false;
+  for (const raw of address.split(/\n|,/)) {
+    const line = raw.replace(new RegExp(UK_POSTCODE, 'gi'), '').trim();
+    if (!line || /^(flat|apartment|apt|unit)\b/i.test(line)) continue;
+    const text = line.replace(HOUSE_NUMBER, '').trim();
+    const numbered: boolean = numberAlone || text !== line;
+    numberAlone = numbered && !text;
+    if (text) lines.push({ text, numbered });
+  }
+  const shown = (text: string | undefined): string => (text && /[a-z]{2,}/i.test(text) && !/\d/.test(text) ? text : '');
+  // Anything after the street on the same line (the town) is left off.
+  const cut = (text: string, ending: RegExp) => ending.exec(text)?.[0];
+
+  const numbered = lines.find((l) => l.numbered);
+  // The line the house number was on, when it ends like a street.
+  const onNumbered = numbered && cut(numbered.text, ENDS_AS_STREET);
+  if (onNumbered) return shown(onNumbered);
+  // A line that ends like a street, wherever it is: "Rose Cottage, Acorn Road".
+  for (const line of lines) {
+    const { text } = line;
+    const street = cut(text, ENDS_AS_STREET);
+    // Beside a numbered line, "St" with more after it is a town's saint: "12 Broadway, Bury St Edmunds".
+    const inTown = numbered && street && /\bst\.?$/i.test(street) && street.length < text.length;
+    if (street && !inTown && (line.numbered || !HOUSE_NAME.test(street))) return shown(street);
+  }
+  // Otherwise the line the house number was on: "12 Broadway".
+  if (numbered) return shown(cut(numbered.text, ENDS_AS_EITHER) ?? numbered.text);
+  // Otherwise "The Green" and the like, but not on the first line, where a house's name goes.
+  for (const { text } of lines.slice(1)) {
+    const street = cut(text, ENDS_AS_EITHER);
+    if (street && !HOUSE_NAME.test(street)) return shown(street);
+  }
+  return '';
+}
+
 /**
  * How much of the address a wall display shows. Anyone walking past can read the wall, so by default it
  * shows none of it; the family can choose the street (without the house number), the postcode, or all of it.
@@ -188,18 +244,7 @@ export function addressForDisplay(address: string, mode: HouseDisplayAddress): s
     const pc = UK_POSTCODE.exec(full);
     return pc ? `${pc[1]} ${pc[2]}`.toUpperCase() : '';
   }
-  // The street: the first line with a word in it that is not a flat or a postcode, without the number.
-  const lines = full
-    .split(/\n|,/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  for (const line of lines) {
-    if (UK_POSTCODE.test(line) && line.replace(UK_POSTCODE, '').trim() === '') continue;
-    if (/^(flat|apartment|apt|unit)\b/i.test(line)) continue;
-    const street = line.replace(/^\d+[a-z]?(\s*[-–]\s*\d+[a-z]?)?\s+/i, '').trim();
-    if (/[a-z]{2,}/i.test(street) && !/^\d+[a-z]?$/i.test(street)) return street;
-  }
-  return '';
+  return streetOf(full);
 }
 
 export interface ContactsStore {
@@ -306,8 +351,9 @@ export function registerContacts(ctx: HouseCtx, settings: SettingsStore): Contac
     };
   }
 
-  // No adult flag: anyone signed in — a child, the wall display — can read this one page.
-  app.get('/api/house/emergency', async (req): Promise<HouseEmergencyInfo> => emergency(isAdult(req), req.auth?.role === 'display'));
+  // No adult flag: anyone signed in — a child, the wall display — can read this one page. A grown-up whose PIN is
+  // waiting to be checked or replaced sees what everyone sees until it is done.
+  app.get('/api/house/emergency', async (req): Promise<HouseEmergencyInfo> => emergency(isAdult(req) && !req.homewickPinUpdate, req.auth?.role === 'display'));
 
   app.put('/api/house/emergency/address', ADULT, async (req): Promise<HouseEmergencyInfo> => {
     const { address } = parse(z.object({ address: zText(300) }), req.body);

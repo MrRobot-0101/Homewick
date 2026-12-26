@@ -71,3 +71,20 @@ describe('items still waiting their turn', () => {
     expect(requests).toHaveLength(1);
   });
 });
+
+describe('adding by name on a shopping list', () => {
+  const row = (id: string, done: boolean) => ({ id, listId: 'l1', text: 'Milk', quantity: '', section: '', notes: '', done, doneBy: null, doneAt: null, assigneeId: null, dueDate: null, sortOrder: 0, createdBy: null, createdAt: '' });
+  const list = (items: ReturnType<typeof row>[]) => ({ id: 'l1', name: 'Shopping', type: 'shopping' as const, icon: '', color: '', sortOrder: 0, archived: false, itemCount: items.length, openCount: 0, createdAt: '', items });
+
+  it('brings back the ticked one only when none is waiting to be bought', async () => {
+    const { data } = await open();
+    data.addOrRevive(list([row('old', true)]), 'milk', 'anna');
+    await sent(1);
+    expect(requests[0]!.method).toBe('PATCH');
+    requests[0]!.answer(200, row('old', false));
+    data.addOrRevive(list([row('old', true), row('new', false)]), 'milk', 'anna');
+    await sent(2);
+    // Added, so that the server tops up the open one.
+    expect(requests[1]!.method).toBe('POST');
+  });
+});

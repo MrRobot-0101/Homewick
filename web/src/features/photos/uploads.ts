@@ -10,11 +10,13 @@
  * A photo belongs to whoever picked it: only they see it in the queue, and it is only sent while they are signed in.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import { CHANGE_OWNER_HEADER, SIGNED_IN_CHANGED, type ID, type Photo } from '@homewick/shared';
+import { CHANGE_OWNER_HEADER, REQUEST_ID_HEADER, REQUEST_IN_PROGRESS, SIGNED_IN_CHANGED, type ID, type Photo } from '@homewick/shared';
 import { apiRequest, ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
+import { newRequestId } from '../../lib/requestId';
 import { onDropUnsent, onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { addPhotosToCache, keys } from './data';
+import { holdUpdatesWhile } from '../../pwa/busy';
 import { prepareImage, type Prepared } from './prepare';
 import { pathId } from '../../lib/apiPath';
 
@@ -38,6 +40,11 @@ interface Job extends UploadItem {
   file: File;
   /** The downscaled file (and what the browser made of it), kept so a retry doesn't redo the work. */
   prepared: Prepared | null;
+  /**
+   * The id of the request these photos went in, when it may have reached the server: they are tried again together
+   * under it, so a lost answer does not add them twice.
+   */
+  requestId: string | null;
 }
 
 let jobs: Job[] = [];
@@ -52,12 +59,15 @@ function publish(): void {
   listeners.forEach((l) => l());
 }
 
-function update(ids: number[], patch: Partial<Pick<Job, 'status' | 'error' | 'prepared'>>): void {
+function update(ids: number[], patch: Partial<Pick<Job, 'status' | 'error' | 'prepared' | 'requestId'>>): void {
   jobs = jobs.map((j) => (ids.includes(j.id) ? { ...j, ...patch } : j));
   publish();
 }
 
 const isActive = (s: UploadStatus) => s === 'queued' || s === 'preparing' || s === 'uploading';
+
+/* A new version of the app waits while photos are going up. Failed ones, and another person's, do not hold it. */
+holdUpdatesWhile(() => jobs.some((j) => isActive(j.status) && j.owner === sessionOwner()));
 
 /* Warn before closing the tab mid-upload. */
 let guarding = false;
@@ -77,6 +87,8 @@ const UNREADABLE = "Couldn't open this photo. Try a JPEG.";
 
 function messageFor(err: unknown, job: Job): string {
   if (err instanceof ApiRequestError) {
+    // The photos may have arrived before the connection went.
+    if (err.status === 0) return 'Couldn’t confirm this was added. Check your connection and try again.';
     if (err.status === 413) return 'This photo is too large to upload';
     // The server names the file ("IMG_1.heic is a HEIC photo…"); the row already shows it.
     for (const lead of [`"${job.name}" `, `“${job.name}” `, `${job.name} `]) {
@@ -111,14 +123,15 @@ function findSkipped(batch: Job[], photos: Photo[]): Job[] {
   return unmatched.slice(0, missing);
 }
 
-async function send(albumId: ID, batch: Job[]): Promise<Photo[]> {
+async function send(albumId: ID, batch: Job[], requestId: string): Promise<Photo[]> {
   const form = new FormData();
   for (const job of batch) {
     const file = job.prepared?.file ?? job.file;
     form.append('photos', file, file.name);
   }
   const owner = batch[0]!.owner;
-  const photos = await apiRequest<Photo[]>('POST', `/api/albums/${pathId(albumId)}/photos`, form, owner ? { headers: { [CHANGE_OWNER_HEADER]: owner } } : undefined);
+  const headers = { [REQUEST_ID_HEADER]: requestId, ...(owner ? { [CHANGE_OWNER_HEADER]: owner } : {}) };
+  const photos = await apiRequest<Photo[]>('POST', `/api/albums/${pathId(albumId)}/photos`, form, { headers });
   return Array.isArray(photos) ? photos : [];
 }
 
@@ -134,10 +147,13 @@ async function uploadBatch(albumId: ID, batch: Job[]): Promise<void> {
   const ids = batch.map((j) => j.id);
   // Signed out, or somebody else signed in, since it was picked: it waits for its own person.
   if (batch[0]!.owner !== sessionOwner()) return update(ids, { status: 'queued' });
+  const requestId = batch[0]!.requestId ?? newRequestId();
+  update(ids, { requestId });
   try {
-    const photos = await send(albumId, batch);
+    const photos = await send(albumId, batch, requestId);
     const skipped = findSkipped(batch, photos).map((j) => j.id);
-    update(skipped, { status: 'error', error: UNREADABLE });
+    // The server answered without these, so another try is a new request.
+    update(skipped, { status: 'error', error: UNREADABLE, requestId: null });
     update(
       ids.filter((id) => !skipped.includes(id)),
       { status: 'done', error: null },
@@ -145,13 +161,14 @@ async function uploadBatch(albumId: ID, batch: Job[]): Promise<void> {
     if (batch[0]!.owner === sessionOwner()) await landed(albumId, photos);
   } catch (err) {
     if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
-    const offline = err instanceof ApiRequestError && (err.status === 0 || err.status === 401);
-    if (batch.length > 1 && !offline) {
+    // No answer, or one that does not say whether the photos were saved (a proxy's, or "still being saved").
+    const unsure = err instanceof ApiRequestError && (err.status === 0 || err.status === 401 || [502, 503, 504].includes(err.status) || err.status >= 520 || err.code === REQUEST_IN_PROGRESS);
+    if (batch.length > 1 && !unsure) {
       // Something in this batch upset the server — send them one by one to find out which.
-      for (const job of batch) await uploadBatch(albumId, [job]);
+      for (const job of batch) await uploadBatch(albumId, [{ ...job, requestId: null }]);
       return;
     }
-    for (const job of batch) update([job.id], { status: 'error', error: messageFor(err, job) });
+    for (const job of batch) update([job.id], { status: 'error', error: messageFor(err, job), ...(unsure ? {} : { requestId: null }) });
   }
 }
 
@@ -162,10 +179,9 @@ async function pump(): Promise<void> {
     for (;;) {
       const first = jobs.find((j) => j.status === 'queued' && j.owner === sessionOwner());
       if (!first) break;
-      const batchIds = jobs
-        .filter((j) => j.status === 'queued' && j.albumId === first.albumId && j.owner === first.owner)
-        .slice(0, BATCH_SIZE)
-        .map((j) => j.id);
+      // Photos that went together before go together again; the others are taken up to three at a time.
+      const waiting = jobs.filter((j) => j.status === 'queued' && j.albumId === first.albumId && j.owner === first.owner && j.requestId === first.requestId);
+      const batchIds = (first.requestId ? waiting : waiting.slice(0, BATCH_SIZE)).map((j) => j.id);
 
       update(batchIds, { status: 'preparing' });
       for (const id of batchIds) {
@@ -213,7 +229,7 @@ export function enqueueUploads(albumId: ID, files: File[]): number {
   jobs = jobs.filter((j) => !(j.albumId === albumId && j.status === 'done' && j.owner === owner));
   jobs = [
     ...jobs,
-    ...images.map((file): Job => ({ id: nextId++, owner, albumId, name: file.name || 'Photo', size: file.size, status: 'queued', error: null, file, prepared: null })),
+    ...images.map((file): Job => ({ id: nextId++, owner, albumId, name: file.name || 'Photo', size: file.size, status: 'queued', error: null, file, prepared: null, requestId: null })),
   ];
   publish();
   void pump();
@@ -221,7 +237,13 @@ export function enqueueUploads(albumId: ID, files: File[]): number {
 }
 
 export function retryUpload(id: number): void {
-  update([id], { status: 'queued', error: null });
+  const job = jobs.find((j) => j.id === id);
+  if (!job) return;
+  const together = job.requestId ? jobs.filter((j) => j.requestId === job.requestId && j.status === 'error') : [job];
+  update(
+    together.map((j) => j.id),
+    { status: 'queued', error: null },
+  );
   void pump();
 }
 

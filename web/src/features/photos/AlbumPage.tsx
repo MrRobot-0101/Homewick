@@ -286,7 +286,14 @@ export function AlbumPage() {
     else navigate(albumPath, { replace: true });
   }, [cameViaApp, navigate, albumPath]);
 
-  const photoMissing = Boolean(photoId && album && !photos.some((p) => p.id === photoId));
+  const absent = Boolean(photoId && album && !photos.some((p) => p.id === photoId));
+  // An album kept from an earlier look may not have a photo added since: the server is asked before it is given up on.
+  const photoMissing = absent && !q.isFetching && (q.isFetchedAfterMount || q.isPaused);
+  const askAgain = absent && !q.isFetching && !q.isFetchedAfterMount && !q.isPaused;
+  const { refetch } = q;
+  useEffect(() => {
+    if (askAgain) void refetch();
+  }, [askAgain, refetch]);
   useEffect(() => {
     if (photoMissing || (lostAccess && photoId)) navigate(albumPath, { replace: true });
   }, [photoMissing, lostAccess, photoId, navigate, albumPath]);
@@ -377,7 +384,7 @@ export function AlbumPage() {
             {album.private && (
               <>
                 <span className="ph-private">
-                  <Lock size={14} aria-hidden /> Private: only you can see it
+                  <Lock size={14} aria-hidden /> Private: only {album.ownerless ? 'admins' : 'you'} can see it
                 </span>
                 {' · '}
               </>
@@ -429,7 +436,7 @@ export function AlbumPage() {
         <EmptyState
           icon={<ImagePlus size={40} />}
           title="No photos in here yet"
-          body={album.private ? 'Only you will see them.' : 'Everyone in the family will see them.'}
+          body={album.private ? `Only ${album.ownerless ? 'admins' : 'you'} will see them.` : 'Everyone in the family will see them.'}
           action={
             <Button variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
               Add photos
@@ -451,7 +458,7 @@ export function AlbumPage() {
 
       <AlbumForm open={editing} onClose={() => setEditing(false)} album={album} />
 
-      {photoId && !photoMissing && <Lightbox album={album} photoId={photoId} onClose={closePhoto} onGo={goToPhoto} />}
+      {photoId && !absent && <Lightbox album={album} photoId={photoId} onClose={closePhoto} onGo={goToPhoto} />}
     </Page>
   );
 }

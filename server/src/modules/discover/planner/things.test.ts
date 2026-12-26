@@ -12,6 +12,7 @@ import { openAt } from './hours.js';
 import { extrasOf, fromRegionalItem, type RegionalItem } from './places.js';
 import { dayOutScore, distanceBand, isDayOutPlace, qualityScore, rankThings, type EventInput, type ThingsContext, type ThingsQuery } from './things.js';
 import type { PlannerPlace } from './model.js';
+import { candidateForModel } from '../../assistant/tools-discover.js';
 
 const TODAY = '2026-12-16'; // a Wednesday
 const { friday, saturday } = evalDays(TODAY);
@@ -122,6 +123,12 @@ describe('rankThings', () => {
     expect(evening.candidates[0]!.times).toEqual(['20:00']);
   });
 
+  it('words a price in euros as listed, and does not count it as pounds', () => {
+    const gig = event('eur', 'Harbour Lights', { categories: ['music'], priceMin: 30, priceMax: null, currency: 'EUR' });
+    const r = rankThings(q({ purpose: 'event', budgetMinor: 1000 }), ctx({ events: [{ event: gig, ai: true, picks: true, credits: [] }] }));
+    expect(r.candidates[0]!.price).toMatchObject({ text: 'from €30', known: false, partyMinor: null });
+  });
+
   it('vetoed places and categories never appear; saved events rise', () => {
     const t = taste();
     t.vetoes.add('osm-overpass:node/9201');
@@ -207,5 +214,17 @@ describe('0.9.4: evenings, day outs and showings', () => {
     expect(c.what).toBe('Event (type not listed)');
     const club = event('club', 'LEGO Club (fictional)', { categories: ['family', 'community'] });
     expect(rankThings(q({ purpose: 'event' }), ctx({ events: [{ event: club, ai: false, picks: true, credits: [] }] })).candidates[0]!.what).toBe('Family event');
+  });
+});
+
+describe('reasons built from what a person likes', () => {
+  it('are kept apart from the other reasons and are not sent to the model', () => {
+    const plain = rankThings(q({ purpose: 'activity', limit: 30 }), ctx());
+    const tower = plain.candidates.find((c) => c.name === 'Tower of Lights (fictional)')!;
+    const liked: GroupTaste = { ...taste(), weights: { [tower.categories[0]!]: 15 }, wouldReturn: new Set([tower.id]) };
+    const got = rankThings(q({ purpose: 'activity', limit: 30 }), ctx({ taste: liked })).candidates.find((c) => c.id === tower.id)!;
+    expect(got.tasteReasons).toEqual([`you like ${tower.categories[0]}`, 'you said you would go back']);
+    expect(got.reasons).toEqual(tower.reasons);
+    expect(JSON.stringify(candidateForModel(got, 'r1', { timeFormat: '24h' } as never))).not.toMatch(/you like|go back/);
   });
 });

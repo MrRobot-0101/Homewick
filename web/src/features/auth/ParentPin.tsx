@@ -6,7 +6,7 @@
  *   const done = await withParentPin({ title: 'Approve this phone?' }, (parentPin) => api.post(url, { parentPin }));
  *   if (done === null) return; // cancelled
  */
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { PIN_RULES } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
@@ -27,6 +27,9 @@ interface Pending extends ParentPinOptions {
 }
 
 let show: ((p: Pending) => void) | null = null;
+
+/** With no answer for this long, the box can be closed again. */
+export const PIN_WAIT_MS = 20_000;
 
 /** Ask for the signed-in admin's PIN, then run `run` with it. Resolves to null if they cancel. */
 export function withParentPin<T>(opts: ParentPinOptions, run: (parentPin: string) => Promise<T>): Promise<T | null> {
@@ -55,44 +58,65 @@ export function ParentPinHost() {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  /** The request the box on screen is for: an answer to any other one leaves the box alone. */
+  const current = useRef<Pending | null>(null);
   show = (p) => {
+    current.current = p;
     setPin('');
     setError(null);
+    setBusy(false);
     setPending(p);
   };
 
-  const close = (value: unknown) => {
-    pending?.resolve(value);
+  useEffect(() => {
+    setSlow(false);
+    if (!busy) return;
+    const timer = window.setTimeout(() => setSlow(true), PIN_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+
+  const done = () => {
+    current.current = null;
     setPending(null);
     setPin('');
+    setBusy(false);
+  };
+
+  // Once sent, the change cannot be called back. The box stays until the answer comes, and if none does, closing it
+  // says that the change may still happen.
+  const close = () => {
+    if (!pending || (busy && !slow)) return;
+    if (busy) pending.reject(new Error('No answer yet. It may still go through, so check before you try again.'));
+    else pending.resolve(null);
+    done();
   };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!pending || !pin) return;
+    const sent = pending;
+    if (!sent || !pin || busy) return;
     setBusy(true);
     try {
-      const result = await pending.run(pin);
-      pending.resolve(result);
-      setPending(null);
-      setPin('');
+      const result = await sent.run(pin);
+      sent.resolve(result);
+      if (current.current === sent) done();
     } catch (err) {
+      if (current.current !== sent) return sent.reject(err);
       // A wrong PIN (or a pause after several) is answered here, so they can try again.
       if (err instanceof ApiRequestError && (err.code === 'wrong_pin' || err.code === 'locked' || err.code === 'parent_pin_required')) {
         setError(err.message);
         setPin('');
+        setBusy(false);
       } else {
-        pending.reject(err);
-        setPending(null);
-        setPin('');
+        sent.reject(err);
+        done();
       }
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
-    <Modal open={Boolean(pending)} onClose={() => close(null)} title={pending?.title} size="sm">
+    <Modal open={Boolean(pending)} onClose={close} title={pending?.title} size="sm">
       <form className="h-form parent-pin" onSubmit={submit}>
         <p className="parent-pin__why">
           <ShieldCheck size={18} aria-hidden /> {pending?.body ?? 'Confirm it’s you.'}
@@ -110,7 +134,9 @@ export function ParentPinHost() {
           />
         </Field>
         <div className="parent-pin__actions">
-          <Button onClick={() => close(null)}>Cancel</Button>
+          <Button onClick={close} disabled={busy && !slow}>
+            Cancel
+          </Button>
           <Button type="submit" variant={pending?.danger ? 'danger' : 'primary'} loading={busy} disabled={pin.length < 4}>
             {pending?.confirmLabel ?? 'Confirm'}
           </Button>

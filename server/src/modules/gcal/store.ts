@@ -164,6 +164,26 @@ export const migrations: Migration[] = [
       END;
     `,
   },
+  {
+    // An event left with followed copies only (the person whose calendar it came through was removed): the first copy
+    // takes over, and its calendar is listed from the start again. Only events that carry the Google event's own UID.
+    id: 'gcal-005-followed-copies-take-over',
+    sql: `
+      CREATE TEMP TABLE gcal_heirs AS
+        SELECT m.id, m.link_id FROM gcal_event_links m
+        JOIN calendar_events e ON e.id = m.event_id AND e.uid = m.ical_uid
+        WHERE m.mirror = 1 AND m.cancelled = 0
+          AND m.id = (SELECT f.id FROM gcal_event_links f WHERE f.event_id = m.event_id AND f.cancelled = 0 ORDER BY f.mirror, f.created_at, f.id LIMIT 1);
+      UPDATE gcal_links SET sync_token = NULL WHERE id IN (SELECT link_id FROM gcal_heirs);
+      UPDATE gcal_event_links SET mirror = 0, etag = '', google_updated = NULL WHERE id IN (SELECT id FROM gcal_heirs);
+      DROP TABLE gcal_heirs;
+    `,
+  },
+  {
+    // A followed copy that has just taken over is read from Google once, as its calendar may not report it again.
+    id: 'gcal-006-read-again',
+    sql: `CREATE TABLE gcal_read_again (event_link_id TEXT PRIMARY KEY REFERENCES gcal_event_links(id) ON DELETE CASCADE);`,
+  },
 ];
 
 /** How long Homewick remembers a deleted event's Google ties (longer than the longest "Recently deleted" setting). */
@@ -483,9 +503,15 @@ export function createGcalStore(db: Database.Database) {
     eventLinksAnywhere: db.prepare('SELECT * FROM gcal_event_links WHERE google_calendar_id = ? AND google_event_id = ? ORDER BY mirror, created_at, id'),
     eventLinksByUid: db.prepare('SELECT * FROM gcal_event_links WHERE ical_uid = ? AND cancelled = 0 ORDER BY mirror, created_at, id'),
     instancesOf: db.prepare('SELECT * FROM gcal_event_links WHERE link_id = ? AND recurring_event_id = ? ORDER BY created_at, id'),
-    due: db.prepare('SELECT * FROM gcal_event_links WHERE pending IS NOT NULL AND next_attempt_at <= ? ORDER BY pending_since, created_at, id LIMIT 200'),
-    nextDue: db.prepare('SELECT MIN(next_attempt_at) AS at FROM gcal_event_links WHERE pending IS NOT NULL'),
+    // Nothing can be sent for an account that needs connecting again: connecting starts a sync.
+    due: db.prepare(
+      'SELECT * FROM gcal_event_links WHERE pending IS NOT NULL AND next_attempt_at <= ? AND account_id NOT IN (SELECT id FROM gcal_accounts WHERE needs_reconnect = 1) ORDER BY pending_since, created_at, id LIMIT 200',
+    ),
+    nextDue: db.prepare('SELECT MIN(next_attempt_at) AS at FROM gcal_event_links WHERE pending IS NOT NULL AND account_id NOT IN (SELECT id FROM gcal_accounts WHERE needs_reconnect = 1)'),
     pendingCountOf: db.prepare('SELECT COUNT(*) AS n FROM gcal_event_links WHERE pending IS NOT NULL AND account_id = ?'),
+    toReadAgain: db.prepare('SELECT l.* FROM gcal_event_links l JOIN gcal_read_again r ON r.event_link_id = l.id ORDER BY l.created_at, l.id'),
+    readAgain: db.prepare('INSERT OR IGNORE INTO gcal_read_again (event_link_id) VALUES (?)'),
+    readDone: db.prepare('DELETE FROM gcal_read_again WHERE event_link_id = ?'),
     pastTie: db.prepare('SELECT 1 FROM gcal_past_ties WHERE event_id = ? AND google_calendar_id = ?'),
     insertEventLink: db.prepare(`
       INSERT INTO gcal_event_links (
@@ -700,6 +726,13 @@ export function createGcalStore(db: Database.Database) {
     eventLinksByUid: (icalUid: string): EventLink[] => (q.eventLinksByUid.all(icalUid) as EventLinkRow[]).map(toEventLink),
     /** Rows for single occurrences (changed or cancelled) of a repeating Google event. */
     instancesOf: (linkId: ID, recurringEventId: string): EventLink[] => (q.instancesOf.all(linkId, recurringEventId) as EventLinkRow[]).map(toEventLink),
+    /** Rows that have taken over and are still to be read from Google (see gcal-006). */
+    toReadAgain: (): EventLink[] => (q.toReadAgain.all() as EventLinkRow[]).map(toEventLink),
+    readAgain: (id: ID): void => {
+      q.readAgain.run(id);
+    },
+    /** False when the row was not waiting to be read (another round has read it since). */
+    readDone: (id: ID): boolean => q.readDone.run(id).changes > 0,
     /** Changes waiting to be sent whose (re)try time has come. */
     due: (nowMs: number): EventLink[] => (q.due.all(nowMs) as EventLinkRow[]).map(toEventLink),
     /** When the next waiting change may be (re)tried; null when nothing is waiting. */

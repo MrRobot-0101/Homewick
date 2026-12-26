@@ -228,3 +228,17 @@ describe('late alerts use the start time, not the original countdown (release re
     expect(afterTheDay).toEqual([]);
   });
 });
+
+describe('a switched-off Chores area', () => {
+  it('is left out of the digest, the chore reminder and what is coming up', async () => {
+    await t.api('PUT', '/api/notifications/prefs', { dailyDigest: true, dailyDigestTime: '07:00', choreReminders: true });
+    t.app.services.chores = {
+      schedule: (day: string) => [{ id: `c1:${day}`, choreId: 'c1', title: 'Water the plants', icon: '🪴', points: 1, date: day, assigneeId: t.admin.id, done: false, doneBy: null, doneAt: null }],
+    };
+    const window = () => dueReminders(t.app, iso('2026-06-10T00:00:00.000Z'), iso('2026-06-10T23:00:00.000Z'));
+    expect(window().map((r) => r.kind)).toEqual(['digest', 'chore']);
+    expect((await t.api('PATCH', '/api/settings', { disabledModules: ['chores'] })).status).toBe(200);
+    expect(window().map((r) => r.kind)).toEqual(['digest']);
+    expect(window()[0].body).not.toContain('Water the plants');
+  });
+});

@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { Download, ExternalLink, FileQuestion, Lock } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { ApiRequestError } from '../../lib/api';
+import { ApiRequestError, isRefusal } from '../../lib/api';
 import { useMemberMap } from '../../lib/hooks';
 import { EmptyState, LoadingBlock, Page } from '../../ui';
 import { useAttachment } from './api';
@@ -25,7 +25,7 @@ export default function FilePage() {
       </Page>
     );
   }
-  if (q.isError) {
+  if (!q.data || isRefusal(q.error)) {
     const status = q.error instanceof ApiRequestError ? q.error.status : 0;
     return (
       <Page title="File">

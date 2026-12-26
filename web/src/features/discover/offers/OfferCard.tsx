@@ -3,9 +3,10 @@ import clsx from 'clsx';
 import { BadgeCheck, Bookmark, BookmarkCheck, CalendarClock, CircleHelp, Clock, EyeOff, IdCard, MapPin, Sparkles, Ticket } from 'lucide-react';
 import type { Offer } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
+import { useSettings } from '../../../lib/hooks';
 import { Card, IconButton, useHeadingTag } from '../../../ui';
 import { KIND_EMOJI, KIND_LABELS, useOfferActions } from './data';
-import { checkedLabel, dateRange, distanceText, endsLabel, formatMoney, priceText, releaseLabel, wasLabel } from './format';
+import { checkedLabel, dateRange, distanceText, endsLabel, formatMoney, priceText, releaseLabel, useFromLabel, wasLabel } from './format';
 import { SimulatedTag } from '../../demo';
 
 /** The verified / needs-checking badge, with who or what checked it and when. */
@@ -29,9 +30,12 @@ export function VerificationBadge({ offer: o }: { offer: Offer }) {
 }
 
 export function MembershipBadge({ offer: o }: { offer: Offer }) {
+  // A wall display is not told which memberships the household holds, so it says only what the offer needs.
+  const { isDisplay } = useAuth();
   if (!o.membershipKey) return null;
+  const title = o.eligible ? 'Someone in the family holds this membership' : 'Nobody in the family has this membership in Homewick';
   return (
-    <span className={clsx('ofr-badge', o.eligible ? 'ofr-badge--member' : 'ofr-badge--muted')} title={o.eligible ? 'Someone in the family holds this membership' : 'Nobody in the family has this membership in Homewick'}>
+    <span className={clsx('ofr-badge', o.eligible ? 'ofr-badge--member' : 'ofr-badge--muted')} title={isDisplay ? undefined : title}>
       <IdCard size={14} aria-hidden="true" />
       {o.eligible ? `You have ${o.membershipName}` : `Needs ${o.membershipName}`}
     </span>
@@ -52,8 +56,8 @@ export function SavingLine({ offer: o }: { offer: Offer }) {
   }
   if (o.saving.status === 'not-verified') return <p className="ofr-saving">{o.saving.note}</p>;
   if (o.saving.status === 'no-saving') return <p className="ofr-saving ofr-saving--none">{o.saving.note}</p>;
-  // Only say "not checked" when there is a saving claim to check.
-  if (o.standardPrice === null && o.percentSaved === null && !o.free) return null;
+  // Only say "not checked" when there is a saving claim to check, or a price check that could not be used.
+  if (o.standardPrice === null && o.percentSaved === null && !o.free && !o.saving.note.endsWith('per person')) return null;
   return <p className="ofr-saving">{o.saving.note}</p>;
 }
 
@@ -64,7 +68,8 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
   const tap = useIdeaTap();
   const price = priceText(o);
   const lead = o.kinds.find((k) => KIND_EMOJI[k]) ?? o.kinds[0];
-  const dist = distanceText(o);
+  const dist = distanceText(o, useSettings()?.units);
+  const useFrom = useFromLabel(o.bookFrom);
   const ends = o.expiresOn ? endsLabel(o.expiresOn) : null;
   const canMark = !isDisplay && !!me;
 
@@ -133,6 +138,12 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
             <li>
               <CalendarClock size={15} aria-hidden="true" />
               <span className="dsc-meta__when">{dateRange(o.eventStart, o.eventEnd)}</span>
+            </li>
+          )}
+          {useFrom && (
+            <li>
+              <CalendarClock size={15} aria-hidden="true" />
+              <span>{useFrom}</span>
             </li>
           )}
           {o.ballotClosesOn && (

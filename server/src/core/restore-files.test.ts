@@ -279,6 +279,25 @@ describe('restoreFiles', () => {
     await refused(copy, /has a link .*photos\/link\.jpg/);
   });
 
+  it('counts the size of every entry, however its owner is named, before unpacking', async () => {
+    const owner = ['--owner=Sam and Jo/1 2 3:1000', '--group=home users:1000'];
+    const file = path.join(folder(), 'x.tar.gz');
+    tarOf(good, file, ...owner);
+    expect((await restoreFiles({ source: file, dataDir })).members).toBe(1);
+
+    // A file of nothing but a gap, larger than the space that is free: it takes no room until it is unpacked.
+    const copy = folder();
+    fs.cpSync(good, copy, { recursive: true });
+    const { bavail, bsize } = fs.statfsSync(copy);
+    const big = path.join(copy, 'photos', 'large.jpg');
+    fs.writeFileSync(big, '');
+    fs.truncateSync(big, bavail * bsize + 1024 ** 3);
+    const sparse = path.join(folder(), 'x.tar');
+    expect(spawnSync('tar', ['--sparse', '-cf', sparse, ...owner, '-C', copy, '.']).status).toBe(0);
+    await refused(sparse, /isn't room for the backup/);
+    fs.rmSync(big);
+  });
+
   it('refuses a database that is empty, damaged, not a database, not Homewick, or from a newer Homewick', async () => {
     const copy = folder();
     fs.cpSync(good, copy, { recursive: true });
@@ -439,7 +458,7 @@ describe('a restore by hand and who may get in', () => {
       { name: 'Ben', role: 'adult', pin_hash: null },
       { name: 'Cat', role: 'child', pin_hash: 'cat-pin-now' },
     ]);
-    expect(done.warnings).toEqual([expect.stringMatching(/^Ben is in this backup but not in the household just before it, so has no PIN now/)]);
+    expect(done.warnings).toEqual([expect.stringMatching(/^Ben is in this backup but not in the household just before it, so is not an admin and can't sign in until you send a PIN reset link/)]);
     // The data it replaced is as it was.
     expect(all(done.kept!, PEOPLE).length).toBe(2);
   });
@@ -537,7 +556,7 @@ describe('a restore by hand and who may get in', () => {
 
   it('says that someone who comes back this way is not an admin', async () => {
     sql(dataDir, (db) => db.prepare("DELETE FROM members WHERE id = 'Ben'").run());
-    expect((await restoreFiles({ source: copy, dataDir })).warnings).toEqual([expect.stringMatching(/has no PIN now and is not an admin/)]);
+    expect((await restoreFiles({ source: copy, dataDir })).warnings).toEqual([expect.stringMatching(/is not an admin and can't sign in until you send a PIN reset link/)]);
   });
 
   it('ends unused links and replaces the calendar address when nothing can be carried over', async () => {
@@ -551,6 +570,18 @@ describe('a restore by hand and who may get in', () => {
     expect(address!.value).not.toBe('old-address');
     expect(address!.value.length).toBeGreaterThan(20);
     expect(done.warnings[0]).toMatch(/links in it that had not been used no longer work.*family calendar has a new address/);
+  });
+
+  it('names a wall display that can show more than it did before the restore', async () => {
+    const panels = (dir: string, shown: string[]) => sql(dir, (db) => db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('household', ?)").run(JSON.stringify({ display: { panels: shown } })));
+    // The kitchen screen reads meals, so the dinner panel itself stays in the restored data.
+    for (const [name, place] of [['Porch', 'hallway'], ['Kitchen', 'kitchen']]) {
+      sql(dataDir, (db) => db.prepare("INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, '2026-01-01T00:00:00Z', ?)").run(name, name, name, JSON.stringify({ place })));
+    }
+    panels(dataDir, ['clock']);
+    panels(copy, ['clock', 'dinner']);
+    const done = await restoreFiles({ source: copy, dataDir });
+    expect(done.warnings).toContainEqual(expect.stringMatching(/^The wall display "Porch" can now show more than it could before the restore\./));
   });
 
   it('records who was signed in where, from a backup from before that was noted, and then ends the sessions', async () => {
@@ -663,6 +694,26 @@ describe('a restore by hand and who may get in', () => {
     expect((await restoreFiles({ source: copy, dataDir })).accessKept).toBe(false);
     expect(all(dataDir, "SELECT COUNT(*) AS n FROM ember_settings WHERE key = 'consent'")).toEqual([{ n: 1 }]);
     expect(all(dataDir, 'SELECT SUM(sharing) AS n FROM location_prefs')).toEqual([{ n: 2 }]);
+  });
+
+  it('keeps the smart home choices of a backup restored over a household that has nobody in common with it', async () => {
+    sql(copy, (db) => {
+      const at = '2026-12-01T00:00:00Z';
+      db.prepare("INSERT INTO smarthome_things (id, entity_id, kind, name, original_name, icon, created_at) VALUES ('lamp', 'light.lamp', 'light', 'Lamp', 'Lamp', 'x', ?)").run(at);
+      for (const subject of ['member:Cat', 'display:kitchen']) db.prepare("INSERT INTO smarthome_access (subject, thing_id, created_at) VALUES (?, 'lamp', ?)").run(subject, at);
+      db.prepare("INSERT OR REPLACE INTO smarthome_kv (key, value, updated_at) VALUES ('permissions', ?, ?)").run(JSON.stringify({ children: 'lights_heating', display: 'lights_scenes' }), at);
+    });
+    sql(dataDir, (db) => {
+      db.pragma('foreign_keys = OFF');
+      db.exec("DELETE FROM sessions; UPDATE members SET id = id || '-other'");
+    });
+    expect((await restoreFiles({ source: copy, dataDir })).accessKept).toBe(false);
+    expect(all(dataDir, 'SELECT subject, thing_id FROM smarthome_access ORDER BY subject')).toEqual([
+      { subject: 'display:kitchen', thing_id: 'lamp' },
+      { subject: 'member:Cat', thing_id: 'lamp' },
+    ]);
+    const [permissions] = all(dataDir, "SELECT value FROM smarthome_kv WHERE key = 'permissions'") as { value: string }[];
+    expect(JSON.parse(permissions!.value)).toEqual({ children: 'lights_heating', display: 'lights_scenes' });
   });
 
   it('keeps off what has been switched off when going back to data put aside', async () => {

@@ -72,6 +72,11 @@ export function registerSafeguarding(app: FastifyInstance, state: AssistantState
   const children = () => app.listMembers().filter((m) => m.role === 'child');
 
   app.services.members?.onRoleChanged?.((memberId, { from, to }) => {
+    // Someone newly made a child needs an admin to approve Ember for them as a child (access.ts).
+    if (from !== 'child' && to === 'child') {
+      const row = ember.access(memberId);
+      if (row?.approvedBy) ember.setAccess({ ...row, approvedBy: null, approvedAt: null });
+    }
     // Everything so far is kept back only for someone who was a grown-up from the start. For someone who was a child
     // first, and for later times as a grown-up, the grown-up times say what is, and what they wrote outside those stays readable.
     if (from !== 'child' && to === 'child' && app.services.members?.grownUpTimes?.(memberId).some((t) => t.since === '')) {

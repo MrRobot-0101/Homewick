@@ -228,7 +228,8 @@ subscription can use that instead (see
 - **What is sent:** the coordinates of your home location, rounded to two
   decimal places (about 1 km), and nothing else. The same applies to Open-Meteo.
 - **How often:** about every half an hour, and never before the forecast MET
-  Norway last sent has expired; repeat requests ask "only if changed". If the
+  Norway last sent has expired (waiting six hours at most); repeat requests ask
+  "only if changed". If the
   internet is down, or MET Norway asks Homewick to slow down, Homewick carries on
   showing the last forecast it has.
 - **Sunrise and sunset** are worked out on your server from your location.
@@ -1015,7 +1016,9 @@ that by taking the child off the event and adding them again.
   events will show twice.
 
 If Google cannot be reached, changes made in Homewick wait and are sent when it
-can — the card shows how many are waiting.
+can — the card shows how many are waiting. If Homewick Plus ends, changes wait
+too, and are sent when it is back. A calendar with more than 10,000 events in
+the months you import is too large to read, and Homewick says so.
 
 ### If the same event is changed in both places
 
@@ -1308,8 +1311,9 @@ Two related lookups do go out, neither of which contains a person's position:
 
 - when you search for an address to save as a place, the text you type goes to
   the place lookup described under [Weather](#weather);
-- when an event has a location written on it, that text is looked up once so
-  Homewick knows how far away it is.
+- when an event has a location written on it, that text is looked up so
+  Homewick knows how far away it is. The answer is kept; a look-up that failed
+  is tried again, and one that only found the town is checked again after a day.
 
 And, as described [above](#what-is-sent-to-an-ai-provider), if your household uses
 Ember with an Anthropic key and someone asks Ember where a sharing family

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { PALETTES, resolveAppearance, type AppearanceChoice, type HouseholdAppearance, type MemberPrefs, type PaletteId, type SchemeChoice } from '@homewick/shared';
+import { PALETTES, resolveAppearance, type AppearanceChoice, type HouseholdAppearance, type HouseholdSettings, type MemberPrefs, type PaletteId, type SchemeChoice } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useUpdateSettings } from '../../lib/hooks';
-import { INSTALL_DEFAULT, prefsQueryKey, setDeviceChoice, setServerAppearance, useAppearance, type AppearanceLevel } from '../../lib/theme';
+import { getAppearance, INSTALL_DEFAULT, prefsQueryKey, setDeviceChoice, setServerAppearance, useAppearance, type AppearanceLevel } from '../../lib/theme';
 import { Button, SegmentedControl, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { FormGroup, Panel } from './components';
@@ -20,6 +20,8 @@ const SCHEME_OPTIONS = [
 ];
 
 const SCHEME_WORD: Record<SchemeChoice, string> = { system: 'following this device’s light or dark setting', light: 'light', dark: 'dark' };
+
+const sameLook = (a: AppearanceChoice | null, b: AppearanceChoice) => a?.palette === b.palette && a?.scheme === b.scheme;
 
 const FROM: Record<AppearanceLevel, string> = {
   device: 'chosen on this device',
@@ -54,10 +56,17 @@ export function AppearanceSection() {
 
   const saveMember = useMutation({
     mutationFn: (appearance: AppearanceChoice) => api.put<MemberPrefs>('/api/me/prefs', { appearance }),
-    onMutate: (appearance) => setServerAppearance({ member: appearance }),
+    onMutate: (appearance) => {
+      const before = getAppearance().member;
+      setServerAppearance({ member: appearance });
+      return { before };
+    },
     onSuccess: (prefs) => qc.setQueryData(prefsQueryKey(me?.id ?? null), prefs),
-    onError: (err) => {
+    onError: (err, tried, ctx) => {
       toastError(err);
+      // Not saved, so not left on show: back to what the server last said, unless something else has been chosen since.
+      const saved = qc.getQueryData<MemberPrefs>(prefsQueryKey(me?.id ?? null))?.appearance ?? ctx?.before ?? null;
+      if (sameLook(getAppearance().member, tried)) setServerAppearance({ member: saved });
       qc.invalidateQueries({ queryKey: prefsQueryKey(me?.id ?? null) });
     },
   });
@@ -69,12 +78,26 @@ export function AppearanceSection() {
 
   function choose(patch: { palette: PaletteId } | { scheme: SchemeChoice }) {
     const next = { ...shown, ...patch } as { palette: PaletteId; scheme: SchemeChoice };
-    announce(next);
-    if (scope === 'device') setDeviceChoice(patch);
-    else if (scope === 'member') saveMember.mutate({ ...member, ...patch });
+    // "Saved" is said only once it is: this device saves at once, the others when the server has answered.
+    const saved = () => announce(next);
+    setSaid('');
+    if (scope === 'device') {
+      setDeviceChoice(patch);
+      saved();
+    } else if (scope === 'member') saveMember.mutate({ ...member, ...patch }, { onSuccess: saved });
     else {
-      setServerAppearance({ household: { ...household, ...patch } });
-      updateSettings.mutate({ appearance: patch }, { onError: toastError });
+      const tried = { ...household, ...patch };
+      setServerAppearance({ household: tried });
+      updateSettings.mutate(
+        { appearance: patch },
+        {
+          onSuccess: saved,
+          onError: (err) => {
+            toastError(err);
+            if (sameLook(getAppearance().household, tried)) setServerAppearance({ household: qc.getQueryData<HouseholdSettings>(['settings'])?.appearance ?? household });
+          },
+        },
+      );
     }
   }
 

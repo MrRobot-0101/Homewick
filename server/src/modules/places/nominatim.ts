@@ -75,18 +75,27 @@ export function mapPlace(row: unknown): PlaceSearchResult | null {
   };
 }
 
-/** A small least-recently-used cache whose entries expire. */
+/** A small least-recently-used cache whose entries expire, bounded by count and, where asked, by size. */
 export class LruCache<V> {
   private readonly map = new Map<string, { at: number; ttl: number; value: V }>();
+  private bytes = 0;
   constructor(
     private readonly max: number,
     private readonly ttlMs: number,
+    private readonly maxBytes = Infinity,
+    private readonly sizeOf: (value: V) => number = () => 0,
   ) {}
+  private delete(key: string): void {
+    const hit = this.map.get(key);
+    if (!hit) return;
+    this.bytes -= this.sizeOf(hit.value);
+    this.map.delete(key);
+  }
   get(key: string): V | undefined {
     const hit = this.map.get(key);
     if (!hit) return undefined;
     if (Date.now() - hit.at > hit.ttl) {
-      this.map.delete(key);
+      this.delete(key);
       return undefined;
     }
     this.map.delete(key);
@@ -94,9 +103,10 @@ export class LruCache<V> {
     return hit.value;
   }
   set(key: string, value: V, ttlMs = this.ttlMs): void {
-    this.map.delete(key);
+    this.delete(key);
     this.map.set(key, { at: Date.now(), ttl: ttlMs, value });
-    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string);
+    this.bytes += this.sizeOf(value);
+    while (this.map.size > this.max || this.bytes > this.maxBytes) this.delete(this.map.keys().next().value as string);
   }
   get size(): number {
     return this.map.size;
@@ -107,27 +117,35 @@ export class QueueFullError extends Error {}
 
 /**
  * One line for every Nominatim request this process makes: they start at least `gapMs` apart (the public service
- * allows one a second for the whole application) and at most `maxWaiting` may be waiting. Never retries.
+ * allows one a second for the whole application) and at most `maxWaiting` may be waiting, `maxEach` of them for one
+ * person. Never retries.
  */
 export class RequestQueue {
   private tail: Promise<unknown> = Promise.resolve();
   private last = 0;
   private waiting = 0;
+  private readonly waitingFor = new Map<string, number>();
   constructor(
     private readonly gapMs = 1_000,
     private readonly maxWaiting = 10,
+    private readonly maxEach = Infinity,
   ) {}
   get pending(): number {
     return this.waiting;
   }
-  run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.waiting >= this.maxWaiting) return Promise.reject(new QueueFullError('queue full'));
+  run<T>(fn: () => Promise<T>, who = ''): Promise<T> {
+    const mine = this.waitingFor.get(who) ?? 0;
+    if (this.waiting >= this.maxWaiting || mine >= this.maxEach) return Promise.reject(new QueueFullError('queue full'));
     this.waiting++;
+    this.waitingFor.set(who, mine + 1);
     const job = this.tail.then(async () => {
       const wait = this.last + this.gapMs - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       this.last = Date.now();
       this.waiting--;
+      const left = this.waitingFor.get(who)! - 1;
+      if (left) this.waitingFor.set(who, left);
+      else this.waitingFor.delete(who);
       return fn();
     });
     this.tail = job.catch(() => undefined);

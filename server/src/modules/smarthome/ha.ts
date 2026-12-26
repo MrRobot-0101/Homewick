@@ -17,6 +17,7 @@
  * The token is only ever placed in the Authorization header and the socket's auth message.
  * It is never logged and never part of an error message.
  */
+import { readCapped, ResponseTooLargeError } from '../discover/safeFetch.js';
 
 export interface HaState {
   entity_id: string;
@@ -170,6 +171,20 @@ const defaultSocketFactory = (): SocketFactory | null => {
   return Ctor ? (url) => new Ctor(url) as unknown as SocketLike : null;
 };
 
+/** The most that is read of one answer: far more than a very large house needs. */
+export const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
+
+/** The answer as text; '' when it broke off part way. Longer than the limit is an error. */
+async function answerText(res: Response): Promise<string> {
+  try {
+    return new TextDecoder().decode(await readCapped(res, MAX_ANSWER_BYTES));
+  } catch (err) {
+    if (!(err instanceof ResponseTooLargeError)) return '';
+    await res.body?.cancel().catch(() => undefined);
+    throw new HaError('refused', 'Home Assistant’s answer was too large to read');
+  }
+}
+
 async function request(fetchImpl: typeof fetch, baseUrl: string, token: string, path: string, init: { method?: string; body?: unknown; timeoutMs: number }): Promise<unknown> {
   let res: Response;
   try {
@@ -188,8 +203,11 @@ async function request(fetchImpl: typeof fetch, baseUrl: string, token: string, 
   if (res.status === 401) throw new HaError('bad_token', 'Home Assistant did not accept the access token', res.status);
   // Home Assistant itself answers a bad token with 401; a 403 is nearly always a proxy in the way.
   if (res.status === 403) throw new HaError('unreachable', 'Something in front of Home Assistant refused the request', res.status);
-  const text = await res.text().catch(() => '');
-  if (!res.ok) throw new HaError(res.status === 404 ? 'not_home_assistant' : 'refused', `Home Assistant answered with an error (${res.status})`, res.status);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new HaError(res.status === 404 ? 'not_home_assistant' : 'refused', `Home Assistant answered with an error (${res.status})`, res.status);
+  }
+  const text = await answerText(res);
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -270,6 +288,8 @@ export class HaClient {
   /** Area by entity, from the REST template fallback. */
   private templateAreas = new Map<string, string>();
   registriesLoaded = false;
+  /** Which room each thing is in has been read in full, so "no room" really means none. */
+  areasKnown = false;
   config: HaConfig | null = null;
 
   linkState: HaLinkState = 'connecting';
@@ -480,6 +500,7 @@ export class HaClient {
       this.areas = areas;
       this.templateAreas = byEntity;
       this.registriesLoaded = true;
+      this.areasKnown = true;
       this.emitStatus();
     } catch {
       /* rooms simply stay unknown until the socket works */
@@ -693,6 +714,8 @@ export class HaClient {
           ]),
       );
     }
+    // A thing's room is its own or its device's, so both lists are needed.
+    if (Array.isArray(entities) && Array.isArray(devices)) this.areasKnown = true;
     if (Array.isArray(areas) || Array.isArray(entities)) {
       this.registriesLoaded = true;
       this.emitStatus();

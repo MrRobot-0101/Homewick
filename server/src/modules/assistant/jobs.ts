@@ -8,7 +8,8 @@
  * - Proactive nudges: rain on an outdoor-looking plan in the next few hours, and
  *   two of tomorrow's plans overlapping. At most a couple per member per day.
  */
-import { emberAllowedFor } from './access.js';
+import { accessFor, emberAllowedFor, policyFor } from './access.js';
+import { policyRefusal } from './tool-policy.js';
 import type { FastifyInstance } from 'fastify';
 import type { Briefing, BriefingKind, EventOccurrence, ID, IsoDate, WeatherForecast } from '@homewick/shared';
 import { addDays, localDate, localTime, weekday } from '../../core/util.js';
@@ -139,7 +140,10 @@ async function nudges(app: FastifyInstance, state: AssistantState, now: Date, to
   const tomorrowsClashes = nowTime >= CLASH_NUDGE_FROM ? findClashes(events.filter((e) => e.date === tomorrow)) : [];
 
   let sent = 0;
+  const config = state.ember.config();
   for (const member of recipients) {
+    // Both nudges name what is in the calendar: not for someone whose Ember may not read it.
+    if (policyRefusal('get_events', policyFor(accessFor(state.ember, config, member.id, member.role), config)) !== null) continue;
     const candidates: { key: string; body: string; url: string }[] = [];
     for (const { e, wet } of wetSoon) {
       if (!involves(e, member.id)) continue;

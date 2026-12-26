@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { ExternalLink, Plus } from 'lucide-react';
 import type { IsoDate, TripDay, TripDetail, TripPlanItem, TripPlanItemInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
@@ -16,8 +17,13 @@ export interface PlanTarget {
   date?: IsoDate;
 }
 
-/** Days to offer in a picker: the trip's own days, plus whichever day is already chosen. */
+/**
+ * Days to offer in a picker: the trip's own days, plus whichever day is already chosen. None when the plan does not
+ * list every day of the trip (no dates yet, or a very long one): the day is then picked from a calendar.
+ */
 export function dayOptions(trip: TripDetail, chosen?: string): { value: IsoDate; label: string }[] {
+  const length = trip.startDate && trip.endDate ? differenceInCalendarDays(parseISO(trip.endDate), parseISO(trip.startDate)) + 1 : 0;
+  if (!length || trip.itinerary.filter((d) => d.dayNumber).length !== length) return [];
   const days = trip.itinerary.map((d) => ({ value: d.date, label: d.dayNumber ? `${dayLabel(d.date)} · day ${d.dayNumber}` : dayLabel(d.date) }));
   if (chosen && isDate(chosen) && !days.some((d) => d.value === chosen)) days.push({ value: chosen, label: dayLabel(chosen) });
   return days.sort((a, b) => a.value.localeCompare(b.value));
@@ -182,47 +188,49 @@ export function ItineraryTab({ trip }: { trip: TripDetail }) {
     document.getElementById(`day-${today}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [trip.phase, trip.id, today]);
 
-  if (trip.itinerary.length === 0) {
-    return (
-      <EmptyState
-        icon="🗺️"
-        title="No plan yet"
-        body={trip.startDate || !isAdult ? undefined : 'Add dates to lay out each day.'}
-        action={
-          isAdult && (
-            <PlusLock feature="trips.manage">
-              {(locked) => (
-                <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({})} disabled={locked}>
-                  Add something {locked && <PlusBadge />}
-                </Button>
-              )}
-            </PlusLock>
-          )
-        }
-      />
-    );
-  }
-
+  // The sheet stays in one place whether or not the plan has anything on it, so that it is not started afresh
+  // when the first thing arrives or the last one goes.
   return (
-    <div className="trips-plan">
-      {isAdult && (
-        <div className="trips-tabbar">
-          <p className="muted">Bookings appear on their days.</p>
-          <PlusLock feature="trips.manage">
-            {(locked) => (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({ date: trip.phase === 'now' ? today : undefined })} disabled={locked}>
-                Add to the plan {locked && <PlusBadge />}
-              </Button>
-            )}
-          </PlusLock>
+    <>
+      {trip.itinerary.length === 0 ? (
+        <EmptyState
+          icon="🗺️"
+          title="No plan yet"
+          body={trip.startDate || !isAdult ? undefined : 'Add dates to lay out each day.'}
+          action={
+            isAdult && (
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({})} disabled={locked}>
+                    Add something {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
+            )
+          }
+        />
+      ) : (
+        <div className="trips-plan">
+          {isAdult && (
+            <div className="trips-tabbar">
+              <p className="muted">Bookings appear on their days.</p>
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({ date: trip.phase === 'now' ? today : undefined })} disabled={locked}>
+                    Add to the plan {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
+            </div>
+          )}
+          <div className="trips-days">
+            {trip.itinerary.map((day) => (
+              <Day key={day.date} trip={trip} day={day} today={today} adult={isAdult} onAdd={() => setTarget({ date: day.date })} onOpen={setTarget} />
+            ))}
+          </div>
         </div>
       )}
-      <div className="trips-days">
-        {trip.itinerary.map((day) => (
-          <Day key={day.date} trip={trip} day={day} today={today} adult={isAdult} onAdd={() => setTarget({ date: day.date })} onOpen={setTarget} />
-        ))}
-      </div>
       <PlanItemEditor trip={trip} target={target} onClose={() => setTarget(null)} />
-    </div>
+    </>
   );
 }

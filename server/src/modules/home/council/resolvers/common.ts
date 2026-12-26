@@ -2,6 +2,7 @@
  * Shared parts of the council address-list resolvers: a bounded, strict fetch and the checks every list must pass.
  * A resolver only ever asks its own council's host; nothing it learns is logged (no postcode, address, number or reply).
  */
+import { readCapped } from '../../common.js';
 import { LookupFailure, type FetchFn } from '../types.js';
 
 export const RESOLVER_TIMEOUT_MS = 10_000;
@@ -42,13 +43,14 @@ export async function fetchCouncilText(fetch: FetchFn, req: ListRequest): Promis
     throw new LookupFailure(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'site', name || 'network');
   }
   if (!res.ok) throw new LookupFailure(res.status === 429 ? 'rate_limit' : res.status === 400 || res.status === 404 ? 'address' : 'site', `HTTP ${res.status}`);
-  let text: string;
+  let text: string | null;
   try {
-    text = await res.text();
+    // At most three bytes of UTF-8 to a character, so anything within the limit below is read whole.
+    text = await readCapped(res, MAX_REPLY_CHARS * 3);
   } catch {
     throw new LookupFailure('site', 'unreadable');
   }
-  if (text.length > MAX_REPLY_CHARS) throw new LookupFailure('changed', 'reply too large');
+  if (text === null || text.length > MAX_REPLY_CHARS) throw new LookupFailure('changed', 'reply too large');
   return text;
 }
 

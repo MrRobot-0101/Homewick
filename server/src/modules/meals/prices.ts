@@ -47,13 +47,24 @@ interface Known {
   rough: boolean;
   /** Conversion hints, borrowed from the built-in table when the family's own price has none. */
   eachG?: number;
+  /** The unit `eachG` is the weight of in the built-in table ("tin", "loaf", or "" for one item). */
+  eachUnit?: string;
+  /** Other units as a number of items: a clove of garlic is a tenth of one. */
+  items?: Record<string, number>;
+  /** The same as fractions of the priced quantity; only when the price is for the built-in table's unit. */
   alt?: Record<string, number>;
 }
+
+/** Units that hold several items: a pack of bacon is not one rasher. */
+const CONTAINERS = new Set(['pack', 'bag', 'box', 'punnet', 'tub', 'pot', 'carton', 'bottle', 'jar', 'tin', 'bunch']);
 
 export interface PriceBook {
   /** The price that applies to an ingredient name, the family's own first. */
   find(name: string): Known | null;
-  /** Pounds for an amount of an ingredient; null when no price applies or the units cannot be compared. */
+  /**
+   * Pounds for an amount of an ingredient; null when no price applies or the units cannot be compared. A family
+   * price that cannot be compared (one for a pack, say, where grams are wanted) gives way to the rough guide.
+   */
   cost(name: string, quantity: number | null, unit: string): { amount: number; rough: boolean } | null;
   /** Cost of a whole recipe. Ingredients with no amount (salt, a drizzle) are ignored; optional ones are left out. */
   recipeCost(ingredients: RecipeIngredient[], servings: number, manual: number | null): RecipeCost;
@@ -69,11 +80,13 @@ export function priceFor(p: Known, quantity: number, unit: string): number | nul
   const measured = (f: string) => f === 'mass' || f === 'volume';
   // Weight and volume are treated as 1 g ≈ 1 ml: near enough for a rough estimate.
   if (measured(need.family) && measured(priced.family)) return perBase * need.amount;
-  if (need.family === 'other' && p.alt && p.alt[need.unit] !== undefined) return p.price * need.amount * p.alt[need.unit];
+  if (need.family === 'other' && p.alt && p.alt[need.unit] !== undefined) return perBase * need.amount * p.alt[need.unit];
   if (p.eachG && p.eachG > 0) {
+    const size = need.family === 'other' ? p.items?.[need.unit] : undefined;
+    const oneEach = need.family !== 'other' || size !== undefined || need.unit === p.eachUnit || !CONTAINERS.has(need.unit);
     // "2 onions" from a per-kilo price, or "400 g" from a per-tin one.
-    if ((need.family === 'count' || need.family === 'other') && measured(priced.family)) return perBase * need.amount * p.eachG;
-    if (measured(need.family) && (priced.family === 'count' || priced.family === 'other')) return perBase * (need.amount / p.eachG);
+    if ((need.family === 'count' || need.family === 'other') && oneEach && measured(priced.family)) return perBase * need.amount * p.eachG * (size ?? 1);
+    if (measured(need.family) && (priced.family === 'count' || (priced.family === 'other' && priced.unit === p.eachUnit))) return perBase * (need.amount / p.eachG);
   }
   return null;
 }
@@ -88,6 +101,18 @@ function roughFor(key: string): RoughPrice | null {
   return null;
 }
 
+/** The built-in figure as a price, with its own conversions. */
+const guidePrice = (g: RoughPrice): Known => ({
+  price: g.price,
+  quantity: g.quantity,
+  unit: g.unit,
+  rough: true,
+  eachG: g.eachG,
+  eachUnit: canonUnit(g.unit),
+  items: g.alt,
+  alt: g.alt,
+});
+
 export function createPriceBook(rows: PriceRow[]): PriceBook {
   const own = new Map(rows.map((r) => [r.key, r]));
   const cache = new Map<string, Known | null>();
@@ -97,10 +122,11 @@ export function createPriceBook(rows: PriceRow[]): PriceBook {
     if (cache.has(key)) return cache.get(key)!;
     const rough = roughFor(key);
     const mine = own.get(key);
+    const hints = { eachG: rough?.eachG, eachUnit: rough ? canonUnit(rough.unit) : undefined, items: rough?.alt };
     const known: Known | null = mine
-      ? { price: mine.price, quantity: mine.quantity, unit: mine.unit, rough: false, eachG: rough?.eachG, alt: rough?.alt }
+      ? { price: mine.price, quantity: mine.quantity, unit: mine.unit, rough: false, ...hints, alt: canonUnit(mine.unit) === hints.eachUnit ? rough?.alt : undefined }
       : rough
-        ? { price: rough.price, quantity: rough.quantity, unit: rough.unit, rough: true, eachG: rough.eachG, alt: rough.alt }
+        ? guidePrice(rough)
         : null;
     cache.set(key, known);
     return known;
@@ -111,7 +137,10 @@ export function createPriceBook(rows: PriceRow[]): PriceBook {
     const p = find(name);
     if (!p) return null;
     const amount = priceFor(p, quantity, unit);
-    return amount === null ? null : { amount, rough: p.rough };
+    if (amount !== null) return { amount, rough: p.rough };
+    const guide = p.rough ? null : roughFor(matchKey(name));
+    const guessed = guide ? priceFor(guidePrice(guide), quantity, unit) : null;
+    return guessed === null ? null : { amount: guessed, rough: true };
   };
 
   return {

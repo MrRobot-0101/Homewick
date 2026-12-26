@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, EyeOff, FileSpreadsheet } from 'lucide-react';
 import type { ExportSummary } from '@homewick/shared';
-import { api, qs } from '../../lib/api';
-import { Button, Checkbox, LoadingBlock, SegmentedControl } from '../../ui';
+import { api, qs, isRefusal } from '../../lib/api';
+import { Button, Checkbox, LoadingBlock, SegmentedControl, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel } from '../settings/components';
@@ -19,27 +19,30 @@ export function ExportSection() {
   const [documents, setDocuments] = useState(false);
   const [keepLocation, setKeepLocation] = useState(false);
   const [showTables, setShowTables] = useState(false);
+  const download = useMutation({
+    onError: toastError,
+    mutationFn: async () => {
+      // The server hands out a ticket for one download once the admin has confirmed with their PIN.
+      const got = await withParentPin({ title: 'Download everything?', body: 'Confirm with your PIN. Keep the file somewhere safe.', confirmLabel: 'Download' }, (parentPin) =>
+        api.post<{ ticket: string }>('/api/admin/export/ticket', { parentPin }),
+      );
+      if (!got) return;
+      // A plain link: the browser streams the file to disk and shows its own progress.
+      const withFiles = photos !== 'none' || documents;
+      const a = document.createElement('a');
+      a.href = `/api/admin/export${qs({ photos, documents: documents ? 1 : 0, keepLocation: withFiles && keepLocation ? 1 : 0, ticket: got.ticket })}`;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    },
+  });
 
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const s = q.data;
   const records = s.tables.reduce((n, t) => n + t.rows, 0);
   const withFiles = photos !== 'none' || documents;
-
-  async function download() {
-    // The server hands out a ticket for one download once the admin has confirmed with their PIN.
-    const got = await withParentPin({ title: 'Download everything?', body: 'Confirm with your PIN. Keep the file somewhere safe.', confirmLabel: 'Download' }, (parentPin) =>
-      api.post<{ ticket: string }>('/api/admin/export/ticket', { parentPin }),
-    );
-    if (!got) return;
-    // A plain link: the browser streams the file to disk and shows its own progress.
-    const a = document.createElement('a');
-    a.href = `/api/admin/export${qs({ photos, documents: documents ? 1 : 0, keepLocation: withFiles && keepLocation ? 1 : 0, ticket: got.ticket })}`;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
 
   return (
     <>
@@ -111,7 +114,7 @@ export function ExportSection() {
       </SettingsSection>
 
       <div className="set-buttons set-buttons--end">
-        <Button variant="primary" icon={<Download size={18} />} onClick={() => void download()}>
+        <Button variant="primary" icon={<Download size={18} />} loading={download.isPending} onClick={() => download.mutate()}>
           Download export
         </Button>
       </div>

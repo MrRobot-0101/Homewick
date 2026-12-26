@@ -116,6 +116,18 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
         return null;
       }
     },
+    async forget(recordType, change) {
+      const rows = db.prepare('SELECT * FROM platform_trash WHERE record_type = ?').all(recordType) as Row[];
+      let changed = false;
+      for (const r of rows) {
+        const next = change(JSON.parse(r.snapshot) as unknown);
+        if (next === undefined) continue;
+        changed = true;
+        if (next === null) await runPurge(r);
+        else db.prepare('UPDATE platform_trash SET snapshot = ? WHERE id = ?').run(JSON.stringify(next), r.id);
+      }
+      if (changed) app.bus.publish('trash');
+    },
   };
 
   const enabled = (module: string) => app.moduleEnabled(module);

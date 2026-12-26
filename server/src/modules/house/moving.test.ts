@@ -421,6 +421,32 @@ describe('quotes for the move', () => {
     expect(expiry()).toHaveLength(1);
   });
 
+  it('moves planned spending, and tells Money, when moving day is changed on its step in the plan', async () => {
+    let move = await startMove();
+    let removals = await job(move.id, 'removals', 'Removals');
+    removals = (await t.api<HouseProject>('POST', `/api/house/projects/${removals.id}/quotes`, { from: 'Two Vans', amount: 1200, accepted: true })).body;
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const topics = () => publish.mock.calls.map((c) => c[0] as string);
+    const due = () => t.app.registry.allCosts().find((c) => c.id === `project:${removals.id}`)?.nextDue;
+
+    move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/steps/${step(move, 'moving-day').id}`, { dueDate: plus(75) })).body;
+    expect(move.movingDay).toBe(plus(75));
+    expect(due()).toBe(plus(75));
+    expect(topics()).toContain('money');
+    const log = (await t.api<{ entries: { summary: string }[] }>('GET', '/api/activity')).body.entries.map((a) => a.summary);
+    expect(log.some((s) => s.includes('changed moving day'))).toBe(true);
+
+    // A later change in "Dates and details" still finds it.
+    publish.mockClear();
+    await t.api('PATCH', `/api/house/moving/${move.id}`, { movingDay: plus(90) });
+    expect(due()).toBe(plus(90));
+    expect(topics()).toContain('money');
+    // Nothing Money adds up changed: it is not told.
+    publish.mockClear();
+    await t.api('PATCH', `/api/house/moving/${move.id}`, { notes: 'Ask about the piano' });
+    expect(topics()).not.toContain('money');
+  });
+
   it('refuses a move that does not exist and keeps old quotes reading as before', async () => {
     expect((await t.api('POST', '/api/house/projects', { name: 'Removals', jobKind: 'removals', moveId: 'nope' })).status).toBe(400);
     expect((await t.api('POST', '/api/house/projects', { name: 'Removals', jobKind: 'van-hire' })).status).toBe(400);

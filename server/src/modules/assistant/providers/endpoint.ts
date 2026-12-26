@@ -148,6 +148,8 @@ export interface ProviderRequest {
 
 /** Largest non-streamed response body read. */
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+/** As much of an error answer as is read, for its message. */
+const MAX_ERROR_BYTES = 8 * 1024;
 
 export function scrub(text: string, secrets: string[]): string {
   let out = text;
@@ -203,7 +205,7 @@ export async function providerFetch(req: ProviderRequest): Promise<Response> {
   if (!res.ok) {
     let detail = '';
     try {
-      const text = (await res.text()).slice(0, 2000);
+      const text = (await readStart(res, MAX_ERROR_BYTES)).slice(0, 2000);
       const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
       const raw = typeof parsed.error === 'string' ? parsed.error : (parsed.error?.message ?? parsed.message ?? '');
       detail = scrub(String(raw), req.secrets).slice(0, 200);
@@ -213,6 +215,22 @@ export async function providerFetch(req: ProviderRequest): Promise<Response> {
     throw providerErrorFromStatus(res.status, detail);
   }
   return res;
+}
+
+/** The first part of a body. The rest is never read. */
+async function readStart(res: Response, max: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (total < max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    chunks.push(value);
+  }
+  void reader.cancel().catch(() => undefined);
+  return Buffer.concat(chunks).subarray(0, max).toString('utf8');
 }
 
 /** Read a JSON body with a size cap. */
@@ -279,7 +297,10 @@ export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): Asy
   if (!res.body) return;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = '';
+  // The event not yet finished, in the pieces it came in, and its last few characters: only new text is searched,
+  // so a long event sent in small pieces is not read over and over.
+  let pieces: string[] = [];
+  let end = '';
   let total = 0;
   try {
     for (;;) {
@@ -287,7 +308,13 @@ export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): Asy
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) throw new ProviderError('server', 'The provider sent too much data.');
-      buffer += decoder.decode(value, { stream: true });
+      const text = decoder.decode(value, { stream: true });
+      const probe = end + text;
+      pieces.push(text);
+      end = probe.slice(-3);
+      // The blank line that ends an event is at most four characters, so it cannot reach further back than that.
+      if (!/\r?\n\r?\n/.test(probe)) continue;
+      let buffer = pieces.join('');
       let index: number;
       while ((index = buffer.search(/\r?\n\r?\n/)) >= 0) {
         const block = buffer.slice(0, index);
@@ -299,8 +326,10 @@ export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): Asy
           .join('\n');
         if (data) yield data;
       }
+      pieces = [buffer];
+      end = buffer.slice(-3);
     }
-    const tail = buffer.trim();
+    const tail = pieces.join('').trim();
     if (tail.startsWith('data:')) yield tail.slice(5).trim();
   } finally {
     // Left early (an error part-way, or the last event seen): the provider need not go on.

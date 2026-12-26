@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GoogleCalendarInfo, GoogleImportRange, GoogleImportResult, GoogleSyncOptionsInput, GoogleSyncStatus, ID } from '@homewick/shared';
 import { api } from '../../../lib/api';
+import { sameSession } from '../../../lib/sessionOwner';
 import { isPrivateUrl } from './util';
 
 /*
@@ -18,6 +19,19 @@ export const useGoogleStatus = () => useQuery({ queryKey: GCAL_STATUS_KEY, query
 export const useGoogleCalendars = (enabled: boolean) =>
   useQuery({ queryKey: GCAL_CALENDARS_KEY, queryFn: () => api.get<GoogleCalendarInfo[]>('/api/gcal/calendars'), enabled, retry: false, staleTime: 5 * 60_000 });
 
+/**
+ * Callbacks for a change that answers with something of the member's own. Google can take a while: an answer that
+ * comes after they have signed out is not shown to whoever uses this page next.
+ */
+export function ownAnswer<T, V>(use: (answer: T, variables: V) => void) {
+  return {
+    onMutate: () => sameSession(),
+    onSuccess: (answer: T, variables: V, stillHere: (() => boolean) | undefined) => {
+      if (stillHere?.()) use(answer, variables);
+    },
+  };
+}
+
 /** After a change that answers with the new status: show it at once, and refresh the calendar if events may have changed. */
 function useApplyStatus() {
   const qc = useQueryClient();
@@ -32,7 +46,7 @@ export function useGoogleOptions() {
   const apply = useApplyStatus();
   return useMutation({
     mutationFn: (input: GoogleSyncOptionsInput) => api.put<GoogleSyncStatus>('/api/gcal/options', input),
-    onSuccess: (next) => apply(next),
+    ...ownAnswer((next: GoogleSyncStatus) => apply(next)),
   });
 }
 
@@ -41,7 +55,7 @@ export function useGoogleImport() {
   const apply = useApplyStatus();
   return useMutation({
     mutationFn: (range?: Partial<GoogleImportRange>) => api.post<GoogleImportResult>('/api/gcal/import', range ?? {}),
-    onSuccess: (result) => apply(result.status),
+    ...ownAnswer((result: GoogleImportResult) => apply(result.status)),
   });
 }
 
@@ -50,7 +64,7 @@ export function useDismissConflicts() {
   const apply = useApplyStatus();
   return useMutation({
     mutationFn: (ids?: ID[]) => api.post<GoogleSyncStatus>('/api/gcal/conflicts/dismiss', ids ? { ids } : {}),
-    onSuccess: (next) => apply(next, false),
+    ...ownAnswer((next: GoogleSyncStatus) => apply(next, false)),
   });
 }
 

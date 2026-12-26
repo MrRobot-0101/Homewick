@@ -52,6 +52,12 @@ export function reachKm(minutes: number, mode: PlanTravelMode): number {
   return Math.max(1, ((Math.max(0, minutes - p.fixed) / 60) * p.kmh) / p.detour);
 }
 
+/** Minutes to go `km` in a straight line by `mode`, parking or waiting included: the other way round from `reachKm`. */
+export function minutesForKm(km: number, mode: PlanTravelMode): number {
+  const p = PROFILE[mode];
+  return Math.ceil(((km * p.detour) / p.kmh) * 60 + p.fixed);
+}
+
 /** Round to about 1 km, so a stored or shared origin is never an exact address. */
 export function approximate(p: Point): Point {
   return { latitude: Math.round(p.latitude * 100) / 100, longitude: Math.round(p.longitude * 100) / 100 };

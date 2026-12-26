@@ -50,7 +50,7 @@ export function GoalDetailPage() {
   const status = GOAL_STATUS[g.status];
   const del = async () => {
     if (!(await confirmDialog({ title: `Delete ${g.name}?`, body: 'Its history goes too. Your actual savings are not touched.', confirmLabel: 'Delete', danger: true }))) return;
-    remove.mutate(g.id, { onSuccess: () => toast('Deleted'), onError: toastError });
+    remove.mutate(g.id);
     navigate('/money/goals', { replace: true });
   };
   const setArchived = (archived: boolean) => save.mutate({ id: g.id, input: { archived } }, { onSuccess: () => toast(archived ? 'Put away' : 'Back with your goals', 'success'), onError: toastError });

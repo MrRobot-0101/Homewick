@@ -101,7 +101,8 @@ RUN --mount=type=bind,source=scripts/fetch-better-sqlite3.mjs,target=/mnt/fetch-
 # ── prod-deps: only what the server needs at run time ────────────────────────
 # On the image's own platform. If a prebuilt binary is ever missing for the platform being
 # built, compile it here (this stage is thrown away, so the compiler never reaches the final
-# image). Then esbuild's own install step, and a check that all three can be used.
+# image). It is compiled with the package's "build-release" script, which only compiles. Then
+# esbuild's own install step, and a check that all three can be used.
 #
 # Then leave out what a running server never opens: SQLite's source code (it is compiled in already),
 # the image library for Alpine Linux (npm installs both kinds), type declarations and source maps. The
@@ -120,7 +121,7 @@ RUN { [ -e node_modules/better-sqlite3/build/Release/better_sqlite3.node ] \
            && apt-get update \
            && apt-get install -y --no-install-recommends python3 make g++ \
            && rm -rf /var/lib/apt/lists/* \
-           && npm rebuild better-sqlite3 \
+           && (cd node_modules/better-sqlite3 && npm run build-release) \
            && find node_modules/better-sqlite3/build -type f ! -name better_sqlite3.node -delete; }; } \
  && npm rebuild esbuild \
  && node -e 'new (require("better-sqlite3"))(":memory:"); require("sharp"); require("esbuild").transformSync("1")' \

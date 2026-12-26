@@ -4,7 +4,7 @@ import type { ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { toastError } from '../../ui';
 import { useGuestMap, useGuestMutations, useGuests } from './data';
-import { filterGuests, MAX_GUEST_NAME, newGuestName } from './filter';
+import { filterGuests, guestOnEnter, MAX_GUEST_NAME, newGuestName } from './filter';
 import './guests.css';
 
 /**
@@ -18,15 +18,24 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
   const { create } = useGuestMutations();
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
+  /** The row of the list the arrow keys are on; -1 for none. */
+  const [active, setActive] = useState(-1);
   const listId = useId();
 
   const matches = filterGuests(guests, text, value);
   const fresh = isAdult ? newGuestName(guests, text) : null;
   const open = focused && (matches.length > 0 || fresh !== null);
+  const rows = matches.length + (fresh !== null ? 1 : 0);
+  const at = open && active < rows ? active : -1;
+  const intoView = (row: HTMLLIElement | null) => row?.scrollIntoView?.({ block: 'nearest' });
 
+  const type = (next: string) => {
+    setText(next);
+    setActive(-1);
+  };
   const pick = (id: ID) => {
     onChange([...value, id]);
-    setText('');
+    type('');
   };
   const add = (name: string) => {
     create.mutate(
@@ -34,7 +43,7 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
       {
         onSuccess: (g) => {
           onChange(value.includes(g.id) ? value : [...value, g.id]);
-          setText('');
+          type('');
         },
         onError: toastError,
       },
@@ -43,15 +52,24 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape' && text) {
       e.stopPropagation();
-      setText('');
+      type('');
+    }
+    if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      setActive(e.key === 'ArrowDown' ? (at + 1) % rows : (at <= 0 ? rows : at) - 1);
     }
     if (e.key !== 'Enter') return;
     // Enter must not save the whole event form.
     e.preventDefault();
-    const exact = guests.find((g) => g.name.toLowerCase() === text.trim().toLowerCase() && !value.includes(g.id));
-    if (exact) pick(exact.id);
-    else if (matches[0] && text.trim()) pick(matches[0].id);
-    else if (fresh) add(fresh);
+    if (at >= 0) {
+      if (at < matches.length) pick(matches[at]!.id);
+      else if (fresh !== null && !create.isPending) add(fresh);
+      return;
+    }
+    const next = guestOnEnter(guests, text, value, isAdult);
+    if (!next) return;
+    if ('pick' in next) pick(next.pick);
+    else if (!create.isPending) add(next.add);
   };
 
   if (!isAdult && guests.length === 0 && value.length === 0) return null;
@@ -76,14 +94,18 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
           type="text"
           className="h-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onFocus={() => setFocused(true)}
+          onChange={(e) => type(e.target.value)}
+          onFocus={() => {
+            setFocused(true);
+            setActive(-1);
+          }}
           onBlur={() => window.setTimeout(() => setFocused(false), 120)}
           onKeyDown={onKey}
           placeholder={isAdult ? 'Add a guest — type a name' : 'Pick a saved guest'}
           aria-label="Find or add a guest"
           aria-controls={listId}
           aria-expanded={open}
+          aria-activedescendant={at >= 0 ? `${listId}-${at}` : undefined}
           role="combobox"
           aria-autocomplete="list"
           maxLength={MAX_GUEST_NAME}
@@ -92,8 +114,8 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
         />
         {open && (
           <ul className="guests__list" id={listId} role="listbox">
-            {matches.map((g) => (
-              <li key={g.id} role="option" aria-selected="false">
+            {matches.map((g, i) => (
+              <li key={g.id} id={`${listId}-${i}`} ref={at === i ? intoView : undefined} role="option" aria-selected={at === i}>
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(g.id)}>
                   <UserRound size={16} aria-hidden="true" />
                   {g.name}
@@ -101,7 +123,7 @@ export function GuestPicker({ value, onChange }: { value: ID[]; onChange: (ids: 
               </li>
             ))}
             {fresh && (
-              <li role="option" aria-selected="false">
+              <li id={`${listId}-${matches.length}`} ref={at === matches.length ? intoView : undefined} role="option" aria-selected={at === matches.length}>
                 <button type="button" className="guests__new" onMouseDown={(e) => e.preventDefault()} onClick={() => add(fresh)} disabled={create.isPending}>
                   <Plus size={16} aria-hidden="true" />
                   Add “{fresh}” as a guest

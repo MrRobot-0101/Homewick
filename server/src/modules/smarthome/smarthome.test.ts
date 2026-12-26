@@ -13,10 +13,11 @@ import { initialCycle, observeDoor, observePower, observeStateWord, readStateWor
 import { createTracker, type SavedCommand } from './commands.js';
 import { classify, proposeAppliances, proposeRoles, roleScore } from './discover.js';
 import { KWH_PER_M3_GAS, meterStep, meterToday, powerComparison, solarSummary, toKwh, toPounds, toWatts } from './energy.js';
-import { startFakeHomeAssistant, type FakeHomeAssistant } from './fake/server.js';
-import { DEFAULT_BACKOFF, HaClient, normaliseHaUrl, testHaConnection, websocketUrl, type HaState, type SocketLike } from './ha.js';
+import { RECORD_MAX, startFakeHomeAssistant, type FakeHomeAssistant } from './fake/server.js';
+import { DEFAULT_BACKOFF, HaClient, MAX_ANSWER_BYTES, normaliseHaUrl, testHaConnection, websocketUrl, type HaState, type SocketLike } from './ha.js';
 import { FAKE_TLS_CERT, FAKE_TLS_KEY } from './fake/tls.js';
 import http from 'node:http';
+import net from 'node:net';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { runMigrations } from '../../core/db.js';
@@ -247,6 +248,24 @@ describe('appliance cycle detection', () => {
     ]);
     expect(shownState(b.s)).toBe('idle');
     expect(b.events).toEqual([]);
+  });
+
+  it('looks at the new level first after a gap in the readings', () => {
+    // Offline during a pause, and busy when it is back: still the same wash.
+    const s = initialCycle();
+    observePower(s, cfg, 2000, T0);
+    observePower(s, cfg, 2000, T0 + 2 * MIN);
+    observePower(s, cfg, 1, T0 + 10 * MIN);
+    expect(observePower(s, cfg, 400, T0 + 20 * MIN)).toEqual([]);
+    expect(s).toMatchObject({ phase: 'running', startedAt: T0 });
+    // Still quiet when it is back: it finished when the power dropped.
+    observePower(s, cfg, 1, T0 + 30 * MIN);
+    expect(observePower(s, cfg, 1, T0 + 40 * MIN)).toEqual([expect.objectContaining({ type: 'finished', at: T0 + 30 * MIN })]);
+    // A blip before the gap is not the start of a wash.
+    const blip = initialCycle();
+    observePower(blip, cfg, 2000, T0);
+    expect(observePower(blip, cfg, 0, T0 + 10 * MIN)).toEqual([]);
+    expect(blip.phase).toBe('idle');
   });
 
   it('gives each cycle its own id and fires once per cycle', () => {
@@ -603,6 +622,73 @@ describe('Home Assistant client', () => {
 });
 
 /* ─────────────────────────── Connecting & the token ─────────────────────── */
+
+describe('the fake Home Assistant', () => {
+  /** A raw connection that asks to upgrade. */
+  function upgrade(port: number, path = '/api/websocket'): net.Socket {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    socket.on('error', () => undefined);
+    return socket;
+  }
+  /** A masked text frame (mask of zeros) claiming `length` bytes. */
+  const frame = (text: string, length = text.length) => {
+    const head = Buffer.alloc(14);
+    head[0] = 0x81;
+    head[1] = 0x80 | 127;
+    head.writeBigUInt64BE(BigInt(length), 2);
+    return Buffer.concat([head, Buffer.from(text)]);
+  };
+  const closed = (socket: net.Socket) => new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  async function fake(opts: { signInMs?: number } = {}) {
+    const ha = await startFakeHomeAssistant({ token: TOKEN, ...opts });
+    track({ close: () => ha.stop() });
+    return ha;
+  }
+  const answers = async (ha: { url: string }) => (await fetch(`${ha.url}/api/`, { headers: { authorization: `Bearer ${TOKEN}` } })).status;
+
+  it('ignores a message that is not a command', async () => {
+    const ha = await fake();
+    const socket = upgrade(ha.port);
+    let heard = '';
+    socket.on('data', (c: Buffer) => (heard += c.toString('latin1')));
+    await waitFor(() => heard.includes('auth_required'), 'the greeting');
+    socket.write(frame('null'));
+    socket.write(frame(JSON.stringify({ type: 'auth', access_token: TOKEN })));
+    await waitFor(() => heard.includes('auth_ok'), 'signed in');
+    socket.destroy();
+  });
+
+  it('drops a connection that sends far too much, or never signs in', async () => {
+    const ha = await fake({ signInMs: 300 });
+    const big = upgrade(ha.port);
+    big.once('data', () => big.write(frame('x', 50_000_000)));
+    const started = Date.now();
+    await closed(big);
+    expect(Date.now() - started).toBeLessThan(250);
+    const quiet = upgrade(ha.port);
+    quiet.resume();
+    await closed(quiet);
+    expect(await answers(ha)).toBe(200);
+  });
+
+  it('carries on when a refused upgrade is reset', async () => {
+    const ha = await fake();
+    for (let i = 0; i < 20; i++) {
+      const socket = upgrade(ha.port, '/elsewhere');
+      socket.once('connect', () => setImmediate(() => socket.resetAndDestroy()));
+      await closed(socket);
+    }
+    expect(await answers(ha)).toBe(200);
+  });
+
+  it('keeps only the latest requests', async () => {
+    const ha = await fake();
+    for (let i = 0; i < RECORD_MAX + 20; i += 40) await Promise.all(Array.from({ length: 40 }, () => answers(ha)));
+    expect(ha.requests).toHaveLength(RECORD_MAX);
+  });
+});
 
 describe('connecting', () => {
   it('refuses a bad token or a dead address and saves nothing', async () => {
@@ -1603,6 +1689,22 @@ describe('appliances', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('does not call a wash finished when its plug drops out during a pause', async () => {
+    const h = track(await house());
+    const send = stubNotify(h.t);
+    const w = await washer(h);
+    await w.power(0, '1900');
+    await w.tick(3);
+    await w.power(10, '0.5');
+    await w.tick(11);
+    await w.power(11, 'unavailable');
+    await w.tick(20);
+    await w.power(21, '400');
+    await w.tick(22);
+    expect(await w.shown()).toMatchObject({ state: 'running', startedAt: '2026-12-07T14:00:00.000Z' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('survives a restart mid-cycle (the cycle is stored)', async () => {
     const h = track(await house());
     const w = await washer(h);
@@ -2047,6 +2149,22 @@ describe('the token only ever goes to the address it was saved with', () => {
     expect(h.rt.store.address()).toBe(h.ha.url);
   });
 
+  it('keeps a token only when it comes with a usable address', async () => {
+    const h = track(await house({ connect: false }));
+    h.t.app.settings.patch({ integrations: { homeAssistantUrl: '', homeAssistantToken: TOKEN } });
+    await h.rt.tick();
+    expect(h.rt.store.token()).toBe('');
+    expect(h.t.app.settings.get().integrations.homeAssistantToken).toBe('');
+    h.t.app.settings.patch({ integrations: { homeAssistantUrl: h.ha.url } });
+    const { createRuntime } = await import('./runtime.js');
+    const rt = createRuntime(h.t.app);
+    try {
+      expect(rt.configured()).toBe(false);
+    } finally {
+      rt.close();
+    }
+  });
+
   it('takes the address once from the settings for an install made before it was kept with the token', async () => {
     const h = track(await house({ connect: false }));
     h.rt.store.setToken(TOKEN);
@@ -2150,7 +2268,8 @@ describe('presence privacy', () => {
     expect((await h.view(h.sam.cookie)).presence).toEqual([]);
     // She switches it on herself.
     await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true });
-    expect((await h.view(h.sam.cookie)).presence.map((p) => [p.name, p.place])).toEqual([['Maya', 'School']]);
+    // Where, but not since when: that was not part of what was agreed to.
+    expect((await h.view(h.sam.cookie)).presence.map((p) => [p.name, p.place, p.since])).toEqual([['Maya', 'School', null]]);
     // Matched to a different person later, her "yes" does not follow: she chooses again.
     const sam = people.find((p) => p.name === 'Sam')!;
     expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: h.maya.id, included: true }] })).status).toBe(200);
@@ -2361,7 +2480,7 @@ describe('presence privacy', () => {
     expect((await h.t.api('PATCH', `/api/members/${h.sam.id}`, { role: 'child', parentPin: TEST_PIN })).status).toBe(200);
     expect((await move(sam.id, h.t.admin.id)).status).toBe(403);
 
-    expect((await h.t.api('POST', '/api/smarthome/setup/reset')).status).toBe(200);
+    expect((await h.t.api('POST', '/api/smarthome/setup/reset', { parentPin: TEST_PIN })).status).toBe(200);
     const again = (await h.setup()).people.find((p) => p.name === 'Sam')!;
     expect(again).toMatchObject({ memberId: h.sam.id, shared: false, locked: true });
     expect((await move(again.id, h.t.admin.id)).status).toBe(403);
@@ -3077,6 +3196,112 @@ describe('safe heating ranges', () => {
   });
 });
 
+describe('rooms while Home Assistant is slow or refuses its lists', () => {
+  it('keeps everything in its room, hidden rooms included, and reads the rooms again when they arrive', async () => {
+    const h = track(await house());
+    const rooms = () => Object.fromEntries(h.rt.store.things().map((t) => [t.entityId, t.roomId]));
+    const before = rooms();
+    const bedroom = h.rt.store.thingByEntity('climate.mayas_bedroom')!;
+    h.rt.store.updateRoom(bedroom.roomId!, { hidden: true });
+    expect(h.rt.visible(bedroom)).toBe(false);
+
+    h.rt.seams.pollMs = 60_000;
+    h.ha.refuseRegistries(true);
+    h.rt.connect();
+    await waitFor(() => Boolean(h.rt.client?.hasLoaded), 'states');
+    await new Promise((r) => setTimeout(r, h.rt.seams.registryGraceMs + 100));
+    await h.rt.tick();
+    expect(rooms()).toMatchObject(before);
+    expect(h.rt.visible(h.rt.store.thingByEntity('climate.mayas_bedroom')!)).toBe(false);
+
+    // Moved in Home Assistant meanwhile: picked up once the lists can be read.
+    const moved = h.ha.house.entries.find((e) => e.entity_id === 'climate.mayas_bedroom')!;
+    moved.area_id = h.ha.house.areas[0]!.area_id;
+    h.ha.refuseRegistries(false);
+    h.ha.dropSockets();
+    const first = h.rt.store.rooms().find((r) => r.areaId === moved.area_id)!.id;
+    await waitFor(() => h.rt.store.thingByEntity('climate.mayas_bedroom')!.roomId === first, 'the new room', 8_000);
+  });
+});
+
+describe('a saved range the thermostat no longer reaches', () => {
+  it('lets a child only turn the zone off until a grown-up sets the range again', async () => {
+    const h = track(await house());
+    const living = await h.id('Living room');
+    await h.t.api('PUT', '/api/smarthome/access/permissions', { children: 'lights_heating', display: 'view' });
+    await allowChild(h, h.maya.id, ['Living room']);
+    await h.t.api('PUT', `/api/smarthome/access/heating/${living}`, { min: 16, max: 18 });
+    h.ha.set('climate.living_room', 'heat', { min_temp: 19 });
+    await waitFor(() => h.rt.client?.states.get('climate.living_room')?.attributes.min_temp === 19, 'new limits');
+    h.ha.calls.length = 0;
+    const asChild = (body: object) => as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${living}`, body);
+    for (const body of [{ target: 25 }, { mode: 'heat' }]) {
+      const res = await asChild(body);
+      expect(res.status, JSON.stringify(body)).toBe(403);
+      expect(res.body.message).toMatch(/Ask a grown-up/);
+    }
+    expect(h.ha.calls).toEqual([]);
+    expect((await asChild({ on: false })).status).toBe(200);
+    expect((await as(h.t, h.sam.cookie, 'POST', `/api/smarthome/heating/${living}`, { target: 22 })).status).toBe(200);
+  });
+});
+
+describe('turning heating on when the thermostat gives no target', () => {
+  it('sets a temperature inside the family’s safe range', async () => {
+    const h = track(await house());
+    const living = await h.id('Living room');
+    await h.t.api('PUT', `/api/smarthome/access/heating/${living}`, { min: 16, max: 18 });
+    h.ha.set('climate.living_room', 'off', { temperature: null });
+    await h.settled('climate.living_room', 'off');
+    h.ha.calls.length = 0;
+    expect((await h.t.api('POST', `/api/smarthome/heating/${living}`, { on: true })).status).toBe(200);
+    expect(h.ha.calls.map((c) => [c.service, c.data.hvac_mode ?? c.data.temperature])).toEqual([
+      ['set_hvac_mode', 'heat'],
+      ['set_temperature', 18],
+    ]);
+  });
+});
+
+describe('lights on a look-only wall display', () => {
+  it('need a PIN from someone who may use them, once per change', async () => {
+    const h = track(await house());
+    const kd = await newDisplay(h.t);
+    await h.t.api('PUT', '/api/smarthome/access/permissions', { children: 'none', display: 'lights_scenes' });
+    await allowDisplay(h, kd.id, ['Hallway light']);
+    const hall = await h.id('Hallway light');
+    expect((await h.t.api('PATCH', `/api/auth/display-links/${kd.id}`, { config: { allowTicks: false } })).status).toBe(200);
+    h.ha.set('light.hallway', 'on');
+    await h.settled('light.hallway', 'on');
+    h.ha.calls.length = 0;
+
+    const finn = await h.t.addMember({ name: 'Finn', role: 'child', pin: '7351' });
+    const childToken = await h.t.stepUp(kd.cookie, finn.member.id, '7351');
+    expect((await asWith(h.t, kd.cookie, childToken, 'POST', `/api/smarthome/lights/${hall}`, { on: false })).status).toBe(403);
+    const again = await h.t.stepUp(kd.cookie, finn.member.id, '7351');
+    expect((await asWith(h.t, kd.cookie, again, 'POST', '/api/smarthome/lights/all-off', {})).status).toBe(403);
+    expect(h.ha.calls).toEqual([]);
+
+    const samToken = await h.t.stepUp(kd.cookie, h.sam.id);
+    expect((await asWith(h.t, kd.cookie, samToken, 'POST', `/api/smarthome/lights/${hall}`, { on: false })).status).toBe(200);
+    expect((await asWith(h.t, kd.cookie, samToken, 'POST', `/api/smarthome/lights/${hall}`, { on: true })).status).toBe(403);
+    expect(h.ha.calls).toHaveLength(1);
+  });
+});
+
+describe('the demo’s simulated house', () => {
+  it('stays connected to it whatever Home Assistant details are typed into the settings', async () => {
+    const t = await createTestApp({ config: { demo: true } });
+    track({ close: () => t.close() });
+    const rt = smarthomeRuntime(t.app);
+    const address = rt.store.address();
+    expect(address).toMatch(/^http:\/\/127\.0\.0\.1:/);
+    await t.api('PATCH', '/api/settings', { integrations: { homeAssistantUrl: 'http://127.0.0.1:1', homeAssistantToken: 'something-else' } });
+    await rt.tick();
+    expect(rt.store.address()).toBe(address);
+    expect(rt.store.token()).not.toBe('something-else');
+  });
+});
+
 describe('two people at once', () => {
   it('the same light pressed by two people at the same moment gives one outcome and one call', async () => {
     const h = track(await house());
@@ -3173,6 +3398,19 @@ describe('history', () => {
     expect((await as(h.t, h.maya.cookie, 'GET', `/api/smarthome/history/${temp}`)).status).toBe(403);
     expect((await as(h.t, (await newDisplay(h.t)).cookie, 'GET', `/api/smarthome/history/${temp}`)).status).toBe(403);
     expect((await as(h.t, h.sam.cookie, 'GET', `/api/smarthome/history/${lock}`)).status).toBe(404);
+  });
+});
+
+describe('averaged history', () => {
+  it('keeps the decimals of a temperature over a long stretch', async () => {
+    const h = track(await house());
+    const temp = await h.id('Living room temperature');
+    await h.t.api('PUT', '/api/smarthome/setup/history', { hours: 48, longerDays: 30, longer: [temp] });
+    const now = Date.now();
+    h.rt.now = () => new Date(now);
+    for (let i = 0; i < 320; i++) h.rt.store.addSample(`thing:${temp}`, now - i * 5 * 60_000, 19.4);
+    const hist = await as(h.t, h.sam.cookie, 'GET', `/api/smarthome/history/${temp}`);
+    expect(new Set(hist.body.points.map((p: { v: number }) => p.v))).toEqual(new Set([19.4]));
   });
 });
 
@@ -3321,4 +3559,43 @@ describe('platform hooks', () => {
       expect(b).not.toContain(TOKEN.slice(-12));
     }
   });
+});
+
+describe('an answer far bigger than any house needs', () => {
+  it('is given up on part way, not held in memory', async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(97);
+    let pulled = 0;
+    const fetchImpl = (async () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            if (pulled >= 80) return c.close();
+            pulled++;
+            c.enqueue(chunk);
+          },
+        }),
+      )) as typeof fetch;
+    expect(await testHaConnection('http://ha.example:8123', TOKEN, fetchImpl)).toEqual({ ok: false, failure: 'refused' });
+    expect(pulled).toBeLessThanOrEqual(MAX_ANSWER_BYTES / chunk.length + 3);
+  });
+});
+
+describe('a very large house', () => {
+  it('is read in good time, the first time and when every name has changed', async () => {
+    const h = track(await house({ connect: false }));
+    const at = new Date().toISOString();
+    const states = new Map<string, HaState>(
+      Array.from({ length: 4000 }, (_, i) => [`light.lamp_${i}`, { entity_id: `light.lamp_${i}`, state: 'off', attributes: { friendly_name: `Lamp ${i}` }, last_changed: at, last_updated: at }]),
+    );
+    h.rt.client = { hasLoaded: true, registriesLoaded: true, areasKnown: true, areas: [], states, areaOf: () => null, entry: () => null, config: null, stop: () => undefined } as unknown as HaClient;
+    let started = Date.now();
+    expect(h.rt.sync()).toBe(4000);
+    expect(Date.now() - started).toBeLessThan(4_000);
+    for (const s of states.values()) s.attributes = { friendly_name: `${String(s.attributes.friendly_name)} (new)` };
+    started = Date.now();
+    expect(h.rt.sync()).toBe(0);
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(h.rt.store.thingByEntity('light.lamp_7')!.name).toBe('Lamp 7 (new)');
+    h.rt.client = null;
+  }, 120_000);
 });

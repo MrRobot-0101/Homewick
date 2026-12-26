@@ -221,6 +221,28 @@ describe('restoring a protected backup from Settings', () => {
     expect([agreed.status, agreed.body.restore?.state]).toEqual([200, 'pending']);
   });
 
+  it('does not test a plain copy of a backup that was made protected', async () => {
+    const [dataDir, backupDir] = [copyOf(live), copyOf(backups)];
+    const { app } = await start(dataDir, backupDir);
+    expect(await backupControl(app).run('manual')).toMatchObject({ state: 'verified' });
+    await replaceWithPlain(dataDir, backupDir, (await scanBackups(backupDir))[0]!.name);
+    // The only other backup was made with the earlier passphrase, so there is nothing left to test.
+    expect(await backupControl(app).restoreTest()).toBeNull();
+  });
+
+  it('refuses one whose date outside does not match what is inside', async () => {
+    const [dataDir, backupDir] = [copyOf(live), copyOf(backups)];
+    const { app, restarts } = await start(dataDir, backupDir);
+    const file = path.join(backupDir, first.name, 'protected.json');
+    const header = JSON.parse(fs.readFileSync(file, 'utf8')) as object;
+    fs.writeFileSync(file, JSON.stringify({ ...header, createdAt: '2040-01-01T02:00:00.000Z' }));
+    const asked = await send(app, 'POST', RESTORE, { name: first.name, parentPin: TEST_PIN, passphrase: FIRST });
+    expect([asked.status, asked.body.error]).toEqual([409, 'not_restorable']);
+    expect(asked.body.message).toMatch(/doesn't match what is inside it/);
+    expect(fs.readdirSync(restoreRoot(dataDir))).toEqual([]);
+    expect(restarts()).toBe(0);
+  });
+
   it('says so when backups are not protected any more', async () => {
     const [dataDir, backupDir] = [copyOf(live), copyOf(backups)];
     const { app } = await start(dataDir, backupDir);

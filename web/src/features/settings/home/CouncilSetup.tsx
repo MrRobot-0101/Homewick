@@ -21,7 +21,7 @@ import type {
   ID,
 } from '@homewick/shared';
 import { normalisePostcode, PLACEHOLDERS, supportLabel } from '@homewick/shared';
-import { api, ApiRequestError } from '../../../lib/api';
+import { api, ApiRequestError, isRefusal } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Field, LoadingBlock, Modal, Select, Spinner, TextInput, toast } from '../../../ui';
@@ -495,7 +495,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
 
   let body: ReactNode;
   if (councilsQ.isPending) body = <LoadingBlock label="Loading the list of councils…" />;
-  else if (councilsQ.isError || !councils) body = <QueryError error={councilsQ.error} onRetry={() => councilsQ.refetch()} what="the list of councils" />;
+  else if (!councils || isRefusal(councilsQ.error)) body = <QueryError error={councilsQ.error} onRetry={() => councilsQ.refetch()} what="the list of councils" />;
   else if (step === 'postcode') {
     const offer = offeredPostcode(household?.postcode, postcode);
     body = (

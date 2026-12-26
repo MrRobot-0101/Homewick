@@ -9,12 +9,15 @@
  * A file belongs to whoever picked it: only they see it in the queue, and it is only sent while they are signed in.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import { CHANGE_OWNER_HEADER, SIGNED_IN_CHANGED, type ApiError, type Attachment, type ID } from '@homewick/shared';
+import { CHANGE_OWNER_HEADER, REQUEST_ID_HEADER, REQUEST_IN_PROGRESS, SIGNED_IN_CHANGED, type ApiError, type Attachment, type ID } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
+import { newRequestId } from '../../lib/requestId';
+import { noteChange } from '../../lib/freshness';
 import { onDropUnsent, onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { addToCache, keys } from './api';
 import { MAX_FILE_BYTES } from './format';
+import { holdUpdatesWhile } from '../../pwa/busy';
 
 export type UploadStatus = 'queued' | 'uploading' | 'error';
 
@@ -37,6 +40,8 @@ interface Job extends UploadItem {
   file: File;
   label: string | null;
   xhr: XMLHttpRequest | null;
+  /** Sent with every try, so a try whose answer was lost does not add the file twice. */
+  requestId: string;
 }
 
 let jobs: Job[] = [];
@@ -57,6 +62,9 @@ function update(id: number, patch: Partial<Pick<Job, 'status' | 'progress' | 'er
 }
 
 const isActive = (s: UploadStatus) => s === 'queued' || s === 'uploading';
+
+/* A new version of the app waits while files are going up. Failed ones, and another person's, do not hold it. */
+holdUpdatesWhile(() => jobs.some((j) => isActive(j.status) && j.owner === sessionOwner()));
 
 /* Warn before closing the tab mid-upload. */
 let guarding = false;
@@ -87,6 +95,7 @@ function send(job: Job, onProgress: (fraction: number) => void): Promise<Attachm
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/attachments');
     if (job.owner) xhr.setRequestHeader(CHANGE_OWNER_HEADER, job.owner);
+    xhr.setRequestHeader(REQUEST_ID_HEADER, job.requestId);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
     };
@@ -139,6 +148,7 @@ async function pump(): Promise<void> {
       update(job.id, { status: 'uploading', progress: 0, error: null });
       try {
         const added = await send(job, (progress) => update(job.id, { progress }));
+        noteChange();
         // Stop any in-flight refetch from overwriting the cache with a list that predates this file.
         await queryClient.cancelQueries({ queryKey: keys.list(job.ownerType, job.ownerId) });
         // Somebody else may have signed in while it was going up: the answer was for the person who sent it.
@@ -153,7 +163,7 @@ async function pump(): Promise<void> {
         } else {
           if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
           // A refusal (wrong kind of file, too big, not allowed) will be refused again; only offer to retry the rest.
-          const refused = err instanceof ApiRequestError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 408;
+          const refused = err instanceof ApiRequestError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 408 && err.code !== REQUEST_IN_PROGRESS;
           update(job.id, { status: 'error', error: messageFor(err, job), xhr: null, retryable: !refused });
         }
       }
@@ -186,6 +196,7 @@ export function enqueueUploads(ownerType: string, ownerId: ID, files: { file: Fi
         file,
         label,
         xhr: null,
+        requestId: newRequestId(),
       };
     }),
   ];

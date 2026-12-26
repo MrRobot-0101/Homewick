@@ -80,6 +80,32 @@ export function decodeEntities(input: string): string {
   });
 }
 
+/** After "free entry": who it is free for, when that is not everyone. */
+const FREE_FOR_SOME =
+  /^\s*(?:(?:for|to)\s+(?:all\s+)?(?:(?:the|our|accompanied)\s+)?(?:under[- ]?(?:\d+|five|twelve|sixteen)s?|kids?|children|child|babies|infants|toddlers|carers)\b|with\s+(?:a |an |each )?(?:(?:full[- ])?paying\s+)?adult\b)/i;
+/** Before it: "under 5s get free entry", "children: free admission", "get one free entry". */
+const SOME_GET_IT =
+  /(?:\b(?:under[- ]?(?:\d+|fives?|twelves?|sixteens?)s?|kids?|children|child|babies|infants|toddlers|carers)(?:\s+(?:get|gets|have|has|enjoy|enjoys|receive|receives|go))?|\bget (?:one|another|a second|the second))\s*:?\s*$/i;
+/** The same for members, who pay nothing where everyone else does. */
+const MEMBERS_ONLY_AFTER = /^\s*(?:for|to)\s+(?:all\s+)?(?:(?:the|our)\s+)?members\b/i;
+const MEMBERS_ONLY_BEFORE = /\bmembers(?:\s+(?:get|have|enjoy|receive|go))?\s*:?\s*$/i;
+
+/**
+ * Does the text say something is free for everyone? `phrase` (a global pattern) finds "free entry" and the like;
+ * one that is only for children or carers (and, with `orMembers`, only for members) does not count.
+ */
+export function saysFree(text: string, phrase: RegExp, orMembers = false): boolean {
+  for (const m of text.matchAll(phrase)) {
+    const before = text.slice(Math.max(0, m.index - 40), m.index);
+    const end = m.index + m[0].length;
+    const after = text.slice(end, end + 60);
+    if (FREE_FOR_SOME.test(after) || SOME_GET_IT.test(before)) continue;
+    if (orMembers && (MEMBERS_ONLY_AFTER.test(after) || MEMBERS_ONLY_BEFORE.test(before))) continue;
+    return true;
+  }
+  return false;
+}
+
 /*
  * Everything below reads text that came from somewhere else (a feed, a web page, a pasted email), so no
  * pattern may rescan the rest of the input from every opening token when its closing token is missing:
@@ -169,7 +195,9 @@ export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
   const slice = text.slice(0, max - 1);
   const lastSpace = slice.lastIndexOf(' ');
-  const cut = lastSpace > max * 0.6 ? slice.slice(0, lastSpace) : slice;
+  let cut = lastSpace > max * 0.6 ? slice.slice(0, lastSpace) : slice;
+  // Never end on the first half of a two-part character (most emoji).
+  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
   // Trimmed from the end one character at a time: a pattern would rescan a long run of punctuation.
   let end = cut.length;
   while (end > 0 && /[\s,;:.–—-]/.test(cut[end - 1]!)) end -= 1;
@@ -226,7 +254,10 @@ export function formatMoney(amount: number, currency: string): string {
   return symbol ? `${symbol}${value}` : `${currency.toUpperCase()} ${value}`;
 }
 
+/** `encodeURIComponent` for text from outside, which may hold half of a two-part character. */
+export const encodePart = (text: string): string => encodeURIComponent(text.replace(/\p{Cs}/gu, '\ufffd'));
+
 /** Encode a free-text query the way search deep links expect ("a+b+c"). */
 export function plusEncode(query: string): string {
-  return encodeURIComponent(query.trim().replace(/\s+/g, ' ')).replace(/%20/g, '+');
+  return encodePart(query.trim().replace(/\s+/g, ' ')).replace(/%20/g, '+');
 }

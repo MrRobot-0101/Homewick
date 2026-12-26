@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, PackagePlus, Pencil, Plus, ShieldCheck, Undo2 } from 'lucide-react';
 import type { Medicine, MedicinePerson } from '@homewick/shared';
-import { ApiRequestError } from '../../lib/api';
+import { ApiRequestError, isRefusal } from '../../lib/api';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextInput, toast } from '../../ui';
 import { dayLabel, numberFrom, shortDate } from '../pets/format';
@@ -31,7 +31,7 @@ export function PersonPage() {
   const title = isMe(memberId) ? 'Your medicines' : `${member?.name ?? 'Their'}’s medicines`;
 
   if (q.isLoading) return <Page title="Medicines"><LoadingBlock /></Page>;
-  if (q.error || !q.data) {
+  if (!q.data || isRefusal(q.error)) {
     const missing = q.error instanceof ApiRequestError && q.error.status === 404;
     return (
       <Page title="Medicines" className="meds">
@@ -108,7 +108,7 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
   const status = STATUS[med.status];
   const limits = med.schedule === 'as-needed' ? limitsText(med) : null;
   const course = med.endDate ? `${shortDate(med.startDate)} – ${shortDate(med.endDate)}` : med.status === 'upcoming' ? `Starts ${dayLabel(med.startDate)}` : null;
-  const target = { medicineId: med.id, name: med.name, whose, schedule: med.schedule, canOverride: person.canOverride };
+  const target = { medicineId: med.id, name: med.name, whose, schedule: med.schedule, canOverride: person.canOverride, doses: med };
   const own = whose === 'your';
   const moreLabel = med.schedule === 'as-needed' ? (own ? 'Had it earlier…' : 'Given earlier…') : 'Tick off a dose…';
 

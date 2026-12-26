@@ -17,7 +17,7 @@
  * Nothing here has been run against the live feeds (outbound network is blocked where it was
  * built): it is written from the published format and tested against stand-ins.
  */
-import { outboundRequest } from '../../core/outbound.js';
+import { hostOf, isLocalName, outboundRequest } from '../../core/outbound.js';
 
 /** Retailer feeds published under the CMA's interim scheme, as a starting point. Check them before relying on them. */
 export const SUGGESTED_FEEDS = [
@@ -78,10 +78,11 @@ export function safeFeedUrl(raw: string): boolean {
     return false;
   }
   if (u.protocol !== 'https:' || u.username || u.password) return false;
-  const host = u.hostname.toLowerCase();
-  if (!host.includes('.') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan') || host === 'localhost' || host.endsWith('.localhost')) return false;
+  // The name as it will be looked up: no brackets and no dots on the end.
+  const host = hostOf(u).replace(/\.+$/, '');
+  if (isLocalName(host)) return false;
   // No IP addresses at all: forecourt feeds live on retailers' own names.
-  if (/^\d+(\.\d+){3}$/.test(host) || host.startsWith('[') || host.includes(':')) return false;
+  if (/^\d+(\.\d+){3}$/.test(host) || host.includes(':')) return false;
   return true;
 }
 
@@ -171,7 +172,7 @@ export function averagePrices(sites: Site[], home: { lat: number; lon: number } 
 }
 
 /** Read a response body as text, giving up past `max` bytes. */
-async function readCapped(res: Response, max: number): Promise<string> {
+export async function readCapped(res: Response, max: number): Promise<string> {
   const declared = Number(res.headers.get('content-length') ?? '');
   if (Number.isFinite(declared) && declared > max) throw new Error('too big');
   if (!res.body) return await res.text();

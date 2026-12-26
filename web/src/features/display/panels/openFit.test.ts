@@ -1,6 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { EventOccurrence } from '@homewick/shared';
 import { makeRoom } from './Today';
-import { densityOpen, keepRead } from './Upcoming';
+import { UpcomingPanel, densityOpen, keepRead } from './Upcoming';
+
+vi.mock('../../../lib/hooks', async (original) => ({
+  ...(await original<typeof import('../../../lib/hooks')>()),
+  useSettings: () => undefined,
+  useCategories: () => [],
+  useTimeFormatter: () => (d: Date) => d.toISOString().slice(11, 16),
+}));
+vi.mock('../openEvent', () => ({ useOpenEvent: () => ({ open: null, toggle: () => undefined }) }));
+
+describe('Coming up with something that runs overnight', () => {
+  it('shows when it ends on the second day, before that day’s other things', () => {
+    const event = (id: string, title: string, start: string, end: string) =>
+      ({ id, title, start, end, occurrenceId: id, occurrenceStart: start, occurrenceEnd: end, allDay: false, location: '', categoryId: null, memberIds: [] }) as unknown as EventOccurrence;
+    const events = [event('dawn', 'Early swim', '2026-12-13T07:00:00.000Z', '2026-12-13T08:00:00.000Z'), event('night', 'Night shift', '2026-12-12T22:00:00.000Z', '2026-12-13T06:00:00.000Z')];
+    const html = renderToStaticMarkup(createElement(UpcomingPanel, { day: '2026-12-11', events, calendarLoaded: true, agenda: [], holidays: [], wide: false }));
+    const lines = [...html.matchAll(/<time>(.*?)<\/time><span class="wd-up__title">(.*?)<\/span>/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(lines).toEqual(['22:00 Night shift', 'until 06:00 Night shift', '07:00 Early swim']);
+  });
+});
 
 describe('making room in Today', () => {
   const full = [

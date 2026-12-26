@@ -33,12 +33,13 @@ export function CostRow({ c, emoji, showMonthly = true }: { c: MoneyCommitment; 
         </span>
         {c.parts.length > 0 && <span>of which {c.parts.map((p) => `${p.label.toLowerCase()} about ${gbp0(p.monthly || p.amount)}`).join(', ')}</span>}
         {c.alsoIn.length > 0 && <span>Counted once, also in {c.alsoIn.map((a) => a.sourceLabel).join(' and ')}</span>}
-        {(c.costKind !== 'committed' || c.overdue || c.lookalike || !c.essential || c.rises.length > 0 || c.endsOn) && (
+        {(c.costKind !== 'committed' || c.overdue || c.lookalike || !c.essential || c.rises.length > 0 || c.endsOn || c.startsOn) && (
           <span className="money-row__tags">
             <KindPill kind={c.costKind} overdue={c.overdue} />
             {c.lookalike && <Pill tone="warning">Looks like one in {c.lookalike.sourceLabel}</Pill>}
             {!c.essential && <Pill tone="accent">Nice to have</Pill>}
             {c.rises.length > 0 && <Pill tone="warning">Price change coming</Pill>}
+            {c.startsOn && <Pill tone="info">Starts {dayLabel(c.startsOn)}</Pill>}
             {c.endsOn && <Pill tone="info">Ends {dayLabel(c.endsOn)}</Pill>}
           </span>
         )}
@@ -136,7 +137,7 @@ export function CostsPage() {
     >
       <Loaded query={query} what="your running costs">
         {(r) =>
-          r.items.length === 0 && r.oneOffs.length === 0 && r.undated.length === 0 && r.notCounted.length === 0 ? (
+          r.items.length === 0 && r.oneOffs.length === 0 && r.undated.length === 0 && r.notCounted.length === 0 && !r.trials?.length && !r.notStarted?.length ? (
             <>
               <EmptyState
                 icon="🧾"
@@ -245,6 +246,21 @@ export function CostsPage() {
                       </ul>
                     </Card>
                     <p className="money-quiet">Not counted as spending until the trial ends.</p>
+                  </section>
+                )}
+                {r.notStarted && r.notStarted.length > 0 && (
+                  <section aria-label="Not started yet">
+                    <SectionTitle>Not started yet</SectionTitle>
+                    <Card padded={false}>
+                      <ul className="money-rows money-rows--padded">
+                        {r.notStarted.map((c) => (
+                          <li key={c.ref}>
+                            <CostRow c={c} />
+                          </li>
+                        ))}
+                      </ul>
+                    </Card>
+                    <p className="money-quiet">Not counted as spending until the first payment.</p>
                   </section>
                 )}
                 <SameBillHistory />

@@ -12,6 +12,7 @@ import { FamilySection } from '../settings/FamilySection';
 import { HouseholdSection } from '../settings/HouseholdSection';
 import { STEPS } from './steps';
 import { DietaryStep, EmberStep, IntegrationsStep, PetsStep, PropertyStep, VehiclesStep } from './StepAreas';
+import { isRefusal } from '../../lib/api';
 import './onboarding.css';
 
 /** Steps that need Homewick Plus to add anything (on Free they can be looked at and skipped). */
@@ -44,7 +45,7 @@ export function SetupGuide() {
   }, [viewing]);
 
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const s = q.data;
   const index = Math.max(0, s.steps.findIndex((x) => x.id === viewing));
   const step = s.steps[index];

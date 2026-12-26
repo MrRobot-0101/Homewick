@@ -33,6 +33,8 @@ export interface CostDraft {
   removed: string[];
   bookedBy: ID | null;
   dueBy: string;
+  /** Read back from a saved split and not yet matched against who is going. */
+  asSaved?: boolean;
 }
 
 export const emptyCost = (): CostDraft => ({ on: false, total: '', split: 'equal', rows: [], removed: [], bookedBy: null, dueBy: '' });
@@ -63,15 +65,23 @@ export function costDraftFrom(c: (CostSplit & { total?: number; bookedBy?: ID | 
     removed: [],
     bookedBy: c.bookedBy ?? null,
     dueBy: c.dueBy ?? '',
+    asSaved: true,
   };
 }
 
 /**
  * Bring the people in the split in line with who is going: newcomers are added, people who stopped going are dropped
  * (unless they were added by hand), and people taken off by hand stay off. Keeps what was typed for everyone else.
+ *
+ * The first time for a saved split changes nobody's share or place: whoever is going without one was taken off, and
+ * whoever has one without going was added by hand. Call it then only with the whole list of who is going.
  */
 export function syncRows(d: CostDraft, going: PersonRef[]): CostDraft {
   const goingKeys = new Set(going.map((p) => p.key));
+  if (d.asSaved) {
+    const has = new Set(d.rows.map((r) => r.key));
+    return { ...d, asSaved: false, rows: d.rows.map((r) => ({ ...r, manual: !goingKeys.has(r.key) })), removed: going.filter((p) => !has.has(p.key)).map((p) => p.key) };
+  }
   const byKey = new Map(d.rows.map((r) => [r.key, r]));
   const removed = d.removed.filter((k) => goingKeys.has(k));
   const rows: CostRow[] = [];
@@ -157,10 +167,11 @@ export function bookingWithPaid(b: GroupBooking, share: number, paid: boolean): 
   return { ...splitWithPaid(b, share, paid), total: b.total, bookedBy: b.bookedBy };
 }
 
+/** Only the ticked share says whether it is paid: the server keeps the others' answers, newer than this screen's or not. */
 export function splitWithPaid(c: CostSplit, share: number, paid: boolean): CostSplitInput {
   return {
     split: c.split,
     dueBy: c.dueBy,
-    shares: c.shares.map((s, i) => ({ ...whoInput(s), amount: s.amount, paid: i === share ? paid : s.paid })),
+    shares: c.shares.map((s, i) => ({ ...whoInput(s), amount: s.amount, ...(i === share ? { paid } : {}) })),
   };
 }

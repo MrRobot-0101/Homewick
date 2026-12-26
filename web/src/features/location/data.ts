@@ -23,6 +23,7 @@ import type {
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { pathId } from '../../lib/apiPath';
+import { sameSession } from '../../lib/sessionOwner';
 
 export const keys = {
   prefs: ['locations', 'prefs'] as const,
@@ -65,6 +66,7 @@ export function useSaveLocationPrefs() {
     scope: { id: 'location-prefs' },
     mutationFn: (patch: LocationPrefsInput) => api.put<LocationPrefs>('/api/location/prefs', patch),
     onMutate: async (patch) => {
+      const still = sameSession();
       await qc.cancelQueries({ queryKey: keys.prefs });
       const previous = qc.getQueryData<LocationPrefs>(keys.prefs);
       // Pausing and who-receives-it are worked out by the server; only the plain choices show at once.
@@ -75,13 +77,14 @@ export function useSaveLocationPrefs() {
         next.shareWithMemberIds = chosen.on ? [...others, chosen.id] : others;
       }
       qc.setQueryData<LocationPrefs>(keys.prefs, next);
-      return { previous };
+      return { previous, still };
     },
+    // Neither answer is put in the cache once someone else may be here: it is the person's who tapped.
     onError: (_err, _patch, ctx) => {
-      if (ctx?.previous && last()) qc.setQueryData(keys.prefs, ctx.previous);
+      if (ctx?.previous && ctx.still() && last()) qc.setQueryData(keys.prefs, ctx.previous);
     },
-    onSuccess: (data) => {
-      if (last()) qc.setQueryData(keys.prefs, data);
+    onSuccess: (data, _patch, ctx) => {
+      if (ctx.still() && last()) qc.setQueryData(keys.prefs, data);
     },
     onSettled: () => (last() ? qc.invalidateQueries({ queryKey: ['locations'] }) : undefined),
   });
@@ -192,13 +195,14 @@ export function useUpdatePlaceReminder() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: ID; patch: Partial<PlaceReminderInput> }) => api.patch<PlaceReminder>(`/api/place-reminders/${pathId(id)}`, patch),
     onMutate: async ({ id, patch }) => {
+      const still = sameSession();
       await qc.cancelQueries({ queryKey: keys.reminders });
       const previous = qc.getQueryData<PlaceReminder[]>(keys.reminders);
       if (previous) qc.setQueryData<PlaceReminder[]>(keys.reminders, previous.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-      return { previous };
+      return { previous, still };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(keys.reminders, ctx.previous);
+      if (ctx?.previous && ctx.still()) qc.setQueryData(keys.reminders, ctx.previous);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['places'] }),
   });
@@ -209,13 +213,14 @@ export function useDeletePlaceReminder() {
   return useMutation({
     mutationFn: (id: ID) => api.delete(`/api/place-reminders/${pathId(id)}`),
     onMutate: async (id) => {
+      const still = sameSession();
       await qc.cancelQueries({ queryKey: keys.reminders });
       const previous = qc.getQueryData<PlaceReminder[]>(keys.reminders);
       if (previous) qc.setQueryData<PlaceReminder[]>(keys.reminders, previous.filter((r) => r.id !== id));
-      return { previous };
+      return { previous, still };
     },
     onError: (_err, _id, ctx) => {
-      if (ctx?.previous) qc.setQueryData(keys.reminders, ctx.previous);
+      if (ctx?.previous && ctx.still()) qc.setQueryData(keys.reminders, ctx.previous);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['places'] }),
   });

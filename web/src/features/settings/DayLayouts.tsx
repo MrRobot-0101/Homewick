@@ -3,6 +3,7 @@
  * some kinds of day. What kind of day a date is comes from the bank holidays and the school holidays the household
  * entered (`dayKind`); where that is not known the display keeps the household default, and this page says so.
  */
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
 import { DAY_KINDS, dayKind, schoolDatesReach, type DayKind, type DayLayouts, type DisplaySettings, type HouseholdSettings } from '@homewick/shared';
@@ -13,6 +14,7 @@ import { AutosaveStatus, ErrorNote, Notice, Panel } from './components';
 import { useHolidays } from './home/data';
 import { SettingsSection } from './SettingsSection';
 import { useDisplayLayouts } from './WallLayouts';
+import { readFailed } from '../../lib/api';
 
 export const DAY_KIND_LABELS: Record<DayKind, string> = { school: 'School days', weekend: 'Weekends', holiday: 'Holidays' };
 const HINTS: Record<DayKind, string> = {
@@ -29,9 +31,12 @@ export function DayLayoutsPanel({ settings, save, state }: { settings: Household
   const today = useClock((m) => dayAt(m, settings.timezone));
   const holidays = useHolidays(today, addDaysIso(today, 365));
   const saved = layouts.data ?? [];
+  // Two days picked quickly are two saves. Until the last is back, the answer to the first is out of date.
+  const latest = useRef<DayLayouts | null>(null);
+  const stored = (state === 'saving' && latest.current) || settings.display.dayLayouts;
   const chosen: DayLayouts = {};
   for (const kind of DAY_KINDS) {
-    const id = settings.display.dayLayouts?.[kind];
+    const id = stored?.[kind];
     if (saved.some((l) => l.id === id)) chosen[kind] = id;
   }
 
@@ -39,6 +44,7 @@ export function DayLayoutsPanel({ settings, save, state }: { settings: Household
     const next = { ...chosen };
     if (id) next[kind] = id;
     else delete next[kind];
+    latest.current = next;
     save({ dayLayouts: next });
   };
 
@@ -60,8 +66,8 @@ export function DayLayoutsPanel({ settings, save, state }: { settings: Household
       <Panel>
         {layouts.isLoading ? (
           <LoadingBlock />
-        ) : layouts.isError ? (
-          <ErrorNote message={layouts.error.message} onRetry={() => layouts.refetch()} />
+        ) : readFailed(layouts) ? (
+          <ErrorNote message={layouts.error?.message} onRetry={() => layouts.refetch()} />
         ) : saved.length === 0 ? (
           <EmptyState icon={<CalendarDays size={40} />} title="No saved layouts yet" body="Save a layout above first." />
         ) : (

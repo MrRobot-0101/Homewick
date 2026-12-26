@@ -5,6 +5,7 @@ import { countBound, expand, lastOccurrence, normaliseRule, withRepeatBudget, MA
 import { calendarHooks } from './hooks.js';
 import { parseIcs, vtimezone } from './ics.js';
 import { isPrivateAddress } from './net.js';
+import { isValidTimezone } from './time.js';
 import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
 
 // Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
@@ -72,6 +73,9 @@ const weekly = (extra: Record<string, unknown> = {}) =>
   create({ title: 'Swimming', start: '2026-03-03T09:00:00.000Z', end: '2026-03-03T10:00:00.000Z', rrule: 'FREQ=WEEKLY;BYDAY=TU', ...extra });
 
 const enc = encodeURIComponent;
+
+/** The household's first calendar address: an admin makes it, with their PIN. */
+const makeLink = () => t.api<{ icsUrl: string; webcalUrl: string }>('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN });
 
 /* ───────────────────────────── Categories ───────────────────────────── */
 
@@ -372,7 +376,7 @@ describe('recurrence expansion', () => {
       rrule: 'FREQ=DAILY;INTERVAL=7;BYDAY=TU',
     });
     expect(phase.status).toBe(400);
-    // Straight from the expander too, from a century back (as a hostile feed might send).
+    // Straight from the expander too, from a century back.
     expect(expand('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', Date.UTC(1900, 0, 1, 9), Date.UTC(2026, 0, 1), Date.UTC(2031, 0, 1))).toEqual([]);
     expect(Date.now() - began).toBeLessThan(3000);
 
@@ -632,6 +636,138 @@ describe('editing and deleting part of a series', () => {
     const single = await create({ title: 'One-off', allDay: true, start: '2026-02-02', end: '2026-02-02' });
     expect((await t.api('DELETE', `/api/events/${single.id}?scope=following&occurrenceStart=2026-02-02`)).body).toMatchObject({ ok: true });
     expect((await t.api('GET', `/api/events/${single.id}`)).status).toBe(404);
+  });
+});
+
+/* ──────────────────────── Changed and removed dates ─────────────────── */
+
+describe('this and following, with no earlier date left', () => {
+  const at = (day: string) => `${day}T09:00:00.000Z`;
+  const occurrence = (id: string, scope: string, start: string) => `/api/events/${id}?scope=${scope}&occurrenceStart=${enc(start)}`;
+
+  it('carries the series on from the date chosen: it stays, and a count does not start again', async () => {
+    const series = await weekly({ rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=4' });
+    await t.api('DELETE', occurrence(series.id, 'one', at('2026-03-03')));
+    const res = await t.api<CalendarEvent>('PATCH', occurrence(series.id, 'following', at('2026-03-10')), {
+      title: 'Renamed',
+      start: at('2026-03-10'),
+      end: '2026-03-10T10:00:00.000Z',
+    });
+    expect(res.body).toMatchObject({ id: series.id, start: at('2026-03-10'), rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=3', exdates: [] });
+    expect((await list('2026-03-01', '2026-05-31')).map((o) => [o.title, o.occurrenceStart])).toEqual([
+      ['Renamed', at('2026-03-10')],
+      ['Renamed', at('2026-03-17')],
+      ['Renamed', at('2026-03-24')],
+    ]);
+  });
+
+  it('takes a new time from that date, keeping later excluded dates', async () => {
+    const series = await weekly();
+    await t.api('DELETE', occurrence(series.id, 'one', at('2026-03-03')));
+    await t.api('DELETE', occurrence(series.id, 'one', at('2026-03-17')));
+    await t.api('PATCH', occurrence(series.id, 'following', at('2026-03-10')), { start: '2026-03-10T11:00:00.000Z', end: '2026-03-10T12:00:00.000Z' });
+    expect(starts(await list('2026-03-01', '2026-03-24'))).toEqual(['2026-03-10T11:00:00.000Z', '2026-03-24T11:00:00.000Z']);
+  });
+
+  it('deleting it leaves a date before it that was moved, and Undo ties that date to the series again', async () => {
+    const series = await weekly();
+    const moved = (await t.api<CalendarEvent>('PATCH', occurrence(series.id, 'one', at('2026-03-03')), { title: 'First lesson', start: '2026-03-04T09:00:00.000Z', end: '2026-03-04T10:00:00.000Z' })).body;
+    const res = await t.api<{ trashId: string }>('DELETE', occurrence(series.id, 'following', at('2026-03-10')));
+    expect((await list('2026-03-01', '2026-05-31')).map((o) => o.title)).toEqual(['First lesson']);
+    expect((await t.api('GET', `/api/events/${series.id}`)).status).toBe(404);
+
+    expect((await t.api('POST', `/api/trash/${res.body.trashId}/restore`)).status).toBe(200);
+    expect(calendarHooks(t.app).store.event(moved.id)).toMatchObject({ seriesId: series.id, seriesStart: at('2026-03-03') });
+    expect(starts(await list('2026-03-01', '2026-03-17'))).toEqual(['2026-03-04T09:00:00.000Z', at('2026-03-10'), at('2026-03-17')]);
+  });
+});
+
+describe('changed dates when their series goes', () => {
+  const at = (day: string) => `${day}T09:00:00.000Z`;
+  const occurrence = (id: string, scope: string, start: string) => `/api/events/${id}?scope=${scope}&occurrenceStart=${enc(start)}`;
+
+  it('keeps a moved date when the other dates are deleted one by one', async () => {
+    const series = await weekly({ rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=3' });
+    await t.api('PATCH', occurrence(series.id, 'one', at('2026-03-10')), { title: 'Thursday session', start: '2026-03-12T09:00:00.000Z', end: '2026-03-12T10:00:00.000Z' });
+    await t.api('DELETE', occurrence(series.id, 'one', at('2026-03-03')));
+    await t.api('DELETE', occurrence(series.id, 'one', at('2026-03-17')));
+    expect((await list('2026-03-01', '2026-03-31')).map((o) => o.title)).toEqual(['Thursday session']);
+    expect((await t.api('GET', `/api/events/${series.id}`)).status).toBe(404);
+  });
+
+  it('a child deleting a series leaves a changed date that only a grown-up may delete', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const series = await weekly({ memberIds: [mia.member.id] });
+    await t.api('PATCH', occurrence(series.id, 'one', at('2026-03-10')), { title: 'Grown-ups only', memberIds: [t.admin.id] });
+    expect((await as(mia.cookie)('DELETE', `/api/events/${series.id}`)).status).toBe(200);
+    expect((await list('2026-03-01', '2026-03-31')).map((o) => o.title)).toEqual(['Grown-ups only']);
+  });
+});
+
+describe('putting back after the person who made it has been removed', () => {
+  const at = (day: string) => `${day}T09:00:00.000Z`;
+
+  it('restores a whole series with its changed date, and dates taken out of one', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const api = as(sam.cookie);
+    const series = (await api<CalendarEvent>('POST', '/api/events', { title: 'Holiday club', start: at('2026-03-03'), end: '2026-03-03T10:00:00.000Z', rrule: 'FREQ=WEEKLY' })).body;
+    const changed = (await api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc(at('2026-03-17'))}`, { title: 'Changed' })).body;
+    const dates = (await api<{ trashId: string }>('DELETE', `/api/events/${series.id}?scope=following&occurrenceStart=${enc(at('2026-03-10'))}`)).body;
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+
+    expect((await t.api('POST', `/api/trash/${dates.trashId}/restore`)).status).toBe(200);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${changed.id}`)).body.createdBy).toBeNull();
+
+    const whole = (await t.api<{ trashId: string }>('DELETE', `/api/events/${series.id}`)).body;
+    expect((await t.api('POST', `/api/trash/${whole.trashId}/restore`)).status).toBe(200);
+    expect((await list('2026-03-01', '2026-03-17')).map((o) => o.title)).toEqual(['Holiday club', 'Holiday club', 'Changed']);
+  });
+
+  it('restores a single event', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const made = (await as(sam.cookie)<CalendarEvent>('POST', '/api/events', { title: 'Holiday cottage', allDay: true, start: '2026-08-01', end: '2026-08-08' })).body;
+    const gone = (await t.api<{ trashId: string }>('DELETE', `/api/events/${made.id}`)).body;
+    await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
+    expect((await t.api('POST', `/api/trash/${gone.trashId}/restore`)).status).toBe(200);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${made.id}`)).body).toMatchObject({ title: 'Holiday cottage', createdBy: null });
+  });
+});
+
+describe('moving a series that stops on a date', () => {
+  it('keeps the last date when an all-day series gets a time', async () => {
+    const e = await create({ title: 'Football club', allDay: true, start: '2026-03-05', end: '2026-03-05', rrule: 'FREQ=WEEKLY;UNTIL=20260326T235959Z' });
+    const res = await t.api<CalendarEvent>('PATCH', `/api/events/${e.id}`, { allDay: false, start: '2026-03-05T15:30:00.000Z', end: '2026-03-05T16:30:00.000Z' });
+    expect(res.body.rrule).toBe('FREQ=WEEKLY;UNTIL=20260326T235959Z');
+    expect(starts(await list('2026-03-01', '2026-04-30')).at(-1)).toBe('2026-03-26T15:30:00.000Z');
+  });
+
+  it('keeps the same last date when the time moves later or much later', async () => {
+    const e = await create({ title: 'Practice', start: '2026-03-02T08:00:00.000Z', end: '2026-03-02T08:30:00.000Z', rrule: 'FREQ=DAILY;UNTIL=20260320T235959Z' });
+    for (const hour of ['09', '21']) {
+      const res = await t.api<CalendarEvent>('PATCH', `/api/events/${e.id}`, { start: `2026-03-02T${hour}:00:00.000Z`, end: `2026-03-02T${hour}:30:00.000Z` });
+      expect(res.body.rrule).toBe('FREQ=DAILY;UNTIL=20260320T235959Z');
+      expect(starts(await list('2026-03-01', '2026-04-30')).at(-1)).toBe(`2026-03-20T${hour}:00:00.000Z`);
+    }
+  });
+
+  it('does not add the day an UNTIL earlier than the start had left out', async () => {
+    const e = await create({ title: 'Run', start: '2026-03-02T12:00:00.000Z', end: '2026-03-02T13:00:00.000Z', rrule: 'FREQ=DAILY;UNTIL=20260310T100000Z' });
+    const res = await t.api<CalendarEvent>('PATCH', `/api/events/${e.id}`, { start: '2026-03-02T07:00:00.000Z', end: '2026-03-02T08:00:00.000Z' });
+    expect(res.body.rrule).toBe('FREQ=DAILY;UNTIL=20260309T235959Z');
+    expect(starts(await list('2026-03-01', '2026-03-31')).at(-1)).toBe('2026-03-09T07:00:00.000Z');
+  });
+});
+
+describe('moving a repeat that names its day', () => {
+  it('moves the named day with the first date, monthly and yearly', async () => {
+    const monthly = await create({ title: 'Book club', allDay: true, start: '2026-03-05', end: '2026-03-05', rrule: 'FREQ=MONTHLY;BYMONTHDAY=5' });
+    const res = await t.api<CalendarEvent>('PATCH', `/api/events/${monthly.id}`, { start: '2026-03-06', end: '2026-03-06' });
+    expect(res.body.rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=6');
+    expect(starts(await list('2026-03-01', '2026-05-31'))).toEqual(['2026-03-06', '2026-04-06', '2026-05-06']);
+
+    const yearly = await create({ title: 'Fete', allDay: true, start: '2026-06-13', end: '2026-06-13', rrule: 'FREQ=YEARLY;BYMONTH=6;BYMONTHDAY=13' });
+    const moved = await t.api<CalendarEvent>('PATCH', `/api/events/${yearly.id}`, { start: '2026-07-04', end: '2026-07-04' });
+    expect(moved.body.rrule).toBe('FREQ=YEARLY;BYMONTH=7;BYMONTHDAY=4');
   });
 });
 
@@ -1096,9 +1232,11 @@ describe('.ics import', () => {
     const patched = await t.api<CalendarEvent>('PATCH', `/api/events/${swim.id}`, { categoryId: 'cat-sports' });
     expect(patched.status).toBe(200);
 
+    // The same file again changes nothing.
+    expect((await upload(FEED_ICS)).body).toEqual({ imported: 6, added: 0, updated: 6 });
     const again = await upload(FEED_ICS.replace('SUMMARY:Summer fair', 'SUMMARY:Summer fete'));
-    // A repeat import says nothing new was added (audit: it claimed "Imported 6 events" again).
-    expect(again.body).toEqual({ imported: 6, added: 0, updated: 6 });
+    // A repeat import says that nothing new was added.
+    expect(again.body).toEqual({ imported: 6, added: 0, updated: 6, changed: 1 });
     const all = await list('2026-01-01', '2026-12-31');
     expect(all.filter((o) => o.title === 'Summer fete')).toHaveLength(1);
     expect(all.filter((o) => o.title === 'Summer fair')).toHaveLength(0);
@@ -1269,7 +1407,10 @@ describe('ICS export', () => {
     const camp = await create({ title: 'Camping; with friends', allDay: true, start: '2026-07-10', end: '2026-07-12' });
     await create({ title: 'Anniversary', allDay: true, start: '2020-09-05', end: '2020-09-05', rrule: 'FREQ=YEARLY' });
 
-    const info = await t.api<{ icsUrl: string; webcalUrl: string }>('GET', '/api/calendar/export');
+    // Looking at the settings makes no address: there is none until an admin asks for one with their PIN.
+    expect((await t.api('GET', '/api/calendar/export')).body).toEqual({ icsUrl: null, webcalUrl: null });
+    expect((await t.api('GET', '/api/calendar/export')).body).toEqual({ icsUrl: null, webcalUrl: null });
+    const info = await makeLink();
     expect(info.status).toBe(200);
     expect(info.body.icsUrl).toMatch(/^http:\/\/localhost(:\d+)?\/ical\/[A-Za-z0-9_-]{20,}\.ics$/);
     expect(info.body.webcalUrl).toBe(info.body.icsUrl.replace(/^http/, 'webcal'));
@@ -1318,7 +1459,9 @@ describe('ICS export', () => {
     expect(camping.some((l) => l.startsWith('RRULE'))).toBe(false);
 
     const birthday = block(`birthday-${sam.body.id}@homewick`);
-    expect(birthday).toContain('DTSTART;VALUE=DATE:20180314');
+    // The day and month only: the address does not give the year of birth.
+    expect(birthday).toContain('DTSTART;VALUE=DATE:20000314');
+    expect(ics).not.toContain('2018');
     expect(birthday).toContain('RRULE:FREQ=YEARLY');
     expect(birthday).toContain('CATEGORIES:Birthdays');
 
@@ -1347,7 +1490,7 @@ describe('ICS export', () => {
   });
 
   it('rejects wrong tokens, and rotating (admin only) retires the old address', async () => {
-    const info = (await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body;
+    const info = (await makeLink()).body;
     const path = new URL(info.icsUrl).pathname;
     expect((await t.app.inject({ method: 'GET', url: '/ical/wrong-token.ics' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: path.replace(/\.ics$/, '') })).statusCode).toBe(404);
@@ -1377,7 +1520,7 @@ describe('ICS export', () => {
   });
 
   it('an admin can switch the feed off (with their PIN); it stays off until they make a new address', async () => {
-    const info = (await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body;
+    const info = (await makeLink()).body;
     const path = new URL(info.icsUrl).pathname;
     const adult = await t.addMember({ name: 'Jo', role: 'adult' });
     expect((await as(adult.cookie)('DELETE', '/api/calendar/export', { parentPin: TEST_PIN })).status).toBe(403);
@@ -1399,6 +1542,7 @@ describe('ICS export', () => {
     const opens = async (path: string) => (await t.app.inject({ method: 'GET', url: path })).statusCode;
     const kim = await t.addMember({ name: 'Kim', role: 'admin' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    await makeLink();
     const first = await address();
 
     // Changes that take nobody's admin role away leave it alone.
@@ -1621,10 +1765,10 @@ describe('access by role', () => {
     // What a grown-up imported is theirs: a child cannot refresh it, the grown-up can.
     expect((await upload(file('club@school', 'Chess club'), adult.cookie)).body).toEqual({ imported: 1, added: 1, updated: 0 });
     expect((await upload(file('club@school', 'Hijacked'), sam.cookie)).body).toEqual({ imported: 0, added: 0, updated: 0 });
-    expect((await upload(file('club@school', 'Chess club (Weds)'), adult.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1 });
+    expect((await upload(file('club@school', 'Chess club (Weds)'), adult.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1, changed: 1 });
     // A child's own import stays theirs to refresh.
     expect((await upload(file('mine@school', 'Choir'), sam.cookie)).body).toEqual({ imported: 1, added: 1, updated: 0 });
-    expect((await upload(file('mine@school', 'Choir (Thurs)'), sam.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1 });
+    expect((await upload(file('mine@school', 'Choir (Thurs)'), sam.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1, changed: 1 });
     expect((await list('1999-01-01', '1999-01-02')).map((o) => o.title).sort()).toEqual(['Chess club (Weds)', 'Choir (Thurs)']);
 
     const log = (await t.api<{ entries: { summary: string }[] }>('GET', '/api/activity?module=calendar')).body.entries.map((i) => i.summary);
@@ -1759,4 +1903,387 @@ describe('where a repeat that stops after a number of times ends', () => {
     expect(withRepeatBudget(read, 100)).toHaveLength(7);
     expect((await t.api<CalendarEvent>('GET', `/api/events/${id}`)).body).not.toHaveProperty('countBound');
   });
+});
+
+/* ─────────────────────── Children and grown-ups' plans ──────────────────── */
+
+describe('what stays with the person who made an event', () => {
+  const at = (date: string) => enc(`${date}T09:00:00.000Z`);
+
+  it('splitting a series does not make the child who split it its maker', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const series = await weekly({ memberIds: [sam.member.id] });
+    const api = as(sam.cookie);
+    const onward = await api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=following&occurrenceStart=${at('2026-03-17')}`, {});
+    const single = await api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${at('2026-03-10')}`, {});
+    for (const split of [onward, single]) {
+      expect(split.body.createdBy).toBe(t.admin.id);
+      await t.api('PATCH', `/api/events/${split.body.id}`, { memberIds: [] });
+      expect((await api('PATCH', `/api/events/${split.body.id}`, { title: 'Mine' })).status).toBe(403);
+      expect((await api('DELETE', `/api/events/${split.body.id}`)).status).toBe(403);
+    }
+  });
+
+  it('a child cannot delete a group booking with its event', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const booking = { total: 90, split: 'equal', shares: [{ memberId: t.admin.id }] };
+    const trip = await create({ title: 'Zoo', start: '2026-06-10T09:00:00.000Z', end: '2026-06-10T15:00:00.000Z', memberIds: [sam.member.id], booking });
+    const api = as(sam.cookie);
+    for (const url of [`/api/events/${trip.id}`, `/api/events/${trip.id}?scope=one`]) expect((await api('DELETE', url)).status).toBe(403);
+
+    // The last date of a booked series takes the series with it, so that stays too.
+    const short = await weekly({ rrule: 'FREQ=WEEKLY;COUNT=1', memberIds: [sam.member.id], booking });
+    expect((await api('DELETE', `/api/events/${short.id}?scope=one&occurrenceStart=${at('2026-03-03')}`)).status).toBe(403);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${short.id}`)).body.booking).not.toBeNull();
+
+    // A booked single date is left on the calendar when a child deletes the rest of its series.
+    const series = await weekly({ title: 'Judo', memberIds: [sam.member.id] });
+    const booked = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${at('2026-03-10')}`, { title: 'Judo trip', booking });
+    expect((await api('DELETE', `/api/events/${series.id}`)).status).toBe(200);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${booked.body.id}`)).body.booking).toMatchObject({ total: 90 });
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${trip.id}`)).body.booking).toMatchObject({ total: 90 });
+    expect((await t.api('DELETE', `/api/events/${trip.id}`)).status).toBe(200);
+  });
+
+  it('a child puts back only what they could have deleted', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const robin = await t.addMember({ name: 'Robin', role: 'child' });
+    const trash = async (cookie: string) => (await as(cookie)<{ id: string; title: string }[]>('GET', '/api/trash')).body;
+
+    const plans = await weekly({ title: 'Grown-ups’ plan' });
+    await t.api('DELETE', `/api/events/${plans.id}?scope=one&occurrenceStart=${at('2026-03-10')}`);
+    await t.api('DELETE', `/api/events/${plans.id}`);
+    expect(await trash(sam.cookie)).toEqual([]);
+
+    const club = await weekly({ title: 'Club', memberIds: [sam.member.id] });
+    const date = await t.api<{ trashId: string }>('DELETE', `/api/events/${club.id}?scope=one&occurrenceStart=${at('2026-03-10')}`);
+    expect((await as(robin.cookie)('POST', `/api/trash/${date.body.trashId}/restore`)).status).toBe(403);
+    expect((await as(sam.cookie)('POST', `/api/trash/${date.body.trashId}/restore`)).status).toBe(200);
+    const whole = await t.api<{ trashId: string }>('DELETE', `/api/events/${club.id}`);
+    expect((await as(robin.cookie)('POST', `/api/trash/${whole.body.trashId}/restore`)).status).toBe(403);
+    expect((await as(sam.cookie)('POST', `/api/trash/${whole.body.trashId}/restore`)).status).toBe(200);
+
+    const booking = { total: 30, split: 'equal', shares: [{ memberId: t.admin.id }] };
+    const paid = await create({ title: 'Cinema', start: '2026-06-10T09:00:00.000Z', end: '2026-06-10T11:00:00.000Z', memberIds: [sam.member.id], booking });
+    const gone = await t.api<{ trashId: string }>('DELETE', `/api/events/${paid.id}`);
+    expect((await as(sam.cookie)('POST', `/api/trash/${gone.body.trashId}/restore`)).status).toBe(404);
+    expect((await t.api('POST', `/api/trash/${gone.body.trashId}/restore`)).status).toBe(200);
+  });
+
+  it('sends only so many new and moved notifications for one child in an hour, and all of a grown-up’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-05-01T12:00:00.000Z') });
+    const send = vi.fn(async (..._args: any[]) => undefined);
+    t.app.services.notify = { send } as never;
+    const jo = await t.addMember({ name: 'Jo', role: 'child' });
+    const plan = (title: string) => ({ title, start: '2026-06-10T09:00:00.000Z', end: '2026-06-10T10:00:00.000Z' });
+    const byJo = async (title: string) => expect((await as(jo.cookie)('POST', '/api/events', plan(title))).status).toBe(200);
+    for (let i = 0; i < 25; i++) await byJo(`Plan ${i}`);
+    expect(send).toHaveBeenCalledTimes(20);
+    expect(await list('2026-06-10', '2026-06-10')).toHaveLength(25);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await byJo('Later');
+    expect(send).toHaveBeenCalledTimes(21);
+
+    send.mockClear();
+    for (let i = 0; i < 22; i++) await create(plan(`Term ${i}`));
+    expect(send).toHaveBeenCalledTimes(22);
+  });
+});
+
+/* ──────────────────────── Dates, restoring and searching ─────────────────── */
+
+describe('the date in the hour the clocks skip', () => {
+  const skipped = enc('2026-03-29T01:30:00.000Z'); // 01:30 does not exist that night: it is shown at 02:30
+  const night = () => create({ title: 'Night feed', start: '2026-03-27T01:30:00.000Z', end: '2026-03-27T01:45:00.000Z', rrule: 'FREQ=DAILY;COUNT=5' });
+  const days = async () => starts(await list('2026-03-27', '2026-03-31'));
+
+  it('can be changed or deleted on its own, and stays deleted when the series is moved', async () => {
+    const series = await night();
+    expect(await days()).toContain('2026-03-29T01:30:00.000Z');
+    const one = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${skipped}`, { title: 'Just that night' });
+    expect(one.status).toBe(200);
+    expect(one.body.start).toBe('2026-03-29T01:30:00.000Z');
+    expect((await list('2026-03-29', '2026-03-29')).map((o) => o.title)).toEqual(['Just that night']);
+
+    const other = await night();
+    expect((await t.api('DELETE', `/api/events/${other.id}?scope=one&occurrenceStart=${skipped}`)).status).toBe(200);
+    await t.api('PATCH', `/api/events/${other.id}`, { start: '2026-03-27T09:00:00.000Z', end: '2026-03-27T09:15:00.000Z' });
+    expect((await list('2026-03-29', '2026-03-29')).filter((o) => o.id === other.id)).toEqual([]);
+  });
+
+  it('can end a series, but not carry one on an hour late', async () => {
+    const series = await night();
+    const onward = await t.api<{ message: string }>('PATCH', `/api/events/${series.id}?scope=following&occurrenceStart=${skipped}`, { title: 'x' });
+    expect(onward.status).toBe(400);
+    expect(onward.body.message).toMatch(/clocks go forward/);
+    expect((await t.api('DELETE', `/api/events/${series.id}?scope=following&occurrenceStart=${skipped}`)).status).toBe(200);
+    expect(await days()).toEqual(['2026-03-27T01:30:00.000Z', '2026-03-28T01:30:00.000Z']);
+  });
+});
+
+it('shows a wall display a birthday in every year it asks for, so the first does not give the year of birth', async () => {
+  await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'child', birthday: '2018-03-14' });
+  const url = '/api/events?from=2015-01-01&to=2018-12-31';
+  const shown = (await as(await displayCookie())<EventOccurrence[]>('GET', url)).body.filter((o) => o.source === 'birthday');
+  expect(starts(shown)).toEqual(['2015-03-14', '2016-03-14', '2017-03-14', '2018-03-14']);
+  expect((await list('2015-01-01', '2018-12-31')).filter((o) => o.source === 'birthday')).toHaveLength(1);
+});
+
+describe('putting dates back after the series has been moved to another time', () => {
+  const remove = async (id: string, scope: string, date: string) =>
+    (await t.api<{ trashId: string }>('DELETE', `/api/events/${id}?scope=${scope}&occurrenceStart=${enc(`${date}T09:00:00.000Z`)}`)).body.trashId;
+  const move = (id: string) => t.api('PATCH', `/api/events/${id}`, { start: '2026-03-03T10:00:00.000Z', end: '2026-03-03T11:00:00.000Z' });
+  const march = async () => starts(await list('2026-03-01', '2026-03-28'));
+  const allMoved = ['2026-03-03T10:00:00.000Z', '2026-03-10T10:00:00.000Z', '2026-03-17T10:00:00.000Z', '2026-03-24T10:00:00.000Z'];
+
+  it('brings back one date', async () => {
+    const series = await weekly();
+    const trashId = await remove(series.id, 'one', '2026-03-10');
+    await move(series.id);
+    expect((await t.api('POST', `/api/trash/${trashId}/restore`)).status).toBe(200);
+    expect(await march()).toEqual(allMoved);
+  });
+
+  it('brings back a date and every one after it, keeping the dates already left out', async () => {
+    const series = await weekly({ rrule: 'FREQ=WEEKLY;UNTIL=20260324T090000Z' });
+    await remove(series.id, 'one', '2026-03-24');
+    const trashId = await remove(series.id, 'following', '2026-03-17');
+    await move(series.id);
+    expect((await t.api('POST', `/api/trash/${trashId}/restore`)).status).toBe(200);
+    expect(await march()).toEqual(allMoved.slice(0, 3));
+  });
+
+  it('says so when the date can no longer be put back', async () => {
+    const series = await weekly();
+    const trashId = await remove(series.id, 'one', '2026-03-10');
+    await t.api('PATCH', `/api/events/${series.id}`, { rrule: null });
+    const res = await t.api<{ message: string }>('POST', `/api/trash/${trashId}/restore`);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/can’t be put back/);
+  });
+});
+
+describe('searching the calendar', () => {
+  const search = async (q: string) =>
+    (await t.api<{ hits: { module: string; title: string }[] }>('GET', `/api/search?q=${enc(q)}`)).body.hits.filter((h) => h.module === 'calendar').map((h) => h.title);
+
+  it('finds a single date changed on its own', async () => {
+    const series = await weekly();
+    await t.api('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`, { title: 'Swimming gala' });
+    expect(await search('gala')).toEqual(['Swimming gala']);
+  });
+
+  it('lists a person’s coming events, soonest first, without series that have ended', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-05-01T12:00:00.000Z') });
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const memberIds = [finn.member.id];
+    for (let i = 0; i < 22; i++) await create({ title: `Old ${i}`, start: '2025-01-07T09:00:00.000Z', end: '2025-01-07T10:00:00.000Z', rrule: 'FREQ=WEEKLY;COUNT=3', memberIds });
+    await create({ title: 'Weekly since last year', start: '2025-01-03T09:00:00.000Z', end: '2025-01-03T10:00:00.000Z', rrule: 'FREQ=WEEKLY', memberIds });
+    await create({ title: 'Dentist', start: '2026-05-04T09:00:00.000Z', end: '2026-05-04T10:00:00.000Z', memberIds });
+    expect((await search('Finn')).sort()).toEqual(['Dentist', 'Weekly since last year']);
+  });
+});
+
+describe('one event asked for by itself', () => {
+  const single = async (id: string) => (await t.api<CalendarEvent & { nextStart?: string }>('GET', `/api/events/${id}`)).body;
+
+  it('says which date a repeat is on next, and its last once it has finished', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-05-01T12:00:00.000Z') });
+    const endless = await create({ title: 'Book club', start: '2024-01-09T19:00:00.000Z', end: '2024-01-09T20:00:00.000Z', rrule: 'FREQ=MONTHLY' });
+    expect((await single(endless.id)).nextStart).toBe('2026-05-09T18:00:00.000Z');
+    await t.api('DELETE', `/api/events/${endless.id}?scope=one&occurrenceStart=${enc('2026-05-09T18:00:00.000Z')}`);
+    expect((await single(endless.id)).nextStart).toBe('2026-06-09T18:00:00.000Z');
+    expect((await single(endless.id)).start).toBe('2024-01-09T19:00:00.000Z');
+
+    const over = await create({ title: 'Course', start: '2025-01-07T09:00:00.000Z', end: '2025-01-07T10:00:00.000Z', rrule: 'FREQ=WEEKLY;COUNT=3' });
+    expect((await single(over.id)).nextStart).toBe('2025-01-21T09:00:00.000Z');
+    const once = await create({ title: 'Dentist', start: '2025-01-07T09:00:00.000Z', end: '2025-01-07T10:00:00.000Z' });
+    expect((await single(once.id)).nextStart).toBeUndefined();
+  });
+});
+
+describe('time zone names', () => {
+  it('does not look up a name longer than any zone has', () => {
+    const looked = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      expect(isValidTimezone('Europe/'.repeat(1000))).toBe(false);
+      expect(looked).not.toHaveBeenCalled();
+    } finally {
+      looked.mockRestore();
+    }
+    expect(isValidTimezone('America/Argentina/ComodRivadavia')).toBe(true);
+  });
+});
+
+/* ─────────────────────────── Feeds and imported files ────────────────────── */
+
+describe('checking a subscribed calendar', () => {
+  const calendar = (title: string) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${title}`, 'DTSTART:20260601T100000Z', `SUMMARY:${title}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+
+  it('reads the new address when it is changed while the old one is still being read', async () => {
+    let stall = false;
+    let fail: () => void = () => undefined;
+    const fetched = vi.fn(async (url: any, ..._rest: any[]) => {
+      if (String(url).includes('new.ics')) return icsResponse(calendar('New'));
+      if (stall) await new Promise<void>((_ok, no) => (fail = () => no(new TypeError('fetch failed'))));
+      return icsResponse(calendar('Old'));
+    });
+    vi.stubGlobal('fetch', fetched);
+    const feed = (await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/old.ics' })).body;
+    stall = true;
+    const checking = t.api('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    const changing = t.api<CalendarFeed>('PATCH', `/api/calendar/feeds/${feed.id}`, { url: 'https://calendar.example.com/new.ics' });
+    await vi.waitFor(async () => expect((await t.api<CalendarFeed[]>('GET', '/api/calendar/feeds')).body[0]!.url).toContain('new.ics'));
+    fail();
+    const [changed] = await Promise.all([changing, checking]);
+    expect(changed.body).toMatchObject({ lastError: null, eventCount: 1 });
+    expect((await list('2026-06-01', '2026-06-01')).map((o) => o.title)).toEqual(['New']);
+  });
+
+  it('does not fetch again for a child within a few minutes of the last try', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-05-01T12:00:00.000Z') });
+    const fetched = vi.fn(async (..._args: any[]) => new Response('no', { status: 500 }));
+    vi.stubGlobal('fetch', fetched);
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const feed = (await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/a.ics' })).body;
+    const check = () => as(sam.cookie)<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect((await check()).status).toBe(200);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await check();
+    await check();
+    expect(fetched).toHaveBeenCalledTimes(2);
+    await t.api('POST', `/api/calendar/feeds/${feed.id}/sync`); // a grown-up can always ask
+    expect(fetched).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('what a child can import', () => {
+  const file = (notes = '') => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:one', 'DTSTART:20260601T100000Z', 'SUMMARY:One', `DESCRIPTION:${notes}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+
+  it('takes a file no larger than a subscribed calendar, and only so many in an hour', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const large = file('x'.repeat(2_200_000));
+    const refused = await upload(large, sam.cookie);
+    expect(refused.status).toBe(413);
+    expect(refused.body.message).toMatch(/Ask a grown-up/);
+    expect((await upload(large)).status).toBe(200);
+    for (let i = 0; i < 10; i++) expect((await upload(file(), sam.cookie)).status).toBe(200);
+    expect((await upload(file(), sam.cookie)).status).toBe(429);
+    expect((await upload(file())).status).toBe(200);
+  });
+});
+
+describe('importing a file again after changing its events here', () => {
+  const file = (title: string, hour = '16', alarm = '-PT30M') =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:choir@example',
+      `DTSTART;TZID=Europe/London:20260602T${hour}0000`,
+      `DTEND;TZID=Europe/London:20260602T${hour}3000`,
+      'RRULE:FREQ=WEEKLY;COUNT=6',
+      `SUMMARY:${title}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `TRIGGER:${alarm}`,
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+  const june = async () => (await list('2026-06-01', '2026-07-31')).map((o) => `${o.title} ${o.occurrenceStart.slice(5, 16)}`);
+  const on = (date: string) => enc(`2026-${date}T15:00:00.000Z`);
+
+  async function changedHere(): Promise<string> {
+    expect((await upload(file('Choir'))).status).toBe(200);
+    const id = (await list('2026-06-02', '2026-06-02'))[0]!.id;
+    await t.api('PATCH', `/api/events/${id}?scope=one&occurrenceStart=${on('06-09')}`, { title: 'Moved', start: '2026-06-11T15:00:00.000Z', end: '2026-06-11T15:30:00.000Z' });
+    await t.api('DELETE', `/api/events/${id}?scope=one&occurrenceStart=${on('06-16')}`);
+    await t.api('DELETE', `/api/events/${id}?scope=following&occurrenceStart=${on('06-30')}`);
+    return id;
+  }
+
+  it('keeps moved, deleted and ended dates, and the reminders set here', async () => {
+    const id = await changedHere();
+    await t.api('PATCH', `/api/events/${id}`, { reminders: [60] });
+    await upload(file('Choir practice'));
+    expect(await june()).toEqual(['Choir practice 06-02T15:00', 'Moved 06-11T15:00', 'Choir practice 06-23T15:00']);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${id}`)).body.reminders).toEqual([60]);
+  });
+
+  it('keeps the same days out when the file gives a new time, and follows its reminders if left alone', async () => {
+    const id = await changedHere();
+    await upload(file('Choir', '17', '-PT10M'));
+    const dates = await june();
+    expect(dates.filter((d) => /06-(09|16)T/.test(d))).toEqual([]);
+    expect(dates).toContain('Choir 06-23T16:00');
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${id}`)).body.reminders).toEqual([10]);
+  });
+
+  it('keeps them too for an event with no record of its last import', async () => {
+    await changedHere();
+    t.app.db.prepare("DELETE FROM calendar_meta WHERE key LIKE 'import-was:%'").run();
+    await upload(file('Choir'));
+    expect((await june()).filter((d) => /06-(09|16)T/.test(d))).toEqual([]);
+  });
+});
+
+describe('what is taken from a calendar file', () => {
+  const file = (...lines: string[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', ...lines, 'SUMMARY:x', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+
+  it('keeps only so many excluded dates, the latest, and none outside the years the calendar holds', () => {
+    const day = (i: number) => new Date(Date.UTC(2020, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const dates = ['18000101', ...Array.from({ length: 3500 }, (_, i) => day(i).replace(/-/g, ''))];
+    const [event] = parseIcs(file('UID:many', 'DTSTART;VALUE=DATE:20200101', 'RRULE:FREQ=DAILY', `EXDATE;VALUE=DATE:${dates.join(',')}`), 'Europe/London');
+    expect(event!.exdates).toHaveLength(3000);
+    expect(event!.exdates[0]).toBe(day(500));
+    expect(event!.exdates.at(-1)).toBe(day(3499));
+  });
+
+  it('keeps one spelling of a time zone', () => {
+    const zoned = (zone: string) => parseIcs(file('UID:z', `DTSTART;TZID=${zone}:20260601T100000`, 'RRULE:FREQ=WEEKLY'), 'Europe/London')[0]!.tz;
+    expect(zoned('america/NEW_YORK')).toBe('America/New_York');
+    expect(zoned('europe/london')).toBeNull();
+  });
+
+  it('keeps a UID to one line, coming in and going out', async () => {
+    const [event] = parseIcs(file('UID:abc\\nX-EXTRA:1', 'DTSTART:20260601T100000Z'), 'Europe/London');
+    expect(event!.uid).toBe('abcX-EXTRA:1');
+    // A stored UID and zone are written the same way: one line, and the zone spelled properly.
+    const made = await weekly();
+    t.app.db.prepare('UPDATE calendar_events SET uid = ?, tz = ? WHERE id = ?').run('old\r\nX-EXTRA:1', 'america/new_york', made.id);
+    const link = (await makeLink()).body.icsUrl;
+    const lines = (await t.app.inject({ method: 'GET', url: new URL(link).pathname })).body.replace(/\r\n[ \t]/g, '').split(/\r?\n/);
+    expect(lines).toContain('UID:oldX-EXTRA:1');
+    expect(lines.filter((l) => l.startsWith('X-EXTRA'))).toEqual([]);
+    expect(lines).toContain('TZID:America/New_York');
+    expect(lines.join('\n')).not.toContain('america/new_york');
+  });
+});
+
+it('never sends a calendar password over plain http, and does not follow a secure address down to it', async () => {
+  const fetched = vi.fn(async (url: any, ..._rest: any[]) =>
+    String(url).endsWith('/moved.ics') ? new Response(null, { status: 302, headers: { location: 'http://plain.example.org/a.ics' } }) : icsResponse(FEED_ICS),
+  );
+  vi.stubGlobal('fetch', fetched);
+  const add = (url: string) => t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'Club', url });
+  const asked = () => fetched.mock.calls.map(([url]) => String(url));
+
+  expect((await add('http://sam:word@calendar.example.org/a.ics')).body.url).toBe('https://sam:word@calendar.example.org/a.ics');
+  expect(asked()).toEqual(['https://calendar.example.org/a.ics']);
+  fetched.mockClear();
+  await add('https://calendar.example.org/moved.ics');
+  expect(asked()).toEqual(['https://calendar.example.org/moved.ics', 'https://plain.example.org/a.ics']);
+  fetched.mockClear();
+  // An address with no password is read as typed.
+  await add('http://calendar.example.org/open.ics');
+  expect(asked()).toEqual(['http://calendar.example.org/open.ics']);
+  // A stored http address with a password is read over https too.
+  fetched.mockClear();
+  t.app.db.prepare("UPDATE calendar_feeds SET url = 'http://sam:word@calendar.example.org/old.ics' WHERE url LIKE '%open.ics'").run();
+  const id = (await t.api<CalendarFeed[]>('GET', '/api/calendar/feeds')).body.find((f) => f.url?.endsWith('old.ics'))!.id;
+  await t.api('POST', `/api/calendar/feeds/${id}/sync`);
+  expect(asked()).toEqual(['https://calendar.example.org/old.ics']);
 });

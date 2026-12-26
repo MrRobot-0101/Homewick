@@ -89,6 +89,20 @@ describe('"Kate gave you a job"', () => {
     expect(after.done).toBe(false);
   });
 
+  it('tells them again when the job is handed back to them', async () => {
+    const item = await give({});
+    const url = `/api/lists/${todo.id}/items/${item.id}`;
+    await as(kate.cookie, 'PATCH', url, { assigneeId: kate.member.id });
+    await flush();
+    await as(kate.cookie, 'PATCH', url, { assigneeId: sam.member.id });
+    await settle();
+    const mine = await feed(sam.cookie);
+    expect(mine.map((n) => [n.title, n.outcome])).toEqual([
+      ['Kate gave you a job: Fix the gate', undefined],
+      ['Kate gave you a job: Fix the gate', 'gone'],
+    ]);
+  });
+
   it('stays open when the item is only edited', async () => {
     const item = await give({});
     await as(kate.cookie, 'PATCH', `/api/lists/${todo.id}/items/${item.id}`, { text: 'Fix the back gate', dueDate: '2030-01-01' });

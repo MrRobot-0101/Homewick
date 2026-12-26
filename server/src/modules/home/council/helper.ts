@@ -76,6 +76,11 @@ export const PROBE_SCRIPT =
 
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const KEEP_STDERR_BYTES = 64 * 1024;
+/** Looking for the document among other lines: only this much of the end is searched, and only so much parsed in all. */
+const SEARCH_TAIL_CHARS = 1024 * 1024;
+const SEARCH_PARSE_CHARS = 16 * 1024 * 1024;
+/** How long a stopped run may take to close before it is given up on. */
+const STOP_GRACE_MS = 2_000;
 const PROBE_TIMEOUT_MS = 20_000;
 
 export interface HelperSettings {
@@ -183,16 +188,20 @@ export function parseHelperOutput(stdout: string): RawCollection[] | null {
     /* not pure JSON: look for the document inside */
   }
   // Candidate starts: every "{" that opens a line, then every '{"bins"' anywhere. Latest first.
+  const tail = text.slice(-SEARCH_TAIL_CHARS);
   const starts = new Set<number>();
-  for (const m of text.matchAll(/^[ \t]*\{/gm)) starts.add(m.index + m[0].length - 1);
-  for (const m of text.matchAll(/\{\s*"bins"\s*:/g)) starts.add(m.index);
+  for (const m of tail.matchAll(/^[ \t]*\{/gm)) starts.add(m.index + m[0].length - 1);
+  for (const m of tail.matchAll(/\{\s*"bins"\s*:/g)) starts.add(m.index);
   const ends: number[] = [];
-  for (let i = text.lastIndexOf('}'); i >= 0 && ends.length < 40; i = text.lastIndexOf('}', i - 1)) ends.push(i);
+  for (let i = tail.lastIndexOf('}'); i >= 0 && ends.length < 40; i = i === 0 ? -1 : tail.lastIndexOf('}', i - 1)) ends.push(i);
+  let left = SEARCH_PARSE_CHARS;
   for (const start of [...starts].sort((a, b) => b - a).slice(0, 40)) {
     for (const end of ends) {
       if (end <= start) break;
+      left -= end + 1 - start;
+      if (left < 0) return null;
       try {
-        const bins = binsOf(JSON.parse(text.slice(start, end + 1)));
+        const bins = binsOf(JSON.parse(tail.slice(start, end + 1)));
         if (bins) return bins;
       } catch {
         /* keep looking */
@@ -334,13 +343,18 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       let errText = '';
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
+      let grace: NodeJS.Timeout | undefined;
 
       let child: ChildProcess | undefined;
       const finish = () => {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        if (child) running.delete(child);
+        if (grace) clearTimeout(grace);
+        if (child) {
+          running.delete(child);
+          killTree(child); // anything it left running must be gone before its folder is cleared away
+        }
         result.stdout = Buffer.concat(out).toString('utf8');
         result.stderr = errText;
         result.isolation = result.isolation?.trim() || null;
@@ -364,9 +378,17 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       }
       const started = child;
       running.add(started);
+      /** Stop the run. Something that moved out of its process group can hold the pipes open: they are not waited for. */
+      const stop = () => {
+        killTree(started);
+        grace ??= setTimeout(() => {
+          for (const pipe of started.stdio) (pipe as Readable | null)?.destroy();
+          finish();
+        }, STOP_GRACE_MS);
+      };
       timer = setTimeout(() => {
         result.timedOut = true;
-        killTree(started);
+        stop();
       }, timeoutMs);
 
       started.stdout?.on('data', (chunk: Buffer) => {
@@ -374,7 +396,7 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
         if (outBytes > MAX_STDOUT_BYTES) {
           if (!result.overflowed) {
             result.overflowed = true;
-            killTree(started);
+            stop();
           }
           return;
         }

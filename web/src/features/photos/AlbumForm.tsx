@@ -234,9 +234,9 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
                 if (!v) setKeepLocation(false);
               }}
               label="Private album"
-              description="Only you can see it, and it never shows on the wall display."
+              description={`Only ${album?.ownerless ? 'admins' : 'you'} can see it, and it never shows on the wall display.`}
             />
-            {isPrivate && (
+            {isPrivate && !album?.ownerless && (
               <Switch
                 checked={keepLocation}
                 onChange={setKeepLocation}

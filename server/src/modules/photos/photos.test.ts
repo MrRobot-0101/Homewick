@@ -371,6 +371,29 @@ describe('photos: upload, renditions and media', () => {
     await t.api('DELETE', `/api/albums/${dated.id}`);
   });
 
+  it('dates an album with no date from the earliest of the photos sent a few at a time, until a person sets one', async () => {
+    const undated = await newAlbum(t, { title: 'August' });
+    const send = async (taken: string) => upload(t, undated.id, [{ name: 'a.jpg', type: 'image/jpeg', data: await jpeg(40, 30, { taken }) }]);
+    const date = async () => (await t.api<Album>('GET', `/api/albums/${undated.id}`)).body.date;
+    await send('2019:08:14 12:00:00');
+    expect(await date()).toBe('2019-08-14');
+    await send('2019:08:01 12:00:00');
+    expect(await date()).toBe('2019-08-01');
+    await send('2019:08:09 12:00:00');
+    expect(await date()).toBe('2019-08-01');
+    // Photos added long afterwards do not move it.
+    t.app.db.prepare('UPDATE albums SET date_auto_at = ? WHERE id = ?').run(new Date(Date.now() - 2 * 3_600_000).toISOString(), undated.id);
+    await send('2019:07:01 12:00:00');
+    expect(await date()).toBe('2019-08-01');
+    // Nor does any upload once a person has chosen the date.
+    await t.api('PATCH', `/api/albums/${undated.id}`, { date: null });
+    await send('2019:08:05 12:00:00');
+    await t.api('PATCH', `/api/albums/${undated.id}`, { date: '2019-08-03' });
+    await send('2019:08:02 12:00:00');
+    expect(await date()).toBe('2019-08-03');
+    await t.api('DELETE', `/api/albums/${undated.id}`);
+  });
+
   it('accepts WebP, GIF and AVIF, honouring an EXIF timezone offset', async () => {
     const other = await newAlbum(t, { title: 'Formats' });
     const res = await upload(t, other.id, [
@@ -762,6 +785,20 @@ describe('photos: memories', () => {
     const name = (id: string) => Object.entries(ids).find(([, v]) => v === id)?.[0];
     expect(res.body.map((p) => name(p.id))).toEqual(['exact-2025', 'plus2-2025', 'minus3-2024', 'plus3-late-2024', 'album-2023', 'exact-2019']);
     expect(res.body[0]).toMatchObject({ takenAt: '2025-06-15T08:00:00.000Z', thumbUrl: `/media/photos/${ids['exact-2025']}/thumb` });
+  });
+
+  it('says which day each one is from, and which year’s week it was found in', async () => {
+    const res = await t.api<Photo[]>('GET', '/api/photos/memories');
+    const of = (id: string) => res.body.find((p) => p.id === id);
+    expect(of(ids['album-2023'])).toMatchObject({ takenAt: null, memoryDate: '2023-06-14', memoryYear: 2023 });
+    expect(of(ids['plus3-late-2024'])).toMatchObject({ memoryDate: '2024-06-18', memoryYear: 2024 });
+    // The week around 2 January 2024 reaches back into the year before.
+    const album = await newAlbum(t, { title: 'New year', date: '2022-12-31' });
+    const [old] = (await upload(t, album.id, [{ name: 'n.png', type: 'image/png', data: await png(30, 30) }])).body as Photo[];
+    vi.setSystemTime(new Date('2026-01-02T12:00:00Z'));
+    expect((await t.api<Photo[]>('GET', '/api/photos/memories')).body).toMatchObject([{ id: old!.id, memoryDate: '2022-12-31', memoryYear: 2023 }]);
+    vi.setSystemTime(new Date('2026-06-15T10:00:00Z'));
+    await t.api('DELETE', `/api/albums/${album.id}`);
   });
 
   it('puts favourites first within the same day and caps the list at 12', async () => {

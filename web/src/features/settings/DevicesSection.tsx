@@ -7,7 +7,7 @@ import { formatDistanceToNowStrict, format } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import { Globe, LogOut, Monitor, Smartphone, Tv } from 'lucide-react';
 import type { DeviceSession, Member } from '@homewick/shared';
-import { api, apiRequest } from '../../lib/api';
+import { api, apiRequest, readFailed } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, IconButton, LoadingBlock, confirmDialog, toast, toastError } from '../../ui';
@@ -175,7 +175,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
       <Panel>
         {q.isLoading ? (
           <LoadingBlock />
-        ) : q.isError ? (
+        ) : readFailed(q) ? (
           <ErrorNote message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => q.refetch()} />
         ) : list.length === 0 ? (
           <EmptyState icon={<Smartphone size={28} />} title="No devices" />

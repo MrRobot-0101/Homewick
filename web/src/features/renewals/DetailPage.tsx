@@ -62,7 +62,7 @@ export function DetailPage() {
       danger: true,
     });
     if (!ok) return;
-    remove.mutate(r.id, { onSuccess: () => toast('Deleted') });
+    remove.mutate(r.id);
     navigate('/renewals', { replace: true });
   };
 

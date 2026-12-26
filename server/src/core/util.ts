@@ -55,9 +55,12 @@ export function secureCookie(req: FastifyRequest): boolean {
 
 /* ───────────── Timezone helpers (household-local calendar maths) ───────────── */
 
+/** One formatter for each zone, however it is spelt (names are matched without regard to case). Bounded. */
 const dtfCache = new Map<string, Intl.DateTimeFormat>();
+const DTF_CACHE_MAX = 1_000;
 function dtf(tz: string): Intl.DateTimeFormat {
-  let f = dtfCache.get(tz);
+  const key = tz.toLowerCase();
+  let f = dtfCache.get(key);
   if (!f) {
     f = new Intl.DateTimeFormat('en-CA', {
       timeZone: tz,
@@ -69,7 +72,8 @@ function dtf(tz: string): Intl.DateTimeFormat {
       minute: '2-digit',
       second: '2-digit',
     });
-    dtfCache.set(tz, f);
+    if (dtfCache.size >= DTF_CACHE_MAX) dtfCache.clear();
+    dtfCache.set(key, f);
   }
   return f;
 }

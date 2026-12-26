@@ -10,11 +10,14 @@
  */
 import type { DvlaLookup, VehicleFuel } from '@homewick/shared';
 import { isRealDate } from './dates.js';
+import { readCapped } from './fuelprices.js';
 import { looksLikeNiRegistration, motRules, typeFromApproval } from './mot.js';
 import type { FetchLike } from './octopus.js';
 
 export const DVLA_URL = 'https://driver-vehicle-licensing.api.gov.uk/vehicle-enquiry/v1/vehicles';
 const TIMEOUT_MS = 8_000;
+/** One vehicle's details are well under this. */
+const MAX_BODY_BYTES = 64 * 1024;
 
 /** "ab12 cde" → "AB12CDE". Empty when there is nothing usable. */
 export const normaliseRegistration = (raw: string): string => raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -66,7 +69,7 @@ export async function lookupVehicle(fetch: FetchLike, apiKey: string, rawRegistr
   if (!res.ok) return fail('unavailable', 'DVLA is not answering properly just now. Try again later.');
   let body: unknown;
   try {
-    body = await res.json();
+    body = JSON.parse(await readCapped(res, MAX_BODY_BYTES));
   } catch {
     return fail('unavailable', 'DVLA sent back something unreadable. Try again later.');
   }

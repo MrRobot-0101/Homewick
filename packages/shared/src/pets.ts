@@ -310,6 +310,8 @@ export interface PetDose {
   override: boolean;
   /** This record replaced an earlier one (a correction). */
   corrects: ID | null;
+  /** The viewer may take this tick back. */
+  canTakeBack?: boolean;
   /** For a voided or corrected record: who did it, when and why. */
   correction: { at: IsoDateTime; by: ID | null; reason: string; replacedBy: ID | null } | null;
 }
@@ -484,6 +486,8 @@ export interface PetCost {
   amount: number;
   frequency: CostFrequency;
   nextDue: IsoDate | null;
+  /** The next payment on or after today. `nextDue` stays the date typed in, which the dates that follow count from. */
+  nextPayment?: IsoDate | null;
   notes: string;
   createdAt: IsoDateTime;
 }

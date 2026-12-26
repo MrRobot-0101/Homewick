@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Users } from 'lucide-react';
 import clsx from 'clsx';
 import type { ChoreOccurrence, ID, IsoDate, Member } from '@homewick/shared';
-import { useMembers } from '../../../lib/hooks';
+import { useMembers, useSettings } from '../../../lib/hooks';
 import { useChoreToggle } from '../data';
 import { useFitSteps } from '../fit';
 import { showNotice, useDisplay } from '../kiosk';
@@ -64,6 +64,7 @@ function WhoChooser({ occ, members, onPick, onClose }: { occ: ChoreOccurrence; m
 export function ChoresPanel({ day, chores }: { day: IsoDate; chores: ChoreOccurrence[] }) {
   const members = useMembers();
   const toggle = useChoreToggle(day);
+  const lookOnly = useSettings()?.display.lookOnly === true;
   const [asking, setAsking] = useState<ChoreOccurrence | null>(null);
 
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
@@ -174,16 +175,25 @@ export function ChoresPanel({ day, chores }: { day: IsoDate; chores: ChoreOccurr
             <ul className="wd-chores__list">
               {g.chores.map((occ) => {
                 const doer = !g.member && occ.done && occ.doneBy ? memberMap.get(occ.doneBy) : undefined;
+                const content = (
+                  <>
+                    <span className="wd-chore__tick">{occ.done && <Check aria-hidden strokeWidth={3} />}</span>
+                    <span className="wd-chore__icon" aria-hidden>
+                      {occ.icon}
+                    </span>
+                    <span className="wd-chore__title">{occ.title}</span>
+                    {doer && <Face member={doer} size={3.2} />}
+                  </>
+                );
                 return (
                   <li key={occKey(occ)}>
-                    <button type="button" className={clsx('wd-chore', occ.done && 'is-done')} aria-pressed={occ.done} onClick={() => onTap(occ)}>
-                      <span className="wd-chore__tick">{occ.done && <Check aria-hidden strokeWidth={3} />}</span>
-                      <span className="wd-chore__icon" aria-hidden>
-                        {occ.icon}
-                      </span>
-                      <span className="wd-chore__title">{occ.title}</span>
-                      {doer && <Face member={doer} size={3.2} />}
-                    </button>
+                    {lookOnly ? (
+                      <span className={clsx('wd-chore', 'is-static', occ.done && 'is-done')}>{content}</span>
+                    ) : (
+                      <button type="button" className={clsx('wd-chore', occ.done && 'is-done')} aria-pressed={occ.done} onClick={() => onTap(occ)}>
+                        {content}
+                      </button>
+                    )}
                   </li>
                 );
               })}

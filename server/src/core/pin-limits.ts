@@ -10,8 +10,9 @@ import type { Migration } from './types.js';
  *   - **this person on this device** (`here`): 5 misses in 15 minutes pause that person on that device for a
  *     minute, doubling each time up to an hour. 20 misses in a day block their PIN on that device for a day.
  *     A child at the wall display, or with a tablet, can therefore not pause a parent on the parent's own phone.
- *   - **this person on every device** (`person`): 15 misses in 15 minutes, wherever they were typed, pause that
- *     person everywhere for 5 minutes, doubling up to an hour: guessing spread over several devices is slowed too.
+ *   - **this person on every device** (`person`): 15 misses in 15 minutes, on whatever devices, pause that person
+ *     everywhere for 5 minutes, doubling up to an hour: wrong PINs spread over several devices count together. A device
+ *     counts towards this only until its own first pause, so one device alone never pauses anyone everywhere.
  *   - **this device, whoever it tries** (`device`): 15 misses in 15 minutes pause all PIN entry on that device
  *     for 5 minutes, doubling up to a day.
  *

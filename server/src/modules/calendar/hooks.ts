@@ -31,6 +31,10 @@ export interface CalendarHooks {
   onLocalChange(listener: LocalChangeListener): () => void;
   /** Called by the event routes after a commit. A failing listener is logged, never thrown. */
   emit(changes: LocalEventChange[]): void;
+  /** Say which changed dates live on somewhere else only while their series does. */
+  holdSeries(needs: (detachedId: ID) => boolean): void;
+  /** Does this changed date need its series to be kept, even with no dates of its own left? */
+  holdsSeries(detachedId: ID): boolean;
 }
 
 const registry = new WeakMap<FastifyInstance, CalendarHooks>();
@@ -40,12 +44,15 @@ export function calendarHooks(app: FastifyInstance): CalendarHooks {
   let hooks = registry.get(app);
   if (!hooks) {
     const listeners = new Set<LocalChangeListener>();
+    const holders: ((detachedId: ID) => boolean)[] = [];
     hooks = {
       store: createStore(app.db),
       onLocalChange(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
+      holdSeries: (needs) => void holders.push(needs),
+      holdsSeries: (detachedId) => holders.some((needs) => needs(detachedId)),
       emit(changes) {
         if (changes.length === 0) return;
         for (const listener of listeners) {

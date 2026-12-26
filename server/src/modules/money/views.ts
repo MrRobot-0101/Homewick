@@ -21,6 +21,7 @@ import type {
 import { isCalendarDay, badRequest } from '../../core/util.js';
 import { baseFor, type Budget } from './budget.js';
 import {
+  hasEnded,
   inTrial,
   isCounted,
   leftOutOf,
@@ -60,7 +61,7 @@ export type Viewer = string | null | undefined;
 /**
  * One stand-in for costs the viewer may not see on their own (presents someone is keeping private):
  * their regular ones as one monthly figure, or their one-offs as one figure on the earliest date.
- * Totals are unchanged; no label, date pattern or single price of theirs is shown.
+ * Totals are unchanged and no label of theirs is shown.
  */
 export function combinePrivate(hidden: Cmt[], oneOff: boolean, surprise = false): Cmt | null {
   if (hidden.length === 0) return null;
@@ -225,7 +226,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const payDays: MoneyUpcomingPayments['payDays'] = [];
     for (const row of engine.incomes()) {
       const income = budget.incomeView(row);
-      for (const date of occurrences({ frequency: income.frequency, anchor: row.anchor_date, anchorDay: row.pay_day }, from, to)) {
+      for (const date of occurrences({ frequency: income.frequency, anchor: row.anchor_date, anchorDay: row.pay_day, start: row.starts_on }, from, to)) {
         payDays.push({ date, label: row.label, amount: income.amount, memberId: income.memberId });
       }
     }
@@ -248,18 +249,20 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
   function subscriptions(viewer?: Viewer): MoneySubscriptionsView {
     const list = engine.all().filter((c) => visibleTo(c.privateTo, viewer));
     const items = list
-      .filter((c) => c.subscription && isCounted(c) && c.frequency !== 'one-off' && visibleTo(c.privateTo, viewer))
+      .filter((c) => c.subscription && isCounted(c) && c.frequency !== 'one-off' && !hasEnded(c, engine.today()) && visibleTo(c.privateTo, viewer))
       .map((c) => engine.view(c, list))
       .sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue) || b.monthly - a.monthly || a.label.localeCompare(b.label));
-    // A free trial still running costs nothing yet: listed, but not in what subscriptions cost now.
-    const paying = items.filter((i) => !i.inTrial);
+    // A free trial still running, or a first payment still to come, costs nothing yet: listed, but not in what subscriptions cost now.
+    const paying = items.filter((i) => !i.inTrial && !i.startsOn);
     const trials = items.filter((i) => i.inTrial);
+    const later = items.filter((i) => !i.inTrial && i.startsOn);
     return {
       monthlyTotal: toPounds(paying.reduce((sum, i) => sum + toPence(i.monthly), 0)),
       yearlyTotal: toPounds(paying.reduce((sum, i) => sum + toPence(i.yearly), 0)),
       items,
       reviewDue: items.filter((i) => i.reviewDue).length,
       trials: { count: trials.length, monthlyAfter: toPounds(trials.reduce((sum, i) => sum + toPence(i.monthly), 0)) },
+      notStarted: { count: later.length, monthlyAfter: toPounds(later.reduce((sum, i) => sum + toPence(i.monthly), 0)) },
     };
   }
 
@@ -279,8 +282,10 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const rises = items
       .flatMap((i) => i.rises.map((r) => ({ ...r, label: i.label, url: `/money/costs/${encodeURIComponent(i.ref)}` })))
       .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    const yearlyNow = tracked.reduce((sum, c) => sum + c.yearly, 0);
-    const yearlyAfter = tracked.reduce((sum, c) => sum + engine.finalYearly(c), 0);
+    // Ended and not yet started ones are listed, but are not part of what a year costs.
+    const paying = tracked.filter((c) => !hasEnded(c, today) && c.startsOn === null);
+    const yearlyNow = paying.reduce((sum, c) => sum + c.yearly, 0);
+    const yearlyAfter = paying.reduce((sum, c) => sum + engine.finalYearly(c), 0);
     return { items, rises, yearlyImpact: toPounds(yearlyAfter - yearlyNow), yearlyNow: toPounds(yearlyNow), yearlyAfter: toPounds(yearlyAfter) };
   }
 
@@ -289,11 +294,13 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const list = maskFor(engine.all(), viewer);
     const byRef = new Map(list.map((c) => [c.ref, c]));
     const categories = new Map(engine.categories(true).map((c) => [c.id, c]));
-    const live = (c: Cmt) => !(c.endsOn && c.endsOn < today);
+    const live = (c: Cmt) => !hasEnded(c, today);
     const counted = list.filter(isCounted);
     // A free trial still running is not a running cost yet: it is listed apart, with the day it starts.
     const trials = counted.filter((c) => c.frequency !== 'one-off' && live(c) && inTrial(c, today));
-    const regular = counted.filter((c) => c.frequency !== 'one-off' && live(c) && !inTrial(c, today));
+    const regular = counted.filter((c) => c.frequency !== 'one-off' && live(c) && !inTrial(c, today) && c.startsOn === null);
+    // Nor is one whose first payment is still to come.
+    const later = counted.filter((c) => c.frequency !== 'one-off' && live(c) && !inTrial(c, today) && c.startsOn !== null);
     const total = (cs: Cmt[]) => cs.reduce((sum, c) => sum + c.monthly, 0);
     const ofKind = (kind: CostKind) => total(regular.filter((c) => c.costKind === kind));
 
@@ -342,6 +349,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
         .sort((a, b) => b.pence - a.pence || a.label.localeCompare(b.label))
         .map(view),
       trials: trials.sort((a, b) => (a.trialEnds ?? '').localeCompare(b.trialEnds ?? '') || a.label.localeCompare(b.label)).map(view),
+      notStarted: later.sort((a, b) => a.startsOn!.localeCompare(b.startsOn!) || a.label.localeCompare(b.label)).map(view),
       notCounted: list
         .filter((c) => !isCounted(c))
         .map((c) => {
@@ -373,6 +381,8 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const byKind: Record<CostKind, number[]> = { committed: months.map(() => 0), estimated: months.map(() => 0), planned: months.map(() => 0), allowance: months.map(() => 0) };
     const income = months.map(() => 0);
     const byCategory = months.map(() => new Map<string, number>());
+    // One-offs by category and month: they use up that month's limit and no other's.
+    const oneOffs = months.map(() => new Map<string, number>());
     const notable: MoneyForecastMonth['notable'][] = months.map(() => []);
     let risesImpact = 0;
     let category = '';
@@ -380,6 +390,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
       costs[i] += pence;
       byKind[c.costKind][i] += pence;
       byCategory[i].set(category, (byCategory[i].get(category) ?? 0) + pence);
+      if (c.frequency === 'one-off') oneOffs[i].set(category, (oneOffs[i].get(category) ?? 0) + pence);
     };
 
     for (const c of engine.counted()) {
@@ -433,7 +444,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     for (const row of engine.incomes()) {
       const v = budget.incomeView(row);
       if (row.anchor_date) {
-        for (const date of occurrences({ frequency: v.frequency, anchor: row.anchor_date, anchorDay: row.pay_day }, from, to)) {
+        for (const date of occurrences({ frequency: v.frequency, anchor: row.anchor_date, anchorDay: row.pay_day, start: row.starts_on }, from, to)) {
           const i = index.get(monthOf(date));
           if (i !== undefined) income[i] += row.amount_pence;
         }
@@ -444,7 +455,15 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
 
     // Everyday spending: the part of each category's monthly limit not already taken by the costs in it.
     const base = baseFor(budget.currentBase(), viewer).categories;
-    const everyday = base.reduce((sum, c) => sum + (c.limit === null ? 0 : Math.max(0, c.limit - c.committed - (c.planned ?? 0) - c.expected)), 0);
+    const everyday = months.map((_, i) =>
+      base.reduce((sum, c) => {
+        if (c.limit === null) return sum;
+        // This month's budget already holds this month's one-offs: take them out, then put in the month's own.
+        const thisMonths = c.items.reduce((total, x) => total + (x.oneOff ? x.pence : 0), 0);
+        const regular = c.committed + (c.planned ?? 0) + c.expected - thisMonths;
+        return sum + Math.max(0, c.limit - regular - (oneOffs[i].get(c.id) ?? 0));
+      }, 0),
+    );
     // What has really been spent so far this month, from the spending log.
     const spentNow = budget.month(undefined, viewer).totals.spent;
 
@@ -465,8 +484,8 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
         planned: toPounds(byKind.planned[i]),
         allowance: toPounds(byKind.allowance[i]),
         actual: i === 0 ? spentNow : null,
-        everyday: toPounds(everyday),
-        net: toPounds(income[i] - costs[i] - everyday),
+        everyday: toPounds(everyday[i]),
+        net: toPounds(income[i] - costs[i] - everyday[i]),
         // Clearly dearer than a typical (median) month: a fifth more, and by at least £50.
         expensive: costs[i] > typical * 1.2 && costs[i] - typical >= 50_00,
         byCategory: [...byCategory[i].entries()].map(([category, pence]) => ({ category, amount: toPounds(pence) })).sort((a, b) => b.amount - a.amount),
@@ -474,8 +493,8 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
       })),
       totalIncome: toPounds(sum(income)),
       totalCosts: toPounds(sum(costs)),
-      totalEveryday: toPounds(everyday * count),
-      totalNet: toPounds(sum(income) - sum(costs) - everyday * count),
+      totalEveryday: toPounds(sum(everyday)),
+      totalNet: toPounds(sum(income) - sum(costs) - sum(everyday)),
       averageMonthlyCosts: toPounds(average),
       byCategory: [...totals.entries()]
         .map(([id, pence]) => ({ category: id, name: categories.get(id)?.name ?? 'Everything else', emoji: categories.get(id)?.emoji ?? '📦', total: toPounds(pence) }))
@@ -643,7 +662,8 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const today = engine.today();
     const month = budget.month(undefined, viewer);
     const next = upcoming(30, viewer);
-    const week = addDays(today, 7);
+    // Seven days with today as the first, so a weekly payment is in it once.
+    const week = addDays(today, 6);
     const within7 = next.items.filter((i) => i.date <= week);
     const goalList = goals.list();
     const pence = (items: MoneyUpcomingPayment[]) => items.reduce((sum, i) => sum + toPence(i.amount), 0);
@@ -662,7 +682,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
       next30: { total: next.total, count: next.items.length },
       nextPayments: next.items.slice(0, 5),
       alerts: alerts(month, viewer),
-      setUp: month.totals.income > 0 || month.totals.used > 0 || goalList.length > 0 || engine.payments().length > 0,
+      setUp: month.totals.income > 0 || month.totals.used > 0 || goalList.length > 0 || engine.payments().length > 0 || engine.incomes().length > 0,
     };
   }
 

@@ -33,6 +33,7 @@ import type {
 } from '@homewick/shared';
 import { addDays, badRequest, httpError, HttpError, keyedQueue, parse, weekday } from '../../core/util.js';
 // The list's own idea of "the same thing" (plural, case and accent insensitive), so "already on it" means what the list means.
+import { entitled } from '../../core/licensing/index.js';
 import { MAX_QUANTITY_LENGTH, parseQuantity } from '../lists/quantity.js';
 import { textKey, tidy } from '../lists/text.js';
 import { SECTIONS } from './data.js';
@@ -505,7 +506,8 @@ export function registerShopping(app: FastifyInstance, state: MealsState, deps: 
       .filter((r) => r.daysSince === null || r.daysSince >= 21)
       .sort((a, b) => (b.daysSince ?? 100_000) - (a.daysSince ?? 100_000) || a.recipe.title.localeCompare(b.recipe.title))
       .slice(0, 8);
-    const useUp = useItUp().recipes.slice(0, 6);
+    // Recipes for what needs using are part of Plus; favourites not had lately are not.
+    const useUp = entitled(app, 'meals.useItUp') ? useItUp().recipes.slice(0, 6) : [];
     if (isDisplay(req)) return { notLately: notLately.map((n) => ({ ...n, recipe: displayRecipe(n.recipe) })), useItUp: useUp.map(quiet) };
     return { notLately, useItUp: useUp };
   });

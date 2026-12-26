@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { EnergyReference, EnergyTariff, EnergyTariffInput } from '@homewick/shared';
+import { addQuarters, differenceInCalendarDays, endOfQuarter, format, parseISO, startOfQuarter } from 'date-fns';
+import type { EnergyReference, EnergyTariff, EnergyTariffInput, IsoDate } from '@homewick/shared';
 import { Button, Field, Modal, SegmentedControl, Switch, TextInput, toast, toastError } from '../../ui';
 import { useSaveManualReference, useSaveTariff, type ManualReferenceInput } from './api';
-import { isDate, parseAmount } from './format';
+import { isDate, parseAmount, useToday } from './format';
 import { revealFirstError } from './parts';
 
 /* ───────────────────────────── Shared number fields ─────────────────────────── */
@@ -168,14 +169,15 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
       annualGasKwh: draft.hasGas ? gasKwh : null,
     };
     onBusy?.(true);
-    save.mutate(input, {
-      onSuccess: (saved) => {
+    // Not `mutate` with callbacks: the first save swaps this form for the comparison before the save has
+    // finished, and those are not run for a form that has gone.
+    void save
+      .mutateAsync(input)
+      .then((saved) => {
         toast('Tariff saved', 'success');
         onSaved?.(saved);
-      },
-      onError: toastError,
-      onSettled: () => onBusy?.(false),
-    });
+      }, toastError)
+      .finally(() => onBusy?.(false));
   };
 
   const e = (msg: string | null) => (showErrors ? msg : null);
@@ -250,6 +252,21 @@ interface QuoteDraft extends RateDraft {
   name: string;
   url: string;
   isPriceCap: boolean;
+  /** The first day of the quarter typed-in cap figures are for, when the form asks. */
+  periodFrom: string;
+}
+
+/** By about this many days before a quarter ends, the next quarter's price cap has been announced. */
+const NEXT_CAP_DAYS = 40;
+
+/** This quarter and the next, once either set of price-cap figures could be the one being typed in; else null. */
+export function capQuarters(today: IsoDate): { value: IsoDate; label: string }[] | null {
+  const day = parseISO(today);
+  if (differenceInCalendarDays(endOfQuarter(day), day) >= NEXT_CAP_DAYS) return null;
+  return [0, 1].map((ahead) => {
+    const start = addQuarters(startOfQuarter(day), ahead);
+    return { value: format(start, 'yyyy-MM-dd'), label: `${format(start, 'MMM')}–${format(endOfQuarter(start), 'MMM yyyy')}` };
+  });
 }
 
 export interface QuoteTarget {
@@ -266,6 +283,7 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
   const save = useSaveManualReference();
   const [draft, setDraft] = useState<QuoteDraft | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  const today = useToday();
 
   useEffect(() => {
     if (!target) return;
@@ -276,6 +294,7 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
       name: ex?.name ?? (isPriceCap ? 'Ofgem price cap (current)' : ''),
       url: ex?.url && !isPriceCap ? ex.url : '',
       isPriceCap,
+      periodFrom: '',
       electricityUnitRate: str(ex?.electricityUnitRate),
       electricityStandingCharge: str(ex?.electricityStandingCharge),
       gasUnitRate: str(ex?.gasUnitRate),
@@ -291,7 +310,10 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
     name: draft.name.trim() ? null : 'Give it a name, like the supplier and tariff',
     url: url && !/^https?:\/\/\S+\.\S+/i.test(url) ? 'A web address starting https://' : null,
   };
-  const valid = ratesValid(draft) && !errors.name && !errors.url;
+  const quarters = draft.isPriceCap ? capQuarters(today) : null;
+  const periodFrom = quarters?.find((q) => q.value === draft.periodFrom)?.value;
+  const periodError = quarters && !periodFrom ? 'Choose which months these are for' : null;
+  const valid = ratesValid(draft) && !errors.name && !errors.url && !periodError;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -305,6 +327,7 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
       gasStandingCharge: draft.hasGas ? rate(draft.gasStandingCharge) : null,
       url: url || null,
       isPriceCap: draft.isPriceCap,
+      ...(periodFrom ? { periodFrom } : {}),
     };
     save.mutate(input, {
       onSuccess: () => {
@@ -341,6 +364,15 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
         <Field label="Name" error={showErrors ? errors.name : null}>
           <TextInput value={draft.name} onChange={(ev) => set({ name: ev.target.value })} placeholder={draft.isPriceCap ? 'e.g. Ofgem price cap (Jan–Mar 2027)' : 'e.g. EDF Simply Fixed 12 months'} maxLength={80} autoComplete="off" />
         </Field>
+        {quarters && (
+          <div className="h-field">
+            <span className="h-field__label">Which months are these for?</span>
+            <SegmentedControl options={quarters} value={draft.periodFrom} onChange={(v) => set({ periodFrom: v })} />
+            <span className="h-field__live" aria-live="polite">
+              {showErrors && periodError ? <span className="h-field__error">{periodError}</span> : null}
+            </span>
+          </div>
+        )}
         <RateFields draft={draft} set={set} showErrors={showErrors} />
         {!draft.isPriceCap && (
           <Field label="Link to the quote (optional)" error={showErrors ? errors.url : null}>

@@ -20,7 +20,7 @@
 import type { CostFrequency, CostKind, MoneyCommitment, MoneyCommitmentDetail, MoneyCommitmentKind, IsoDate, Member, RegularPaymentKind, MoneyPriceChange } from '@homewick/shared';
 import { nowIso } from '../../core/util.js';
 import { ENERGY_COST_ID, renewalsHooks, type RenewalCost } from '../renewals/costs.js';
-import { addDays, addMonths, dayOfMonth, daysBetween, FREQUENCY_WORDS, instalment, monthEnd, monthNumber, monthOf, nextOccurrence, toPence, toPounds, PER_YEAR, FREQUENCIES, type Schedule } from './maths.js';
+import { addDays, addMonths, dayOfMonth, daysBetween, FREQUENCY_WORDS, instalment, monthEnd, monthNumber, monthOf, nextOccurrence, toPence, toPounds, PER_YEAR, FREQUENCIES, waitingStart, type Schedule } from './maths.js';
 import {
   BUILTIN_IDS,
   ESSENTIAL_CATEGORIES,
@@ -160,6 +160,13 @@ export function visibleTo(privateTo: PrivateTo | null | undefined, viewer: strin
   if (privateTo.hiddenFrom.includes(viewer)) return false;
   return privateTo.memberIds.length === 0 || privateTo.memberIds.includes(viewer);
 }
+/**
+ * Only Occasions keeps costs private (present budgets). A pointer to one is given only to someone who has it in their
+ * own list: one that is not there may be kept from them, even after it has stopped being reported.
+ */
+export const canBePrivate = (ref: string): boolean => ref.startsWith('occasions:');
+/** Its last payment date has passed. */
+export const hasEnded = (c: { endsOn: IsoDate | null }, on: IsoDate): boolean => c.endsOn !== null && c.endsOn < on;
 /** The words a cost kept private from the viewer is shown under (always inside a combined figure). */
 export const PRIVATE_LABEL = 'Presents';
 export const PRIVATE_REF = 'private:presents';
@@ -454,7 +461,7 @@ export function createEngine(state: MoneyState): Engine {
         ignored: false,
         coveredBy: null,
         ...NOT_LEFT_OUT,
-        startsOn: frequency !== 'one-off' && p.starts_on && p.starts_on > on ? p.starts_on : null,
+        startsOn: waitingStart(frequency, p.starts_on, p.start_noted ?? p.updated_at, on),
         memberIds: knownIds(jsonStrings(p.member_ids)),
         subscription: p.kind === 'subscription' || category === 'subscriptions',
         paymentKind: p.kind as RegularPaymentKind,
@@ -858,10 +865,11 @@ export function createEngine(state: MoneyState): Engine {
       trialEnds: c.trialEnds,
       inTrial: inTrial(c, on),
       lastReviewed: c.lastReviewed,
-      reviewDue: c.subscription && c.reviewFrom !== null && addDays(c.reviewFrom, REVIEW_AFTER_DAYS) <= on,
+      // Nothing to look at again once it has ended, or before it has started.
+      reviewDue: c.subscription && !hasEnded(c, on) && c.startsOn === null && c.reviewFrom !== null && addDays(c.reviewFrom, REVIEW_AFTER_DAYS) <= on,
       price: toPounds(c.pricePence),
       priceUnit: c.renewal ? (c.renewal.pricePeriod === 'month' ? 'a month' : c.renewal.repeatMonths !== null && c.renewal.repeatMonths <= 12 ? 'a year' : 'each time') : c.frequency === 'one-off' ? 'each time' : FREQUENCY_WORDS[c.frequency],
-      linkedTo: c.linkedRef ? { ref: c.linkedRef, label: linked?.label ?? 'Something that is no longer there', url: linked?.url ?? '/money/costs', missing: !linked } : null,
+      linkedTo: c.linkedRef && (linked || !canBePrivate(c.linkedRef)) ? { ref: c.linkedRef, label: linked?.label ?? 'Something that is no longer there', url: linked?.url ?? '/money/costs', missing: !linked } : null,
       rises,
       yearlyAfterRises: toPounds(finalYearly(c)),
     };
@@ -921,9 +929,10 @@ export function createEngine(state: MoneyState): Engine {
     changed();
   });
   // …and when its price is settled over there (renewed, or typed in), forget the changes that were
-  // still waiting to be applied: they were about the old price and would overwrite the new one.
-  renewalsHooks(app).onPriceSet((id) => {
-    const gone = db.prepare('DELETE FROM money_price_changes WHERE ref = ? AND applied = 0').run(renewalRef(id));
+  // still waiting to be applied: they were about the old price. After a
+  // renewal, one dated later than `upTo` is for a term still to come and stays.
+  renewalsHooks(app).onPriceSet((id, upTo) => {
+    const gone = db.prepare('DELETE FROM money_price_changes WHERE ref = ? AND applied = 0 AND effective_date <= ?').run(renewalRef(id), upTo ?? '9999-12-31');
     if (gone.changes > 0) app.bus.publish('agenda');
   });
   renewalsHooks(app).onChanged(tellListeners);

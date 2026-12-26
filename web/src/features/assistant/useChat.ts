@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AssistantAction, ChatMessage, ConversationWithMessages, EmberPendingAction, ID } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, ApiRequestError } from '../../lib/api';
+import { noteChange } from '../../lib/freshness';
 import { onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { assistantKeys } from './data';
 import { ChatStreamError, isAbortError, streamChat } from './stream';
@@ -27,8 +28,11 @@ export interface ChatFailure {
 /** Something Ember proposed that only happens if the person taps Confirm. */
 export interface ConfirmCard {
   pending: EmberPendingAction;
-  state: 'waiting' | 'working' | 'done' | 'cancelled' | 'failed';
+  /** 'unknown': no answer came back, so it may or may not have been done. */
+  state: 'waiting' | 'working' | 'done' | 'cancelled' | 'failed' | 'unknown';
   message?: string;
+  /** With 'unknown': Homewick could not be reached to find out, so it can be asked again. */
+  canCheck?: boolean;
 }
 
 interface ChatState {
@@ -177,6 +181,8 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
               setState((s) => ({ ...s, cards: [...s.cards.filter((c) => c.pending.id !== ev.pending.id), { pending: ev.pending, state: 'waiting' }] }));
               break;
             case 'action':
+              // Ember changed something: a copy saved before now is out of date (see lib/freshness).
+              noteChange();
               draft.actions = [...draft.actions, ev.action];
               setState((s) => ({ ...s, draft: { ...draft } }));
               break;
@@ -213,10 +219,30 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
   const send = useCallback((text: string) => void run(text, false), [run]);
 
   const setCard = (id: ID, patch: Partial<ConfirmCard>) => setState((s) => ({ ...s, cards: s.cards.map((c) => (c.pending.id === id ? { ...c, ...patch } : c)) }));
+  /** A Confirm that got no answer: still waiting, or gone and possibly done. */
+  const check = useCallback(
+    async (id: ID) => {
+      // It may have been done.
+      noteChange();
+      try {
+        const open = await api.get<EmberPendingAction[]>('/api/assistant/pending');
+        setCard(
+          id,
+          open.some((p) => p.id === id)
+            ? { state: 'waiting', message: 'That didn’t get through. Tap Confirm to try again.', canCheck: false }
+            : { state: 'unknown', message: 'The answer got lost, so this may already have been done. Have a look before asking again.', canCheck: false },
+        );
+      } catch {
+        setCard(id, { state: 'unknown', message: 'No connection, so this may or may not have been done. Check again before asking Ember again.', canCheck: true });
+      }
+      void qc.invalidateQueries();
+    },
+    [qc],
+  );
   /** The person's own tap: the only way a proposed action runs. */
   const confirm = useCallback(
     async (id: ID) => {
-      setCard(id, { state: 'working' });
+      setCard(id, { state: 'working', message: undefined });
       try {
         const r = await api.post<{ ok: boolean; message: string; actions: AssistantAction[] }>(`/api/assistant/pending/${pathId(id)}/confirm`);
         setCard(id, { state: r.ok ? 'done' : 'failed', message: r.message });
@@ -224,10 +250,12 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
         // Whatever changed (an event, a list, a memory) should show everywhere.
         void qc.invalidateQueries();
       } catch (err) {
-        setCard(id, { state: 'failed', message: err instanceof Error ? err.message : 'That did not work.' });
+        // A refusal says why. No answer, or a fault on the way, says nothing about whether it ran.
+        if (!(err instanceof ApiRequestError) || err.status === 0 || err.status >= 500) return check(id);
+        setCard(id, { state: 'failed', message: err.message });
       }
     },
-    [qc],
+    [qc, check],
   );
   const cancel = useCallback(async (id: ID) => {
     setCard(id, { state: 'cancelled', message: 'Cancelled. Nothing was changed.' });
@@ -245,5 +273,5 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
     setState(EMPTY);
   }, [abandon]);
 
-  return { ...state, busy: state.phase !== 'idle', celebrations, send, retry, stop, reset, confirm, cancel };
+  return { ...state, busy: state.phase !== 'idle', celebrations, send, retry, stop, reset, confirm, cancel, check };
 }

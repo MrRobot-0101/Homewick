@@ -1,8 +1,8 @@
 /**
  * Location reporting through the phone's own location service.
  *
- * Only runs when the signed-in member has switched location sharing on
- * (`GET /api/location/prefs` → `sharing`). It uses the Capacitor Geolocation
+ * Only runs while the signed-in member has location sharing on and not paused
+ * (`GET /api/location/prefs` → `sharing`, `pausedUntil`). It uses the Capacitor Geolocation
  * plugin rather than `navigator.geolocation`, so it also works when Homewick is
  * reached over plain http on the home network (where browsers refuse to give a
  * web page the location at all).
@@ -28,6 +28,10 @@ const WEB_REPORTER_QUIET_MS = MIN_INTERVAL_MS + 45_000;
 
 let watchId: string | null = null;
 let starting = false;
+/** What was last asked for: a watch that is still being set up when the answer changes is taken down again. */
+let wanted = false;
+/** Looks again when a pause is due to end. */
+let resumeTimer: number | undefined;
 let sending = false;
 let last: { latitude: number; longitude: number; at: number } | null = null;
 let lastWebReportAt = 0;
@@ -141,6 +145,7 @@ async function start(deliberate: boolean): Promise<void> {
       },
     );
     watchId = typeof id === 'string' ? id : null;
+    if (!wanted) await stop();
   } catch (err) {
     warn('could not start watching the location', err);
   } finally {
@@ -165,6 +170,7 @@ async function stop(): Promise<void> {
  * flipped the switch themselves, which is a fair moment to show Android's permission prompt again.
  */
 export async function applyLocationSharing(sharing: boolean, deliberate = false): Promise<void> {
+  wanted = sharing;
   try {
     if (sharing) await start(deliberate);
     else await stop();
@@ -173,11 +179,24 @@ export async function applyLocationSharing(sharing: boolean, deliberate = false)
   }
 }
 
+/** Is the member's position wanted now? Not while sharing is off or paused. */
+export function sharingNow(prefs: Partial<LocationPrefs> | undefined, now = Date.now()): boolean {
+  return prefs?.sharing === true && !(prefs.pausedUntil && Date.parse(prefs.pausedUntil) > now);
+}
+
+/** Follow the member's preferences, and look again when a pause is due to end. */
+export async function applyLocationPrefs(prefs: Partial<LocationPrefs> | undefined, deliberate = false): Promise<void> {
+  window.clearTimeout(resumeTimer);
+  const left = prefs?.sharing && prefs.pausedUntil ? Date.parse(prefs.pausedUntil) - Date.now() : 0;
+  if (left > 0) resumeTimer = window.setTimeout(() => void refreshLocationSharing(), left + 1_000);
+  await applyLocationSharing(sharingNow(prefs), deliberate);
+}
+
 /** Ask the server whether the signed-in member shares their location, then start or stop accordingly. */
 export async function refreshLocationSharing(): Promise<void> {
   if (!plugins().Geolocation) return;
   const res = await quietApi<LocationPrefs>('GET', '/api/location/prefs');
-  if (res.ok) await applyLocationSharing(res.data?.sharing === true);
+  if (res.ok) await applyLocationPrefs(res.data);
   else if (res.status === 401 || res.status === 403) await stop();
   // Any other failure (offline, route not there): leave things as they are.
 }

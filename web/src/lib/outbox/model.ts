@@ -17,6 +17,8 @@ export type Effect =
   | { type: 'list.add'; listId: ID; listName: string; item: ListItem }
   /** Ticking or editing an item. `item` is the item as it will look afterwards; `prev` the changed fields before. */
   | { type: 'list.patch'; listId: ID; listName: string; itemId: ID; patch: Partial<ListItem>; prev: Partial<ListItem>; item: ListItem }
+  /** Removing an item that was taken back after it may already have been saved (see `cancelTempAdd`). */
+  | { type: 'list.remove'; listId: ID; listName: string; itemId: ID; done: boolean }
   | { type: 'chore.tick'; choreId: ID; title: string; date: IsoDate; assigneeId: ID | null; done: boolean; doneBy: ID | null }
   | { type: 'pet.fed'; mealId: ID; title: string; date: IsoDate; fed: boolean; fedBy: ID | null };
 
@@ -50,13 +52,20 @@ export interface OutboxEntry {
   mergeKey?: string;
   state: EntryState;
   attempts: number;
+  /** A try got no clear answer, so the server may have it already. */
+  mayHaveArrived?: boolean;
+  /** An added item taken back while the server may have it: it is still sent, then removed again, and not shown. */
+  takenBack?: boolean;
   /** For problems: what the server said, in plain words. */
   message?: string;
   conflict?: EditConflict;
 }
 
 /** What came back from one attempt. `status` 0 means no answer at all (no connection, or it timed out). */
-export type SendResult = { ok: true; status: number; data: unknown } | { ok: false; status: number; code: string; message: string; data?: unknown };
+export type SendResult =
+  | { ok: true; status: number; data: unknown }
+  /** `neverLeft`: there was no connection when the try was made, so the server cannot have it. */
+  | { ok: false; status: number; code: string; message: string; data?: unknown; neverLeft?: boolean };
 
 export type Outcome =
   | { kind: 'sent'; data: unknown }
@@ -74,6 +83,12 @@ export const isTempId = (id: string): boolean => id.startsWith(TEMP_PREFIX);
 
 /* ───────────────────────────── Answers ───────────────────────────── */
 
+/** Codes look like `not_found`; `error` stands for an answer that had none (see lib/api). */
+const isHomewickCode = (code: unknown): boolean => typeof code === 'string' && code !== 'error' && /^[a-z_]+$/.test(code);
+
+/** Whether a try that ended like this may still have been saved by the server. */
+const mayHaveArrived = (r: SendResult): boolean => !r.ok && !r.neverLeft && (r.status === 0 || r.status === 408 || r.status >= 500 || r.code === 'request_in_progress');
+
 /** What one answer from the server means for a queued change. */
 export function classify(result: SendResult): Outcome {
   if (result.ok) return { kind: 'sent', data: result.data };
@@ -85,7 +100,8 @@ export function classify(result: SendResult): Outcome {
     const conflict = (result.data as { conflict?: EditConflict } | undefined)?.conflict;
     if (conflict) return { kind: 'conflict', message, conflict };
   }
-  if (status === 404) return { kind: 'gone', message };
+  // Homewick's own "not found" carries one of its codes. A proxy in front of it can answer 404 while Homewick restarts.
+  if (status === 404) return isHomewickCode(code) ? { kind: 'gone', message } : { kind: 'retry', reason: 'server' };
   if (status === 408 || status === 429 || status >= 500) return { kind: 'retry', reason: 'server' };
   return { kind: 'failed', message };
 }
@@ -156,12 +172,39 @@ export function enqueue(queue: OutboxEntry[], entry: OutboxEntry): EnqueueResult
   return { queue: [...rest, carrier], carrier, removed: twin ? [twin.id] : [] };
 }
 
-/** Take back an item that was added on this device and never sent, with any edits waiting for it. Null when it is already on its way. */
-export function cancelTempAdd(queue: OutboxEntry[], tempId: ID): { queue: OutboxEntry[]; removed: string[] } | null {
+/**
+ * Take back an item that was added on this device, with any edits waiting for it. One the server cannot have is
+ * simply dropped. One that is on its way, or was sent and no clear answer came back, is marked as taken back: it is
+ * still sent (with the same request id, so it is added at most once) and removed again once its real id is known.
+ * `kept` is that marked add. Null when no add for it is waiting here.
+ */
+export function cancelTempAdd(queue: OutboxEntry[], tempId: ID): { queue: OutboxEntry[]; removed: string[]; kept?: OutboxEntry } | null {
   const add = queue.find((e) => e.effect.type === 'list.add' && e.effect.item.id === tempId);
-  if (!add || add.state === 'sending') return null;
-  const removed = queue.filter((e) => e === add || e.path.includes(tempId)).map((e) => e.id);
+  if (!add || add.effect.type !== 'list.add') return null;
+  const later = queue.filter((e) => e !== add && e.path.includes(tempId)).map((e) => e.id);
+  if (add.state === 'sending' || (add.state === 'waiting' && add.mayHaveArrived)) {
+    const kept: OutboxEntry = { ...add, takenBack: true, label: `Take ${quote(add.effect.item.text)} off ${add.effect.listName}` };
+    return { queue: queue.filter((e) => !later.includes(e.id)).map((e) => (e === add ? kept : e)), removed: later, kept };
+  }
+  const removed = [add.id, ...later];
   return { queue: queue.filter((e) => !removed.includes(e.id)), removed };
+}
+
+/** The change that removes an item which was taken back, now that the server has given it `realId`. */
+function removalOf(add: OutboxEntry, fx: Extract<Effect, { type: 'list.add' }>, realId: ID): OutboxEntry {
+  return {
+    id: `${add.id}-remove`,
+    seq: add.seq,
+    owner: add.owner,
+    createdAt: add.createdAt,
+    method: 'DELETE',
+    path: `${add.path}/${pathId(realId)}`,
+    label: add.label,
+    topic: add.topic,
+    effect: { type: 'list.remove', listId: fx.listId, listName: fx.listName, itemId: realId, done: fx.item.done },
+    state: 'waiting',
+    attempts: 0,
+  };
 }
 
 /** Once the server has given a new item its real id, point every later change at it. */
@@ -182,6 +225,8 @@ export interface ReplayIO {
   send(entry: OutboxEntry): Promise<SendResult>;
   /** Write an entry's new state through to storage. */
   save(entry: OutboxEntry): Promise<void>;
+  /** Keep a change that follows from one just sent. */
+  add(entry: OutboxEntry): Promise<void>;
   remove(id: string): Promise<void>;
   /** The current queue (it may change while a request is in the air). */
   read(): OutboxEntry[];
@@ -230,30 +275,48 @@ export async function replay(io: ReplayIO): Promise<ReplaySummary> {
     const sending: OutboxEntry = { ...next, state: 'sending', attempts: next.attempts + 1 };
     await io.save(sending);
     let outcome: Outcome;
+    let unclear: boolean;
     try {
-      outcome = classify(await io.send(sending));
+      const result = await io.send(sending);
+      outcome = classify(result);
+      unclear = mayHaveArrived(result);
     } catch {
       outcome = { kind: 'retry', reason: 'offline' };
+      unclear = true;
     }
+
+    // As it stands now: it may have been taken back while it was on its way.
+    const latest = io.read().find((e) => e.id === sending.id);
+    const current = latest ?? sending;
 
     switch (outcome.kind) {
       case 'sent': {
+        const answer = outcome.data as { id?: unknown; added?: unknown } | null | undefined;
+        const realId = answer?.id;
+        // Taken back: remove it again, but only when it made a new item. One that topped up an item already there stays.
+        if (latest?.takenBack && sending.effect.type === 'list.add' && typeof realId === 'string' && answer?.added === true) {
+          await io.add(removalOf(latest, sending.effect, realId));
+        }
         await io.remove(sending.id);
         summary.sent++;
-        const realId = (outcome.data as { id?: unknown } | null | undefined)?.id;
         if (sending.effect.type === 'list.add' && typeof realId === 'string') {
           await io.write(replaceTempId(io.read(), sending.effect.item.id, realId));
         }
-        io.sent?.(sending, outcome.data);
+        io.sent?.(current, outcome.data);
         break;
       }
       case 'retry':
-      case 'signed-out':
-        await io.save({ ...sending, state: 'waiting' });
+      case 'signed-out': {
+        const maybe = unclear || current.mayHaveArrived;
+        // Taken back, and the server cannot have it: there is nothing more to send.
+        if (current.takenBack && !maybe) await io.remove(sending.id);
+        else await io.save({ ...current, state: 'waiting', ...(maybe ? { mayHaveArrived: true } : {}) });
         summary.stopped = outcome.kind === 'retry' ? outcome.reason : 'signed-out';
         return summary;
+      }
       case 'gone':
-        if (isTick(sending)) {
+        // Removing something that has already gone is done.
+        if (isTick(sending) || sending.effect.type === 'list.remove') {
           await io.remove(sending.id);
           summary.dropped++;
           io.sent?.(sending, null);
@@ -262,6 +325,13 @@ export async function replay(io: ReplayIO): Promise<ReplaySummary> {
       // falls through: an edit or an add to something that has gone is worth telling the person about
       case 'conflict':
       case 'failed': {
+        // Refused after it was taken back: there is nothing to tell anyone.
+        if (current.takenBack) {
+          await io.remove(sending.id);
+          summary.dropped++;
+          io.sent?.(current, null);
+          break;
+        }
         const problem: OutboxEntry = {
           ...sending,
           state: outcome.kind === 'conflict' ? 'conflict' : outcome.kind === 'gone' ? 'gone' : 'failed',
@@ -298,7 +368,7 @@ export function canReapply(e: OutboxEntry): boolean {
  */
 export function reapplied(e: OutboxEntry, id: string, now: string): OutboxEntry | null {
   if (!canReapply(e)) return null;
-  const fresh = { ...e, id, createdAt: now, state: 'waiting' as const, attempts: 0, message: undefined, conflict: undefined, mergeKey: undefined };
+  const fresh = { ...e, id, createdAt: now, state: 'waiting' as const, attempts: 0, mayHaveArrived: undefined, message: undefined, conflict: undefined, mergeKey: undefined };
   if (e.state === 'conflict') return { ...fresh, body: withoutBase(e.body) };
   if (e.state === 'gone' && e.effect.type === 'list.patch') {
     const it = e.effect.item;

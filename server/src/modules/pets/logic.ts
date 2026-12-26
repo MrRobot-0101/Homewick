@@ -35,6 +35,35 @@ export function addMonths(date: IsoDate, months: number): IsoDate {
 /** "HH:mm" → minutes since midnight. */
 export const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
+/** The latest a second reminder about today can usefully go out: just before midnight. */
+const LAST_CHASE = 23 * 60 + 55;
+
+/**
+ * How long after `time` to chase it: `minutes`, or less when that would fall on the next day. Left as it is when there
+ * is under five minutes to spare.
+ */
+export function chaseAfter(time: string, minutes: number): number {
+  const at = minutesOf(time);
+  return at + minutes > LAST_CHASE && LAST_CHASE - at >= 5 ? LAST_CHASE - at : minutes;
+}
+
+/**
+ * The times of a daily medicine changed after some of today's doses were logged: where each log whose time has gone
+ * belongs now (the nearest new time with nothing logged), so that the same dose is not asked for again. A time taken
+ * away with nothing added in its place leaves its log where it is.
+ */
+export function movedSlots(before: string[], after: string[], logged: string[]): [from: string, to: string][] {
+  const free = after.filter((t) => !before.includes(t) && !logged.includes(t));
+  const out: [string, string][] = [];
+  for (const from of [...new Set(logged)].filter((t) => before.includes(t) && !after.includes(t)).sort()) {
+    const to = [...free].sort((a, b) => Math.abs(minutesOf(a) - minutesOf(from)) - Math.abs(minutesOf(b) - minutesOf(from)))[0];
+    if (to === undefined) break;
+    free.splice(free.indexOf(to), 1);
+    out.push([from, to]);
+  }
+  return out;
+}
+
 /* ───────────────────────────────── Age ───────────────────────────────── */
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -76,6 +105,9 @@ export function rollYearly(date: IsoDate, today: IsoDate): IsoDate {
 }
 
 /* ───────────────────────── States for today's ticks ───────────────────────── */
+
+/** How far back children (and the wall display) can tick something off, or change a tick: yesterday. */
+export const CHILD_BACKDATE_DAYS = 1;
 
 /** Minutes after its time at which an unfed meal counts as late (and the nudge goes out). */
 export const FEED_LATE_MINUTES = 30;

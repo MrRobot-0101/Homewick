@@ -6,7 +6,7 @@ import { useAuth } from '../../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, MemberPicker, Modal, SectionTitle, Select, Switch, TextArea, TextInput, confirmDialog } from '../../../ui';
 import { petsApi, usePetsAction } from '../api';
-import { NO_LIMITS_TEXT, dayLabel, daysFromToday, limitsText, numberFrom, quantityText, relativeDays, scheduleLabel, shortDate, todayIso } from '../format';
+import { NO_LIMITS_TEXT, changedOnly, dayLabel, daysFromToday, limitsText, numberFrom, quantityText, relativeDays, scheduleLabel, shortDate, todayIso, lastDayFor } from '../format';
 import { DoseLog, useGiveDose } from '../doses';
 import { Pill, Who, type Tone } from '../parts';
 import { DoseRow } from '../TodayBoard';
@@ -229,14 +229,8 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
   };
   const noLimits = !minHours.trim() && !maxDoses.trim() && !maxPerDose.trim();
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setTried(true);
-    if (Object.values(errors).some(Boolean)) {
-      if (errors.stock || errors.low) setMore(true);
-      return;
-    }
-    const input: PetMedicationInput = {
+  /** The form as it stands. */
+  const read = (): PetMedicationInput => ({
       name: name.trim(),
       dose: dose.trim(),
       instructions: instructions.trim(),
@@ -256,8 +250,18 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
       maxDoses: maxDoses.trim() ? maxN : null,
       maxDosesHours: maxDoses.trim() ? windowN : null,
       active,
-    };
-    act.mutate(() => (med ? petsApi.updateMedication(med.id, input) : petsApi.createMedication(petId, input)), { onSuccess: onClose });
+  });
+  const [opened] = useState(read);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (Object.values(errors).some(Boolean)) {
+      if (errors.stock || errors.low) setMore(true);
+      return;
+    }
+    const input = read();
+    act.mutate(() => (med ? petsApi.updateMedication(med.id, changedOnly(input, opened)) : petsApi.createMedication(petId, input)), { onSuccess: onClose });
   };
   const remove = async () => {
     if (!med) return;
@@ -305,7 +309,14 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
           </Field>
         </div>
         <Field label="How often?">
-          <Select value={schedule} onChange={(e) => setSchedule(e.target.value as PetMedSchedule)}>
+          <Select
+            value={schedule}
+            onChange={(e) => {
+              const next = e.target.value as PetMedSchedule;
+              setSchedule(next);
+              setEndDate(lastDayFor(next, endDate, todayIso()));
+            }}
+          >
             {SCHEDULES.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
@@ -353,16 +364,16 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
           </Field>
         )}
 
-        {schedule !== 'as-needed' && (
-          <div className="pets-form__row">
+        <div className="pets-form__row">
+          {schedule !== 'as-needed' && (
             <Field label={schedule === 'daily' ? 'First day' : 'First one due'} error={tried ? errors.start : undefined}>
               <TextInput type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </Field>
-            <Field label="Last day" hint="Leave empty if ongoing" error={tried ? errors.end : undefined}>
-              <TextInput type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
-            </Field>
-          </div>
-        )}
+          )}
+          <Field label="Last day" hint="Leave empty if ongoing" error={tried ? errors.end : undefined}>
+            <TextInput type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
+          </Field>
+        </div>
 
         <h3 className="pets-form__head">Limits from the vet</h3>
         <p className="pets-hint">These apply to grown-ups too. Leave empty if the vet didn&rsquo;t say.</p>

@@ -132,6 +132,8 @@ export function useProactiveSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['discover', 'proactive-settings', me?.id], queryFn: () => api.get<ProactiveSettings>('/api/discover/proactive/settings'), enabled: !!me && !isDisplay });
   const save = useMutation({
+    // One at a time, so the last change made is the one kept.
+    scope: { id: 'proactive-settings' },
     mutationFn: (p: Partial<ProactiveSettings>) => api.put<ProactiveSettings>('/api/discover/proactive/settings', p),
     onSuccess: (s) => qc.setQueryData(['discover', 'proactive-settings', me?.id], s),
     onError: toastError,

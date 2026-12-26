@@ -7,25 +7,41 @@ import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { Pencil, Undo2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ID, PetDose, PetDoseInput, PetMedication } from '@homewick/shared';
+import type { ID, IsoDate, PetDose, PetDoseInput, PetMedication } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { useTimeFormatter } from '../../lib/hooks';
+import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, Field, IconButton, MemberPicker, Modal, SegmentedControl, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { useStepUp } from '../auth/StepUpDialog';
+import { minutesAt } from '../display/time';
 import { petsApi, usePetsAction } from './api';
-import { dayLabel, numberFrom, quantityText } from './format';
+import { dayLabel, dayOf, doseSlot, numberFrom, plusDays, quantityText, todayIso } from './format';
 import { Pill, Who } from './parts';
 import { pathId } from '../../lib/apiPath';
 
-/** Minutes from now until "HH:mm" today (negative once it has passed). */
-function minutesUntil(time: string): number {
+/** Minutes from now until "HH:mm" today at home (negative once it has passed). */
+function minutesUntil(time: string, zone?: string): number {
   const [h, m] = time.split(':').map(Number);
-  const now = new Date();
-  return h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+  return h * 60 + m - minutesAt(Date.now(), zone);
 }
 /** "2 hours", "1½ hours", "75 minutes". */
 const earlyText = (mins: number): string => (mins < 90 ? `${mins} minutes` : `${Math.round(mins / 30) / 2} hours`.replace('.5', '½'));
+
+/**
+ * A list left open since another day still shows that day's doses, and a tick there is recorded for that day at
+ * the dose's time, so ask first. After "No", today's list is the place to tick a dose given now. True to go ahead.
+ */
+export async function confirmDoseDay(dose: { time?: string | null; date?: IsoDate; name: string; petName: string }, zone?: string): Promise<boolean> {
+  const today = todayIso(zone);
+  if (!dose.time || !dose.date || dose.date === today) return true;
+  const yesterday = dose.date === plusDays(today, -1);
+  return confirmDialog({
+    title: 'This list is from another day',
+    body: `Did ${dose.petName} have ${dose.name} ${yesterday ? 'yesterday' : `on ${dayLabel(dose.date)}`} at ${dose.time}? If you are giving it now, choose “No” and tick it on today’s list.`,
+    confirmLabel: yesterday ? 'Yes, yesterday' : 'Yes, that day',
+    cancelLabel: 'No',
+  });
+}
 
 /** What the "Given" button needs to know about the dose. */
 export interface GiveTarget {
@@ -52,12 +68,13 @@ export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<vo
   const { isAdult, isDisplay } = useAuth();
   const qc = useQueryClient();
   const stepUp = useStepUp();
+  const zone = useSettings()?.timezone;
   const [asking, setAsking] = useState<GiveTarget | null>(null);
   const [busy, setBusy] = useState(false);
 
   const send = useCallback(
     async (target: GiveTarget, extra: PetDoseInput = {}): Promise<void> => {
-      const body: PetDoseInput = { ...(target.time ? { time: target.time } : {}), ...extra };
+      const body: PetDoseInput = { ...doseSlot(target), ...extra };
       setBusy(true);
       try {
         const done = await stepUp.run({ title: `Give ${target.petName} ${target.name}`, memberIds: target.giverIds }, (client) =>
@@ -97,8 +114,12 @@ export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<vo
 
   const give = useCallback(
     async (target: GiveTarget) => {
+      if (!(await confirmDoseDay(target, zone))) {
+        void qc.invalidateQueries({ queryKey: ['pets'] });
+        return;
+      }
       // No limits from the vet to stop it, but an hour or more before the time is worth a gentle word.
-      const early = target.time && target.date === format(new Date(), 'yyyy-MM-dd') ? minutesUntil(target.time) : 0;
+      const early = target.time && target.date === todayIso() ? minutesUntil(target.time, zone) : 0;
       if (early >= 60) {
         const ok = await confirmDialog({
           title: `That's ${earlyText(early)} early`,
@@ -111,7 +132,7 @@ export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<vo
       if (target.askQuantity) setAsking(target);
       else void send(target);
     },
-    [send],
+    [send, zone, qc],
   );
 
   const ui = (
@@ -208,7 +229,7 @@ export function DoseLog({ med, limit = 6 }: { med: PetMedication; limit?: number
                 {d.correction && (
                   <span className="pets-log__why">
                     {d.correction.reason ? `“${d.correction.reason}” — ` : ''}
-                    <Who memberId={d.correction.by} fallback="Former member" />, {dayLabel(d.correction.at.slice(0, 10))} {clock(d.correction.at)}
+                    <Who memberId={d.correction.by} fallback="Former member" />, {dayLabel(dayOf(d.correction.at))} {clock(d.correction.at)}
                   </span>
                 )}
               </span>
@@ -217,7 +238,7 @@ export function DoseLog({ med, limit = 6 }: { med: PetMedication; limit?: number
                   <Pencil size={15} />
                 </IconButton>
               )}
-              {d.status === 'given' && !isAdult && d.givenBy !== null && d.givenBy === me?.id && (
+              {d.status === 'given' && !isAdult && (d.canTakeBack ?? (d.givenBy !== null && d.givenBy === me?.id)) && (
                 <IconButton label="Take this dose back" size="sm" onClick={() => act.mutate(() => petsApi.undoGiven(d.id))}>
                   <Undo2 size={15} />
                 </IconButton>

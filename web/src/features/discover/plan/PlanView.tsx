@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarCheck, CalendarPlus, CircleHelp, CloudRain, Dog, Eye, Footprints, PiggyBank, Share2, ThumbsDown, ThumbsUp, Trash2, Undo2, Utensils } from 'lucide-react';
-import type { Plan, PlanConfirmPreview, PlanEditInput, PlanFeedbackReason, PlanFeedbackVerdict, PlanOption, PlanRequestPatch } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import type { Plan, PlanConfirmPreview, PlanEditInput, PlanFeedbackOutcome, PlanFeedbackReason, PlanFeedbackVerdict, PlanOption, PlanRequestPatch } from '@homewick/shared';
+import { api, isRefusal } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useModuleEnabled } from '../../../shell/areas';
 import { useMembers } from '../../../lib/hooks';
@@ -16,6 +16,7 @@ import { ShortForm } from './PlanStart';
 import { MoneyBreakdown, Timeline } from './Timeline';
 import './plan.css';
 import { PROVIDER_CREDITS } from '../ProviderCredits';
+import { toIso } from '../format';
 import { pathId } from '../../../lib/apiPath';
 
 const STATUS: Record<Plan['status'], string> = { draft: 'Private draft', shared: 'Shared', confirmed: 'On the calendar', cancelled: 'Cancelled', done: 'Done' };
@@ -115,22 +116,51 @@ const REASONS: { value: PlanFeedbackReason; label: string }[] = [
   { value: 'weather', label: 'The weather' }, { value: 'too-tiring', label: 'Too tiring' }, { value: 'not-our-thing', label: 'Not our thing' }, { value: 'closed', label: 'It was closed' },
 ];
 
-function FeedbackPanel({ plan }: { plan: Plan }) {
+const ANSWERED = { went: 'you said you went', 'didnt-go': "you said you didn't go", cancelled: 'you said it was cancelled' } as const;
+/** Which verdicts make sense for an answer to "Did you go?". */
+const verdictFits = (outcome: PlanFeedbackOutcome, verdict: PlanFeedbackVerdict) => outcome === 'went' || verdict === 'been-before' || verdict === 'never-suggest-again';
+
+export function FeedbackPanel({ plan }: { plan: Plan }) {
   const fb = useFeedback(plan.id);
-  const [outcome, setOutcome] = useState<'went' | 'didnt-go' | 'cancelled' | null>(null);
+  const [outcome, setOutcome] = useState<PlanFeedbackOutcome | null>(null);
   const [verdict, setVerdict] = useState<PlanFeedbackVerdict | undefined>();
   const [reasons, setReasons] = useState<PlanFeedbackReason[]>([]);
   const [memory, setMemory] = useState('');
   const [again, setAgain] = useState(false);
+  const mine = plan.myFeedback;
+  // A server may not send the answer: all that is known then is that a done plan was gone on.
+  const answered = mine ? mine.outcome : mine === undefined && plan.status === 'done' ? 'went' : null;
   // Changing your mind is allowed: the challenge count follows your last answer.
-  if (plan.status === 'done' && !again) {
+  if (answered && !again) {
     return (
       <p className="pln-note">
-        Thanks: you said you went.{' '}
-        <button type="button" className="dsc-textlink" onClick={() => setAgain(true)}>Change my answer</button>
+        Thanks: {ANSWERED[answered]}.{' '}
+        <button
+          type="button"
+          className="dsc-textlink"
+          onClick={() => {
+            // The form starts from what was said before.
+            setOutcome(mine?.outcome ?? null);
+            setVerdict(mine?.verdict ?? undefined);
+            setReasons(mine?.reasons ?? []);
+            setMemory(mine?.memory ?? '');
+            setAgain(true);
+          }}
+        >
+          Change my answer
+        </button>
       </p>
     );
   }
+  const save = (outcome: PlanFeedbackOutcome) => {
+    const chosen = verdict && verdictFits(outcome, verdict) ? verdict : undefined;
+    // Unticking a verdict that was saved takes it back; one that is not on show for this answer is left alone.
+    const takenBack = !chosen && !!mine?.verdict && verdictFits(outcome, mine.verdict);
+    fb.mutate(
+      { outcome, verdict: takenBack ? null : chosen, reasons, memory: outcome !== 'went' ? undefined : mine ? memory : memory || undefined },
+      { onSuccess: () => { toast('Thanks', 'success'); setAgain(false); } },
+    );
+  };
   return (
     <section className="pln-feedback" aria-labelledby="pln-fb">
       <h3 id="pln-fb" className="pln-h3">How did it go? (optional)</h3>
@@ -144,7 +174,7 @@ function FeedbackPanel({ plan }: { plan: Plan }) {
       {outcome && (
         <>
           <div className="pln-chips" role="group" aria-label="What did you think?">
-            {VERDICTS.filter((v) => outcome === 'went' || v.value === 'been-before' || v.value === 'never-suggest-again').map((v) => (
+            {VERDICTS.filter((v) => verdictFits(outcome, v.value)).map((v) => (
               <button key={v.value} type="button" className={clsx('h-chip h-chip--clickable', verdict === v.value && 'is-selected')} aria-pressed={verdict === v.value} onClick={() => setVerdict(verdict === v.value ? undefined : v.value)}>
                 {v.label}
               </button>
@@ -164,7 +194,7 @@ function FeedbackPanel({ plan }: { plan: Plan }) {
               <TextArea rows={2} maxLength={1000} value={memory} onChange={(e) => setMemory(e.target.value)} />
             </Field>
           )}
-          <Button variant="primary" loading={fb.isPending} onClick={() => fb.mutate({ outcome, verdict, reasons, memory: memory || undefined }, { onSuccess: () => { toast('Thanks', 'success'); setAgain(false); } })}>
+          <Button variant="primary" loading={fb.isPending} onClick={() => save(outcome)}>
             Save
           </Button>
           <p className="pln-small">A cancelled or missed outing never counts against anything.</p>
@@ -217,14 +247,19 @@ export function PlanView() {
   const [changing, setChanging] = useState<PlanRequestPatch | null>(null);
 
   if (plan.isPending) return <LoadingBlock label="Opening the plan…" />;
-  if (plan.isError || !plan.data) return <EmptyState title="That plan is not available" body="It may have been deleted, or not shared with you." action={<Link to="/discover/plan">Start a new plan</Link>} />;
+  if (!plan.data || isRefusal(plan.error)) return <EmptyState title="That plan is not available" body="It may have been deleted, or not shared with you." action={<Link to="/discover/plan">Start a new plan</Link>} />;
   const p = plan.data;
   const option = p.options.find((o) => o.id === p.chosenOptionId) ?? p.options[0] ?? null;
   const adult = role === 'admin' || role === 'adult';
   const owner = p.ownerId === me?.id;
   const open = p.status !== 'cancelled' && p.status !== 'done';
-  const today = new Date().toISOString().slice(0, 10);
+  // A surprise can be shown whatever has happened to the plan since.
+  const surprise = adult && !!option?.stops.some((s) => s.hidden);
+  // The day here, not the UTC one.
+  const today = toIso(new Date());
   const run = (e: Omit<PlanEditInput, 'version'>) => edit.mutate({ ...e, version: p.version }, { onSuccess: (r) => setMessage(r.message) });
+  const changed = { ...p.request, ...changing };
+  const nobody = !changed.memberIds?.length && !changed.guests?.adults && !changed.guests?.children;
 
   return (
     <article className="pln-view" aria-labelledby="pln-title">
@@ -339,14 +374,14 @@ export function PlanView() {
 
       {option && (
         <section className="pln-detail" aria-label="The plan">
-          {open && (
-            <div className="pln-chips" role="group" aria-label="Change one thing">
-              {EDITS.map((e) => (
+          {(open || surprise) && (
+            <div className="pln-chips" role="group" aria-label={open ? 'Change one thing' : 'Mystery day out'}>
+              {open && EDITS.map((e) => (
                 <button key={e.kind} type="button" className="h-chip h-chip--clickable" disabled={edit.isPending} onClick={() => run({ kind: e.kind, optionId: option.id })}>
                   {e.icon} {e.label}
                 </button>
               ))}
-              {option.stops.some((s) => s.hidden) && adult && (
+              {surprise && (
                 <button type="button" className="h-chip h-chip--clickable" onClick={() => run({ kind: 'reveal', optionId: option.id })}>
                   <Eye size={16} aria-hidden="true" /> Reveal everything
                 </button>
@@ -394,13 +429,14 @@ export function PlanView() {
         </section>
       )}
 
-      {(p.status === 'confirmed' || p.status === 'done') && p.request.date <= today && <FeedbackPanel plan={p} />}
+      {(p.feedbackOpen ?? (p.status === 'confirmed' || p.status === 'done')) && p.request.date <= today && <FeedbackPanel key={p.id} plan={p} />}
 
       {confirming && option && <ConfirmSheet plan={p} option={option} preview={confirming} onClose={() => setConfirming(null)} />}
       {sharing && <ShareSheet plan={p} onClose={() => setSharing(false)} />}
       {changing && (
-        <Modal open onClose={() => setChanging(null)} title="Change the plan" footer={<Button variant="primary" onClick={() => { run({ kind: 'request', request: changing }); setChanging(null); }}>Replan</Button>}>
-          <ShortForm value={{ ...p.request, ...changing }} onChange={setChanging} />
+        <Modal open onClose={() => setChanging(null)} title="Change the plan" footer={<Button variant="primary" disabled={nobody} onClick={() => { run({ kind: 'request', request: changing }); setChanging(null); }}>Replan</Button>}>
+          <ShortForm value={changed} onChange={setChanging} />
+          {nobody && <p className="pln-small" role="status">Pick who is going.</p>}
           <p className="pln-small">Locked stops are kept if they still fit.</p>
         </Modal>
       )}

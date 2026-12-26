@@ -11,6 +11,7 @@ import { useNextTrip, useTravelDocuments, useTrips } from './api';
 import { dateRange, deadlineLine, documentName, nightsLabel, STATUS_LABEL, timeLeft, useToday } from './format';
 import { DayEntry, LevelIcon, LoadError, People, Pill, TripCover, tripStyle } from './parts';
 import { TripEditor } from './TripEditor';
+import { isRefusal } from '../../lib/api';
 
 /** The little facts under the countdown: packing, payments, passports. */
 function HeroFacts({ trip, adult }: { trip: TripSummary; adult: boolean }) {
@@ -143,7 +144,7 @@ export function LandingPage() {
     >
       {trips.isPending || next.isPending ? (
         <LoadingBlock label="Loading your trips…" />
-      ) : trips.isError || !all ? (
+      ) : !all || isRefusal(trips.error) ? (
         <LoadError what="your trips" error={trips.error} onRetry={() => void trips.refetch()} />
       ) : all.length === 0 ? (
         <EmptyState

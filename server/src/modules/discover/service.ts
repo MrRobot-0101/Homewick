@@ -3,6 +3,7 @@ import type { Deal, FreeDay, HouseholdSettings, ID, IsoDate, NearbyEvent, Sugges
 import { addDays, localDate, nowIso } from '../../core/util.js';
 import { computeDays, toFreeDay } from './days.js';
 import { fetchDealFeed } from './deals.js';
+import { coarseKm } from './events/model.js';
 import { UnsafeUrlError } from './safeFetch.js';
 import { ideaHistory, preferences } from './preferences.js';
 import { categoriesFor } from './planner/taste.js';
@@ -13,7 +14,7 @@ const ideaTopics = (key: string): string[] => {
   return t ? categoriesFor([t.title, ...t.keywords].join(' ')) : [];
 };
 import { DiscoverStore } from './store.js';
-import { buildSuggestions, EVENT_HORIZON_DAYS, WEEKEND_HORIZON_DAYS } from './suggestions.js';
+import { buildSuggestions, dealSuggestionId, eventAudience, eventSuggestionId, EVENT_HORIZON_DAYS, WEEKEND_HORIZON_DAYS } from './suggestions.js';
 import { hash } from './text.js';
 import { fetchTicketmasterEvents } from './ticketmaster.js';
 import { entitled } from '../../core/licensing/index.js';
@@ -25,6 +26,10 @@ const DAY = 24 * HOUR;
 export const EVENT_TTL_MS = 6 * HOUR;
 /** After a failed fetch, serve what we have and leave the provider alone for a while. */
 const EVENT_RETRY_MS = 10 * 60_000;
+/** Most date ranges a request can make the server fetch in an hour (each is up to three calls). */
+const ON_DEMAND_PER_HOUR = 20;
+/** A second "refresh" within this time does not fetch again what is already held. */
+const REFRESH_GAP_MS = 5 * 60_000;
 /** A stale window is still better than nothing for a few days (e.g. the internet is down). */
 const EVENT_STALE_MAX_MS = 3 * DAY;
 
@@ -61,7 +66,9 @@ export interface DiscoverService {
   freeDays(from: IsoDate, to: IsoDate): Promise<FreeDay[]>;
   history: ReturnType<typeof ideaHistory>;
   /** `opts.deals: false` builds the ideas without the deal feeds (for a child's account). */
-  suggestions(audience: SuggestionAudience | null, focus?: SuggestionFocus, member?: ID | null, opts?: { deals?: boolean }): Promise<Suggestion[]>;
+  suggestions(audience: SuggestionAudience | null, focus?: SuggestionFocus, member?: ID | null, opts?: { deals?: boolean; coarse?: boolean }): Promise<Suggestion[]>;
+  /** Is this a suggestion this person could have been shown? (`child`: not the grown-ups' ideas or any deal.) */
+  canDismiss(suggestionId: string, child: boolean): Promise<boolean>;
   dismiss(suggestionId: string, memberId: ID | null): void;
   /** Forget what is cached and fetch everything again. Never throws. */
   refresh(): Promise<void>;
@@ -73,6 +80,11 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   const store = new DiscoverStore(app.db);
   const history = ideaHistory(app);
   const eventFailures = new Map<string, number>();
+  /** When a request (not the background job) last made the server ask Ticketmaster for new dates, newest last. */
+  let onDemand: number[] = [];
+  /** The last failed answer: requests for other dates wait too. */
+  let providerFailure: { fingerprint: string; at: number } | null = null;
+  let forcedRefreshAt = 0;
   const eventInflight = new Map<string, Promise<Loaded<NearbyEvent>>>();
   const feedInflight = new Map<string, Promise<Loaded<Deal>>>();
   const suggestionCache = new Map<string, { at: number; value: Suggestion[] }>();
@@ -104,7 +116,16 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   const windowKey = (fingerprint: string, from: IsoDate, to: IsoDate) => hash(`${fingerprint}|${from}|${to}`, 24);
   const within = (events: NearbyEvent[], from: IsoDate, to: IsoDate) => events.filter((e) => e.date >= from && e.date <= to);
 
-  async function loadEvents(from: IsoDate, to: IsoDate, force = false): Promise<Loaded<NearbyEvent>> {
+  /** May a request for dates not held yet go to Ticketmaster? Counted, as the household's key has a daily limit. */
+  function mayAsk(fingerprint: string, now: number): boolean {
+    if (providerFailure?.fingerprint === fingerprint && providerFailure.at > now - EVENT_RETRY_MS) return false;
+    onDemand = onDemand.filter((at) => at > now - 60 * 60_000);
+    if (onDemand.length >= ON_DEMAND_PER_HOUR) return false;
+    onDemand.push(now);
+    return true;
+  }
+
+  async function loadEvents(from: IsoDate, to: IsoDate, force = false, asked = false): Promise<Loaded<NearbyEvent>> {
     const s = app.settings.get();
     const provider = eventProvider(s);
     if (!provider || to < from) return { items: [], changed: false, hadPrevious: false };
@@ -124,6 +145,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
 
     const running = eventInflight.get(key);
     if (running) return running;
+    if (asked && !mayAsk(provider.fingerprint, now)) return fallback();
     const task = (async (): Promise<Loaded<NearbyEvent>> => {
       try {
         const result = await fetchTicketmasterEvents({
@@ -139,12 +161,14 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
         const previous = store.eventPayload(key);
         store.saveEventWindow({ cacheKey: key, fingerprint: provider.fingerprint, from, to, complete: result.complete, fetchedAt: nowIso(), payload });
         eventFailures.delete(key);
+        providerFailure = null;
         app.services.health?.report('ticketmaster', { label: 'Nearby events (Ticketmaster)', status: 'ok', ok: true, verified: false, message: `Found ${result.events.length} events nearby`, detail: { events: result.events.length } });
         return { items: result.events, changed: previous !== payload, hadPrevious: previous !== null };
       } catch (err) {
         // Never log the request URL: it carries the API key.
         app.log.warn({ reason: errorMessage(err) }, 'discover: nearby events could not be fetched');
         eventFailures.set(key, Date.now());
+        providerFailure = { fingerprint: provider.fingerprint, at: Date.now() };
         // The reason never carries the address (it holds the key); the key itself is taken out in case.
         app.services.health?.report('ticketmaster', {
           label: 'Nearby events (Ticketmaster)',
@@ -165,7 +189,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   async function nearbyEvents(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]> {
     if (!entitled(app, 'discover.localIntegrations')) return [];
     try {
-      const loaded = await loadEvents(from, to);
+      const loaded = await loadEvents(from, to, false, true);
       // A background-style refetch that found something different: let open clients know.
       if (loaded.changed && loaded.hadPrevious) announce();
       else if (loaded.changed) invalidateSuggestions();
@@ -297,8 +321,9 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     }
   }
 
-  async function suggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all', member: ID | null = null, opts: { deals?: boolean } = {}): Promise<Suggestion[]> {
+  async function suggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all', member: ID | null = null, opts: { deals?: boolean; coarse?: boolean } = {}): Promise<Suggestion[]> {
     const withDeals = opts.deals !== false;
+    const coarse = opts.coarse === true;
     const s = app.settings.get();
     const now = new Date();
     const today = localDate(s.timezone, now);
@@ -325,6 +350,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
         audience,
         focus,
         withDeals,
+        coarse,
         viewer,
         boosts,
         !!eventProvider(s),
@@ -350,9 +376,10 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
       timezone: s.timezone,
       days,
       weather,
-      settings: s,
+      // A wall display is not told the home's name or the family's interests (nor is it by the settings).
+      settings: coarse ? { ...s, locationName: '', interests: [] } : s,
       members,
-      events,
+      events: coarse ? events.map((e) => ({ ...e, distanceKm: coarseKm(e.distanceKm) })) : events,
       deals: dealList,
       dismissed,
       boosts,
@@ -363,6 +390,19 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     if (suggestionCache.size > 64) suggestionCache.clear();
     suggestionCache.set(cacheKey, { at: now.getTime(), value });
     return value;
+  }
+
+  async function canDismiss(suggestionId: string, child: boolean): Promise<boolean> {
+    if (suggestionId.startsWith('idea-')) {
+      const idea = CATALOGUE.find((t) => `idea-${t.key}` === suggestionId);
+      return !!idea && !(child && (idea.audience === 'couple' || idea.kind === 'night-away'));
+    }
+    if (suggestionId.startsWith('event-')) {
+      const events = await nearbyEvents(...defaultEventWindow(localDate(app.settings.get().timezone)));
+      return events.some((e) => eventSuggestionId(e) === suggestionId && !(child && eventAudience(e) === 'couple'));
+    }
+    if (child || !suggestionId.startsWith('offer-')) return false;
+    return (await deals()).some((d) => dealSuggestionId(d) === suggestionId);
   }
 
   function dismiss(suggestionId: string, memberId: ID | null): void {
@@ -380,11 +420,17 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     const [from, to] = defaultEventWindow(today);
     try {
       const provider = eventProvider(s);
-      // Keep only the window we are about to refetch (as a fallback should the provider be down).
-      store.clearEventWindows(provider ? windowKey(provider.fingerprint, from, to) : null);
+      // Pressed again within a few minutes, only what is not held yet is fetched.
+      const force = Date.now() - forcedRefreshAt >= REFRESH_GAP_MS;
+      if (force) {
+        forcedRefreshAt = Date.now();
+        // Keep only the window we are about to refetch (as a fallback should the provider be down).
+        store.clearEventWindows(provider ? windowKey(provider.fingerprint, from, to) : null);
+        eventFailures.clear();
+        providerFailure = null;
+      }
       store.pruneFeeds(feedUrls(s));
-      eventFailures.clear();
-      await Promise.all([loadEvents(from, to, true), loadDeals(true)]);
+      await Promise.all([loadEvents(from, to, force), loadDeals(force)]);
     } catch (err) {
       app.log.warn({ reason: errorMessage(err) }, 'discover: refresh failed');
     }
@@ -403,5 +449,5 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     if (events.changed || dealList.changed) announce();
   }
 
-  return { history, nearbyEvents, deals, freeDays, suggestions, dismiss, refresh, runJob };
+  return { history, nearbyEvents, deals, freeDays, suggestions, canDismiss, dismiss, refresh, runJob };
 }

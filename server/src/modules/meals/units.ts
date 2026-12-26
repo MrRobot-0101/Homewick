@@ -381,9 +381,17 @@ function number(text: string): number | null {
   if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
   const fraction = /^(\d+)\/(\d+)$/.exec(text);
   if (fraction) return Number(fraction[2]) === 0 ? null : Number(fraction[1]) / Number(fraction[2]);
-  const n = Number(text.replace(',', '.'));
+  // "1,000" is a thousand; "1,5" is one and a half.
+  const n = Number(/^[1-9]\d{0,2}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
+
+const AMOUNT = String.raw`(?:\d{1,5}\s\d{1,3}\/\d{1,3}|\d{1,5}\/\d{1,3}|\d{1,5}(?:[.,]\d{1,3})?)`;
+const MEASURE = String.raw`(?:fl\.?\s?oz|kg|g|mg|oz|lbs?|ml|cl|litres?|l|pints?|pt|cups?|tbsp|tsp|cm|mm|inch(?:es)?|in)(?![a-z])\.?`;
+/** "450g/1lb": the same amount said twice. The first is kept; the second goes to the note. */
+const SAID_TWICE = new RegExp(String.raw`(${AMOUNT}\s?${MEASURE})((?:\s?\/\s?${AMOUNT}\s?${MEASURE}(?:\s${AMOUNT}\s?oz(?![a-z]))?){1,3})`, 'i');
+/** "5cm piece ginger": the number is how big the piece is, not how many. */
+const SIZED_PIECE = new RegExp(String.raw`^(${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\s?(?:cm|mm|inch(?:es)?)(?![a-z]))[\s-]?(?:(piece|knob|chunk|stick)s?(?![a-z])\s?)?`, 'i');
 
 /** Best-effort split of "2 tbsp olive oil" / "1 x 400g tin chopped tomatoes" / "salt and pepper" — the person can correct it. */
 export function parseIngredientLine(raw: string): ParsedLine {
@@ -421,11 +429,24 @@ export function parseIngredientLine(raw: string): ParsedLine {
   let quantity: number | null = null;
   let unit = '';
 
-  const lead = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?))?\s*/.exec(text);
+  text = text.replace(SAID_TWICE, (_m, first: string, rest: string) => {
+    notes.push(rest.replace(/^\s?\/\s?/, '').trim());
+    return first;
+  });
+  const sizedPiece = SIZED_PIECE.exec(text);
+  if (sizedPiece) {
+    const word = sizedPiece[2]?.toLowerCase();
+    notes.unshift(sizedPiece[1].replace(/\s+/g, ''));
+    quantity = 1;
+    unit = word ? (NAMED_ALIASES[word] ?? 'piece') : '';
+    text = text.slice(sizedPiece[0].length);
+  }
+
+  const lead = sizedPiece ? null : /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?))?\s*/.exec(text);
   if (lead) {
     quantity = number(lead[1]);
     text = text.slice(lead[0].length);
-  } else {
+  } else if (!sizedPiece) {
     const word = /^([a-z]+)\s+(a\s+|an\s+)?/i.exec(text);
     const value = word ? WORD_NUMBERS[word[1].toLowerCase()] : undefined;
     // "a pinch of salt", "half a lemon", "two onions" — but not "apple" or "a" on its own.
@@ -435,7 +456,7 @@ export function parseIngredientLine(raw: string): ParsedLine {
     }
   }
 
-  if (quantity !== null) {
+  if (quantity !== null && !sizedPiece) {
     // "1 x 400g tin chopped tomatoes": the size goes to the note, the container is the unit.
     const sized = /^(?:x\s*)?(\d+(?:[.,]\d+)?\s*(?:g|kg|ml|l|cl|oz|lb))\s+([a-z]+)\b\s*/i.exec(text);
     const container = sized ? NAMED_ALIASES[sized[2].toLowerCase()] : undefined;

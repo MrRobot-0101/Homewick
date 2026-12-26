@@ -27,6 +27,7 @@
  * from a chunk before its tag is checked, and never more than two chunks are in memory.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
@@ -220,6 +221,34 @@ export const NO_LONGER_PROTECTED =
   'Homewick made this backup protected with a passphrase, but the copy in the backup folder is not protected. ' +
   'It may have been replaced. Restore it only if you know why it changed.';
 
+/* ───────────────────────────── Reading what a backup says ───────────────────────────── */
+
+/** More than protected.json and verified.json ever come to. */
+export const SMALL_NOTE_BYTES = 64 * 1024;
+
+/**
+ * The text of a file in a backup folder. The backup folder may be a USB disk or a network share, so only an ordinary
+ * file of a believable size is read.
+ */
+export async function readBackupText(file: string, maxBytes: number): Promise<string> {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const refused = () => new Error(`its ${path.basename(file)} isn't a file Homewick wrote`);
+  let handle: fsp.FileHandle;
+  try {
+    // Neither flag exists on Windows. O_NONBLOCK: the open returns at once, whatever kind of file it is.
+    handle = await fsp.open(file, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (err) {
+    throw (err as NodeJS.ErrnoException).code === 'ELOOP' ? refused() : err;
+  }
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || st.size > maxBytes) throw refused();
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 /* ───────────────────────────── The header ───────────────────────────── */
 
 export const PROTECTED_FILE = 'protected.json';
@@ -251,7 +280,7 @@ export type ProtectedHeader = z.infer<typeof headerSchema>;
 export async function readProtectedHeader(dir: string): Promise<ProtectedHeader | null> {
   let text: string;
   try {
-    text = await fsp.readFile(path.join(dir, PROTECTED_FILE), 'utf8');
+    text = await readBackupText(path.join(dir, PROTECTED_FILE), SMALL_NOTE_BYTES);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
@@ -267,6 +296,13 @@ export async function readProtectedHeader(dir: string): Promise<ProtectedHeader 
   if (json?.format === 'homewick-protected-backup' && Number(json.formatVersion) > 1) throw new Error('it was protected by a newer Homewick than this one, so update Homewick first');
   throw new Error(`its ${PROTECTED_FILE} is damaged`);
 }
+
+/**
+ * Do the date, kind and names in `protected.json` differ from the manifest inside? The header is readable without the
+ * key; the manifest, encrypted with the key, is what counts.
+ */
+export const headerDiffers = (h: ProtectedHeader, m: { createdAt?: unknown; kind?: unknown; name?: unknown; label?: unknown }): boolean =>
+  h.createdAt !== m.createdAt || h.kind !== m.kind || h.name !== m.name || h.label !== m.label;
 
 /* ───────────────────────────── Encrypting files ───────────────────────────── */
 
@@ -365,8 +401,9 @@ export async function* decryptFile(k: BackupKey, from: string, rel: string): Asy
  * to be `kept`, for whoever may read the encrypted file (HOMEWICK_UMASK), as a copy of an ordinary backup is.
  */
 export async function decryptTo(k: BackupKey, from: string, to: string, rel: string, kept = false): Promise<{ bytes: number; sha256: string }> {
-  const out = await fsp.open(to, 'wx', 0o600);
-  if (kept) await out.chmod((await fsp.stat(from)).mode & 0o666);
+  // Opening with the mode, not setting it afterwards, leaves HOMEWICK_UMASK the last word: a share or a USB disk can
+  // report every file as readable by everyone. The owner can always read and write it, as the live database must be.
+  const out = await fsp.open(to, 'wx', kept ? ((await fsp.stat(from)).mode & 0o666) | 0o600 : 0o600);
   try {
     return await digest(decryptFile(k, from, rel), (chunk) => out.writeFile(chunk));
   } finally {

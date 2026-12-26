@@ -85,12 +85,13 @@ export function formatDistance(metres: number, units: 'metric' | 'imperial'): st
   return `${shown} ${unit}`;
 }
 
-/** "At School", "Near Home (0.8 km)" or "Out and about". */
+/** "At School", "Near Home (0.8 km)" or "Out and about". Without `withDistance`: "Near Home". */
 export function describeWhereabouts(
   fix: LatLng,
   at: Pick<Place, 'name'> | null,
   places: readonly Pick<Place, 'name' | 'latitude' | 'longitude'>[],
   units: 'metric' | 'imperial',
+  withDistance = true,
 ): string {
   if (at) return `At ${at.name}`;
   let nearest: { name: string; d: number } | null = null;
@@ -98,7 +99,7 @@ export function describeWhereabouts(
     const d = haversineM(fix, p);
     if (!nearest || d < nearest.d) nearest = { name: p.name, d };
   }
-  if (nearest && nearest.d <= NEAR_PLACE_M) return `Near ${nearest.name} (${formatDistance(nearest.d, units)})`;
+  if (nearest && nearest.d <= NEAR_PLACE_M) return withDistance ? `Near ${nearest.name} (${formatDistance(nearest.d, units)})` : `Near ${nearest.name}`;
   return 'Out and about';
 }
 

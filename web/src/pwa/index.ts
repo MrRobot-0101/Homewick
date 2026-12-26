@@ -23,6 +23,7 @@ import {
   type NavigateMessage,
 } from './shared';
 import { PHOTO_LISTS } from './albumCopies';
+import { workInHand } from './busy';
 import { setOpenedNotification } from './opened';
 
 const hasServiceWorker = (): boolean => typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
@@ -30,6 +31,7 @@ const hasServiceWorker = (): boolean => typeof navigator !== 'undefined' && 'ser
 /* ───────────────────────── Service worker: register + update ───────────────────────── */
 
 let registrationStarted = false;
+let registrationFailed = false;
 let currentRegistration: ServiceWorkerRegistration | null = null;
 /** A newer worker is installed and waiting, or has already taken over this (now stale) page. */
 let reloadPending = false;
@@ -42,9 +44,9 @@ const updateListeners = new Set<() => void>();
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;
 const UPDATE_CHECK_ON_RETURN_MS = 15 * 60_000;
 
-/** Someone is in the middle of something (a sheet is open or a field has focus): not the moment to reload. */
+/** Something is in hand (files going up, an open sheet, a field with focus): not the moment to reload. */
 export function userIsBusy(): boolean {
-  if (document.querySelector('.h-modal')) return true;
+  if (workInHand() || document.querySelector('.h-modal')) return true;
   const el = document.activeElement;
   if (!el || el === document.body) return false;
   return el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit'].includes(el.type)) || (el as HTMLElement).isContentEditable;
@@ -55,7 +57,8 @@ export function userIsBusy(): boolean {
  * reloads when it takes control), or reload straight away if it already has.
  */
 function applyUpdate(): void {
-  if (!reloadPending) return;
+  // Files on their way up go with the page, even on one that cannot go on: the next chance comes once they are up.
+  if (!reloadPending || workInHand()) return;
   const waiting = currentRegistration?.waiting;
   if (waiting) {
     if (activating) return;
@@ -97,8 +100,10 @@ export function activateWaitingUpdate(): boolean {
  * service worker a plain reload would bring the old version back, so the new one is fetched and takes over first.
  */
 export function moveToNewVersion(): void {
-  if (!currentRegistration || !navigator.serviceWorker.controller) return window.location.reload();
+  if (!registrationStarted || registrationFailed || !navigator.serviceWorker.controller) return window.location.reload();
   updateNeeded = true;
+  // The page has only just opened and is still registering: the move to the new version carries on from here.
+  if (!currentRegistration) return;
   if (reloadPending) applyUpdate();
   else fetchNewVersion(0);
 }
@@ -152,7 +157,8 @@ function watchForUpdates(reg: ServiceWorkerRegistration): void {
     reloadPending = true;
     // `activating` lasts ten seconds. A slow device can need longer, and a page that cannot go on without the new version
     // still has to move to it then.
-    if (activating || ((updateNeeded || document.visibilityState === 'hidden') && !userIsBusy())) window.location.reload();
+    // Another tab, or a file picked since this page asked, can leave work in hand here: it is finished first.
+    if (!workInHand() && (activating || ((updateNeeded || document.visibilityState === 'hidden') && !userIsBusy()))) window.location.reload();
   });
 
   onRouteChange(() => {
@@ -198,6 +204,7 @@ function navigateInApp(url: string): void {
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !hasServiceWorker() || registrationStarted) return;
   registrationStarted = true;
+  const startedWith = navigator.serviceWorker.controller;
 
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const data = event.data as Partial<NavigateMessage> | null;
@@ -214,8 +221,15 @@ export function registerServiceWorker(): void {
       currentRegistration = reg;
       lastUpdateCheck = Date.now();
       watchForUpdates(reg);
+      // A part of the page was wanted before this was done. If a newer worker has taken over meanwhile, a reload will do.
+      if (updateNeeded) {
+        if (navigator.serviceWorker.controller !== startedWith) window.location.reload();
+        else moveToNewVersion();
+      }
     } catch (err) {
       console.warn('Homewick: service worker registration failed', err);
+      registrationFailed = true;
+      if (updateNeeded) window.location.reload();
     }
   };
   // After load, so the first paint never competes with precaching.

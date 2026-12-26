@@ -78,3 +78,85 @@ it('drops the photos of a person who signs out', async () => {
   expect(shown.names).toEqual([]);
   expect(requests).toHaveLength(1);
 });
+
+it('tries photos whose answer was lost again under the same id, together, so they are not added twice', async () => {
+  const { uploads, act } = await open();
+  const sent: { id: string; files: number }[] = [];
+  let lost = true;
+  vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string>; body: FormData }) => {
+    sent.push({ id: init.headers['X-Homewick-Request-Id']!, files: init.body.getAll('photos').length });
+    if (lost) throw new TypeError('no connection');
+    return Response.json([{}, {}, {}], { status: 201 });
+  });
+  await act(async () => {
+    uploads.enqueueUploads('a1', four.slice(0, 3));
+    await settle();
+  });
+  expect(sent).toHaveLength(1);
+
+  lost = false;
+  await act(async () => {
+    uploads.retryUpload(1);
+    await settle();
+  });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[0]!.id).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+});
+
+it('gives each photo of a refused batch an id of its own', async () => {
+  const { uploads, act } = await open();
+  const ids: string[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string> }) => {
+    ids.push(init.headers['X-Homewick-Request-Id']!);
+    return Response.json({ error: 'validation', message: 'No' }, { status: 400 });
+  });
+  await act(async () => {
+    uploads.enqueueUploads('a1', four.slice(0, 3));
+    await settle();
+  });
+  expect(ids).toHaveLength(4);
+  expect(new Set(ids).size).toBe(4);
+});
+
+it('sends a photo the server left out as a new request when it is tried again', async () => {
+  const { uploads, act } = await open();
+  const ids: string[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string> }) => {
+    ids.push(init.headers['X-Homewick-Request-Id']!);
+    return Response.json([{ width: 10, height: 10 }, { width: 10, height: 10 }], { status: 201 });
+  });
+  await act(async () => {
+    uploads.enqueueUploads('a1', four.slice(0, 3));
+    await settle();
+  });
+  await act(async () => {
+    uploads.retryFailed('a1');
+    await settle();
+  });
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).not.toBe(ids[0]);
+});
+
+it('holds a new version of the app back while photos are going up, and not once they have failed', async () => {
+  const { uploads, act } = await open();
+  const { workInHand } = await import('../../pwa/busy');
+  expect(workInHand()).toBe(false);
+  await act(async () => {
+    uploads.enqueueUploads('a1', four.slice(0, 1));
+    await settle();
+  });
+  expect(workInHand()).toBe(true);
+  await act(async () => {
+    requests[0]!.answer();
+    await settle();
+  });
+  expect(workInHand()).toBe(false);
+
+  vi.stubGlobal('fetch', async () => Response.json({ error: 'error', message: 'No room' }, { status: 507 }));
+  await act(async () => {
+    uploads.enqueueUploads('a1', four.slice(0, 1));
+    await settle();
+  });
+  expect(workInHand()).toBe(false);
+});

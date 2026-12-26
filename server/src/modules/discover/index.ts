@@ -2,12 +2,13 @@ import { z } from 'zod';
 import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@homewick/shared';
 import { registerPlanner } from './planner/routes.js';
 import type { HomewickModule } from '../../core/types.js';
-import { addDays, badRequest, forbidden, isIsoDate, localDate, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, isIsoDate, localDate, notFound, parse } from '../../core/util.js';
 import { createDiscoverService } from './service.js';
 import { discoverMigrations } from './store.js';
 import { setupSources } from './sources/setup.js';
 import { setupLocalEvents } from './events/setup.js';
 import { registerOffers } from './offers/routes.js';
+import { coarseKm } from './events/model.js';
 
 /**
  * Discover — "what shall we do?"
@@ -74,7 +75,8 @@ const mod: HomewickModule = {
       if (to < today) return []; // listings only exist for the future
       if (from < today) from = today;
       if (to > addDays(from, MAX_EVENT_RANGE_DAYS)) to = addDays(from, MAX_EVENT_RANGE_DAYS);
-      const events = await service.nearbyEvents(from, to);
+      let events = await service.nearbyEvents(from, to);
+      if (req.auth?.role === 'display') events = events.map((e) => ({ ...e, distanceKm: coarseKm(e.distanceKm) }));
       return q.category ? events.filter((e) => e.category === q.category) : events;
     });
 
@@ -100,7 +102,7 @@ const mod: HomewickModule = {
       const q = parse(suggestionsQuery, req.query);
       const child = req.auth?.role === 'child';
       // A child's ideas are built without the deal feeds, so none carries a deal or its link.
-      const list = await service.suggestions(q.audience ?? null, q.focus, req.auth?.memberId, { deals: !child });
+      const list = await service.suggestions(q.audience ?? null, q.focus, req.auth?.memberId, { deals: !child, coarse: req.auth?.role === 'display' });
       // Evenings out for the grown-ups ("just the two of you") are not offered to the children.
       return child ? list.filter((s) => s.audience !== 'couple') : list;
     });
@@ -127,6 +129,7 @@ const mod: HomewickModule = {
 
     app.post('/api/discover/suggestions/:id/dismiss', async (req): Promise<{ ok: true }> => {
       const { id } = parse(dismissParams, req.params);
+      if (!(await service.canDismiss(id, req.auth?.role === 'child'))) throw notFound('That idea is no longer listed');
       service.dismiss(id, req.auth?.memberId ?? null);
       return { ok: true };
     });

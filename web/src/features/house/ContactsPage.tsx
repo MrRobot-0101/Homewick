@@ -9,6 +9,7 @@ import { PhoneLink } from '../demo';
 import { houseApi, useAct, useContacts } from './api';
 import { TRADES, orNull, shortMonth, telHref, useToday, webHref } from './format';
 import { DateField, FieldRow, HousePage, LoadError, NotesField, Pill, SheetFooter, TextField, useFields } from './parts';
+import { isRefusal } from '../../lib/api';
 
 function Stars({ value, onChange }: { value: number | null; onChange?: (v: number | null) => void }) {
   if (!onChange) {
@@ -209,7 +210,7 @@ export function ContactsPage() {
 
       {query.isPending ? (
         <LoadingBlock label="Loading your contacts…" />
-      ) : query.isError || !contacts ? (
+      ) : !contacts || isRefusal(query.error) ? (
         <LoadError what="your contacts" error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>

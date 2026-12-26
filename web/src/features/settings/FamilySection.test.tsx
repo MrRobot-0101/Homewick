@@ -146,3 +146,13 @@ describe('children need a PIN', () => {
     expect(seen.confirmed[0]!.body).toContain('Kit has no PIN, so is signed out.');
   });
 });
+
+describe('saving a change to someone', () => {
+  it('sends only what was changed since the dialog opened', async () => {
+    seen.patch.mockResolvedValue(sam);
+    await open(<MemberDialog member={sam} members={[alex, sam]} onClose={() => undefined} />);
+    await act(async () => void (await mutations()[0].mutationFn()));
+    // Nothing was touched, so a colour or birthday set elsewhere meanwhile is not put back.
+    expect(seen.patch).toHaveBeenCalledWith('/api/members/sam', {});
+  });
+});

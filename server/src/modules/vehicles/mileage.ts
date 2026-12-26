@@ -15,6 +15,9 @@ export function tidy(readings: Reading[]): Reading[] {
   return [...byDate.entries()].map(([date, miles]) => ({ date, miles })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** A rate from less than this many days of readings is too rough to plan by: one long weekend looks like a habit. */
+export const ROUGH_DAYS = 30;
+
 /**
  * Miles per day at the recent rate: from the earliest reading in the year before the latest one
  * (or the one before the latest, if that is all there is) to the latest. Null with fewer than two days of readings.
@@ -30,22 +33,29 @@ export function rate(sorted: Reading[]): { perDay: number; spanDays: number } | 
   return { perDay: Math.max(0, (latest.miles - base.miles) / spanDays), spanDays };
 }
 
-/** The likely odometer reading on a date on or after the latest reading. Null when there is no rate to go on. */
-export function projectAt(sorted: Reading[], date: IsoDate): number | null {
+/** The miles a day to look ahead with: the readings' own, or `usualPerDay` (when given) while theirs is rough. Null with no rate. */
+function pace(sorted: Reading[], usualPerDay?: number): number | null {
   const r = rate(sorted);
   if (!r) return null;
+  return r.spanDays < ROUGH_DAYS && usualPerDay !== undefined ? usualPerDay : r.perDay;
+}
+
+/** The likely odometer reading on a date on or after the latest reading. Null when there is no rate to go on. */
+export function projectAt(sorted: Reading[], date: IsoDate, usualPerDay?: number): number | null {
+  const perDay = pace(sorted, usualPerDay);
+  if (perDay === null) return null;
   const latest = sorted[sorted.length - 1];
-  return latest.miles + r.perDay * Math.max(0, daysBetween(latest.date, date));
+  return latest.miles + perDay * Math.max(0, daysBetween(latest.date, date));
 }
 
 /** The date the odometer is likely to reach `miles`. Null when it cannot be told (no rate, or not moving). */
-export function dateReaching(sorted: Reading[], miles: number): IsoDate | null {
+export function dateReaching(sorted: Reading[], miles: number, usualPerDay?: number): IsoDate | null {
   const latest = sorted[sorted.length - 1];
   if (!latest) return null;
   if (miles <= latest.miles) return latest.date;
-  const r = rate(sorted);
-  if (!r || r.perDay <= 0) return null;
-  const days = Math.ceil((miles - latest.miles) / r.perDay);
+  const perDay = pace(sorted, usualPerDay);
+  if (perDay === null || perDay <= 0) return null;
+  const days = Math.ceil((miles - latest.miles) / perDay);
   return days > 36_500 ? null : addDays(latest.date, days);
 }
 
@@ -95,7 +105,7 @@ export function stats(readings: Reading[], today: IsoDate): VehicleMileageStats 
     estimatedNow: now === null ? (latest?.miles ?? null) : Math.round(now),
     milesPerDay: r ? Math.round(r.perDay * 10) / 10 : null,
     projectedAnnual: r ? Math.round((r.perDay * 365) / 10) * 10 : null,
-    rough: r ? r.spanDays < 30 : false,
+    rough: r ? r.spanDays < ROUGH_DAYS : false,
     months,
     years: years.reverse(),
   };

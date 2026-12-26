@@ -60,11 +60,14 @@ export const clearingPayload = (row: Stored, unread: number): Payload => ({
 interface WorkerScope {
   registration: { getNotifications(): Promise<{ title: string; body: string; tag: string; silent: boolean | null; data: { id?: string } | null; actions?: { action: string; title: string }[] }[]> };
   dispatchEvent(event: unknown): boolean;
+  /** How many pushes the worker has finished with (counted from the first one delivered here). */
+  pushesHandled?: number;
 }
+declare const PushEvent: { prototype: { waitUntil(work: Promise<unknown>): void } };
 declare const NotificationEvent: new (type: string, init: { notification: unknown; action: string }) => unknown;
 
 export interface PushDevice {
-  /** Sends one push message to the service worker, as the browser would hand it over. */
+  /** Sends one push message to the service worker, as the browser would hand it over, and waits until the worker has finished with it. */
   deliver(payload: Payload): Promise<void>;
   /** What is on screen now, newest last. */
   onScreen(): Promise<OnScreen[]>;
@@ -94,7 +97,7 @@ export async function pushDevice(context: BrowserContext, page: Page, server: Te
     return context.serviceWorkers().at(-1)!;
   };
   // A worker the browser has stopped (they idle out) is woken by the next push; a handle to the old one then fails once.
-  const inWorker = async <T>(fn: (arg: unknown) => unknown, arg?: unknown): Promise<T> => {
+  const inWorker = async <T>(fn: (arg: unknown) => T | Promise<T>, arg?: unknown): Promise<T> => {
     let last: unknown;
     for (let i = 0; i < 20; i++) {
       try {
@@ -107,9 +110,27 @@ export async function pushDevice(context: BrowserContext, page: Page, server: Te
     throw last;
   };
 
+  // Chromium can drop a notification when the list is read while it is being shown, so nothing is read until the worker's
+  // own work on the push (what it hands to waitUntil) has finished.
+  const countPushes = (): number => {
+    const scope = self as unknown as WorkerScope;
+    if (scope.pushesHandled === undefined) {
+      scope.pushesHandled = 0;
+      const waitUntil = PushEvent.prototype.waitUntil;
+      PushEvent.prototype.waitUntil = function (work) {
+        waitUntil.call(this, work);
+        const done = () => void (scope.pushesHandled! += 1);
+        void work.then(done, done);
+      };
+    }
+    return scope.pushesHandled;
+  };
+
   return {
     async deliver(payload) {
+      const before = await inWorker(countPushes);
       await cdp.send('ServiceWorker.deliverPushMessage', { origin: server.url, registrationId, data: JSON.stringify(payload) });
+      await expect.poll(() => inWorker(countPushes), { message: 'the service worker never finished with the push' }).toBeGreaterThan(before);
     },
     async onScreen() {
       return inWorker(

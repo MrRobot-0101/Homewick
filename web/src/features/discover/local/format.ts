@@ -1,6 +1,6 @@
 import { format, parseISO } from 'date-fns';
 import type { IsoDate, LocalEvent, LocalEventCategory, LocalEventShowing } from '@homewick/shared';
-import { shortDay } from '../format';
+import { formatMoney, shortDay } from '../format';
 
 export const LOCAL_CATEGORY_LABEL: Record<LocalEventCategory, string> = {
   'food-drink': 'Food & drink',
@@ -89,10 +89,9 @@ export function groupEvents<T extends Pick<LocalEvent, 'categories'>>(events: T[
   return EVENT_GROUP_ORDER.filter((g) => by.has(g)).map((g) => ({ group: g, events: by.get(g)! }));
 }
 
-const money = (n: number) => `£${Number.isInteger(n) ? n : n.toFixed(2)}`;
-
 /** "Free", "£12", "£12–£30", or null when the source gives no price. */
-export function localPrice(e: Pick<LocalEvent, 'free' | 'priceMin' | 'priceMax'>): string | null {
+export function localPrice(e: Pick<LocalEvent, 'free' | 'priceMin' | 'priceMax' | 'currency'>): string | null {
+  const money = (n: number) => formatMoney(n, e.currency);
   if (e.free) return 'Free';
   if (e.priceMin === null) return null;
   if (e.priceMax !== null && e.priceMax > e.priceMin) return `${money(e.priceMin)}–${money(e.priceMax)}`;

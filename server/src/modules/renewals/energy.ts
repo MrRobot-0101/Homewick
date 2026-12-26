@@ -19,7 +19,7 @@ import type {
   EnergyTariff,
   IsoDate,
 } from '@homewick/shared';
-import { badRequest, forbidden, localDate, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, localDate, parse } from '../../core/util.js';
 import { daysBetween, isRealDate } from './advice.js';
 import {
   capRegionName,
@@ -95,6 +95,8 @@ export interface ReferenceSource extends Rates {
   /** Price cap: the last day of its period, and which region / payment type the figures are for. */
   periodTo?: IsoDate | null;
   basis?: string | null;
+  /** Price-cap figures for a period that has not begun: its first day. Shown, but not the cap to compare with yet. */
+  startsOn?: IsoDate;
 }
 
 export interface ComparisonInput {
@@ -113,9 +115,9 @@ const inDays = (n: number): string => (n === 0 ? 'today' : n === 1 ? 'tomorrow' 
 
 const NOT_WHOLE_MARKET = 'It only checks the references listed here, not the whole market.';
 
-/** The price cap's period end, staleness and basis, carried onto its reference (nothing for other references). */
-const capExtras = (s: ReferenceSource): Pick<EnergyReference, 'periodTo' | 'stale' | 'basis'> =>
-  s.source === 'price-cap' ? { periodTo: s.periodTo ?? null, stale: Boolean(s.staleSince), basis: s.basis ?? null } : {};
+/** The price cap's period end, staleness, basis and start, carried onto its reference (nothing for other references). */
+const capExtras = (s: ReferenceSource): Pick<EnergyReference, 'periodTo' | 'stale' | 'basis' | 'startsOn'> =>
+  s.source === 'price-cap' ? { periodTo: s.periodTo ?? null, stale: Boolean(s.staleSince), basis: s.basis ?? null, ...(s.startsOn ? { startsOn: s.startsOn } : {}) } : {};
 
 /** Work out costs, savings and a verdict. Pure: the same inputs always give the same answer. */
 export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = true }: ComparisonInput): EnergyComparison {
@@ -187,7 +189,7 @@ export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = 
     };
   });
 
-  const cap = references.find((r) => r.source === 'price-cap') ?? null;
+  const cap = references.find((r) => r.source === 'price-cap' && !r.startsOn) ?? null;
   const stalePeriod = sources.find((s) => s.source === 'price-cap' && s.staleSince)?.staleSince ?? null;
   const capStale = stalePeriod !== null;
   const best = references.filter((r) => r.source !== 'price-cap').sort((a, b) => b.saving - a.saving)[0] ?? null;
@@ -226,7 +228,7 @@ export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = 
     // Only an out-of-date cap to go by: never sound sure.
     sentences.push(`Homewick’s price cap figures are for ${stalePeriod}, which has ended, so it cannot tell whether your tariff is still good value.`);
     sentences.push('Check the current cap on Ofgem’s site or a comparison site (an admin can update Homewick’s figures on this page).');
-  } else if (references.length) {
+  } else if (references.some((r) => !r.startsOn)) {
     sentences.push('Nothing Homewick can see clearly beats your current tariff, so there is no need to do anything.');
     sentences.push(NOT_WHOLE_MARKET);
   } else {
@@ -276,6 +278,13 @@ export const capRowId = (periodFrom: IsoDate, region: string, paymentType: Energ
 export function capPeriodLabel(from: IsoDate, to: IsoDate): string {
   const m = (d: IsoDate) => MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3);
   return from.slice(0, 4) === to.slice(0, 4) ? `${m(from)}–${m(to)} ${to.slice(0, 4)}` : `${m(from)} ${from.slice(0, 4)}–${m(to)} ${to.slice(0, 4)}`;
+}
+
+/** The calendar quarter a date falls in: the period one set of price-cap figures runs for. */
+export function quarterOf(date: IsoDate): { from: IsoDate; to: IsoDate } {
+  const year = date.slice(0, 4);
+  const q = Math.floor((Number(date.slice(5, 7)) - 1) / 3);
+  return { from: `${year}-${['01', '04', '07', '10'][q]}-01`, to: `${year}-${['03-31', '06-30', '09-30', '12-31'][q]}` };
 }
 
 /** Built-in seed rows: the shipped periods, Great Britain average, Direct Debit. */
@@ -498,6 +507,10 @@ const KEY_CAP_HISTORY = 'energy.cap.history';
 const KEY_CAP_SETTINGS = 'energy.cap.settings';
 const KEY_CAP_FEED = 'energy.cap.feed';
 const CAP_HISTORY_MAX = 200;
+/** Figures from the file are kept for periods that ended no longer ago than this, and that start no further ahead. */
+const CAP_KEEP_DAYS = 2 * 366;
+/** The most periods × regions × ways of paying kept from the file. */
+export const CAP_FETCHED_MAX = 1_000;
 
 interface CapSettings {
   feedUrl: string;
@@ -545,6 +558,8 @@ const capOverrideSchema = z
 /** Supplier prices are refetched after a day; a forced refresh is allowed after ten minutes. */
 export const SUPPLIER_TTL_MS = 24 * 60 * 60_000;
 export const SUPPLIER_MIN_REFRESH_MS = 10 * 60_000;
+/** After a fetch that failed, the button may try again this soon: the connection is often back by then. */
+const SUPPLIER_FAILED_PAUSE_MS = 60_000;
 /** Older than this and cached supplier prices are no longer shown at all. */
 export const SUPPLIER_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 /** After a failed fetch, leave the supplier alone for a while. */
@@ -573,6 +588,8 @@ interface StoredManual extends Rates {
   url: string | null;
   /** True when these are the current price-cap figures, typed in to replace the bundled ones. */
   isPriceCap: boolean;
+  /** Price-cap figures: the first day of the quarter they are for, when the form asked. */
+  periodFrom?: IsoDate | null;
 }
 
 interface StoredSupplier {
@@ -628,6 +645,7 @@ const manualSchema = z.object({
     .nullable()
     .optional(),
   isPriceCap: z.boolean().optional(),
+  periodFrom: isoDate.nullable().optional(),
 });
 
 function requirePairs(r: { electricityUnitRate: number | null; electricityStandingCharge: number | null; gasUnitRate: number | null; gasStandingCharge: number | null }) {
@@ -729,12 +747,24 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     };
   }
 
-  /** Store fetched rows, writing a history line for each figure that changed. Synchronous, so atomic. */
-  function applyFetchedCap(rows: ParsedCapRow[], at: string): void {
+  /** A row without its fetched figures: typed-in ones stay, and a row with nothing left goes. */
+  function dropFetched(stored: Record<string, StoredCapRow>, id: string): void {
+    delete stored[id].fetched;
+    if (!Object.keys(stored[id].manual ?? {}).length) delete stored[id];
+  }
+
+  /**
+   * Store fetched rows, writing a history line for each figure that changed. Synchronous, so atomic.
+   * Returns how many rows of the file were kept: periods long past or far ahead are left out.
+   */
+  function applyFetchedCap(rows: ParsedCapRow[], at: string): number {
     const stored = capStored();
     const seed = builtInCapRows();
     const changes: EnergyPriceCapChange[] = [];
-    for (const r of rows) {
+    const earliest = addDays(today(), -CAP_KEEP_DAYS);
+    const latest = addDays(today(), CAP_KEEP_DAYS);
+    const near = rows.filter((r) => r.periodTo >= earliest && r.periodFrom <= latest);
+    for (const r of near) {
       const id = capRowId(r.periodFrom, r.region, r.paymentType);
       const prev = stored[id];
       const before = baseFigures(prev?.fetched, seed[id]?.builtIn);
@@ -744,35 +774,58 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       }
       stored[id] = { ...(prev ?? {}), periodFrom: r.periodFrom, periodTo: r.periodTo, label: r.label, region: r.region, paymentType: r.paymentType, fetched: { ...r.figures, at } };
     }
+    // Old periods go; if there are still too many, this file's own come first, newest first.
+    for (const [id, row] of Object.entries(stored)) if (row.fetched && row.periodTo < earliest) dropFetched(stored, id);
+    const inFile = new Set(near.map((r) => capRowId(r.periodFrom, r.region, r.paymentType)));
+    Object.entries(stored)
+      .filter(([, row]) => row.fetched)
+      .sort(([a, x], [b, y]) => Number(inFile.has(b)) - Number(inFile.has(a)) || y.periodFrom.localeCompare(x.periodFrom))
+      .slice(CAP_FETCHED_MAX)
+      .forEach(([id]) => dropFetched(stored, id));
     kv.set(KEY_CAP_ROWS, stored, at);
     addCapHistory(changes);
+    return near.length;
   }
 
-  let capInFlight: Promise<boolean> | null = null;
+  /** The file they came from is no longer the one set: its figures go, typed-in and built-in ones stay. */
+  function forgetFetchedCap(): void {
+    const stored = capStored();
+    for (const [id, row] of Object.entries(stored)) if (row.fetched) dropFetched(stored, id);
+    kv.set(KEY_CAP_ROWS, stored, state.now().toISOString());
+  }
+
+  let capInFlight: { url: string; done: Promise<boolean> } | null = null;
   async function fetchPriceCap(): Promise<boolean> {
-    if (capInFlight) return capInFlight;
     const url = capSettings().feedUrl;
     if (!url) return false;
-    capInFlight = (async () => {
+    if (capInFlight?.url === url) return capInFlight.done;
+    const done = (async () => {
       const startedAt = state.now().toISOString();
+      /** The address was changed or removed while this one was being read: what it says no longer counts. */
+      const superseded = () => state.closed || capSettings().feedUrl !== url;
       try {
-        const { rows, skipped } = await fetchCapFile(url);
-        if (state.closed) return false;
+        const file = await fetchCapFile(url);
+        if (superseded()) return false;
         const at = state.now().toISOString();
-        applyFetchedCap(rows, at);
-        kv.set(KEY_CAP_FEED, { lastAttemptAt: startedAt, lastSuccessAt: at, lastError: null, lastCount: rows.length } satisfies CapFeedStatus, at);
+        const kept = applyFetchedCap(file.rows, at);
+        const skipped = file.skipped;
+        kv.set(KEY_CAP_FEED, { lastAttemptAt: startedAt, lastSuccessAt: at, lastError: null, lastCount: kept } satisfies CapFeedStatus, at);
         app.services.health?.report('energy-reference', {
           label: 'Energy price cap figures',
-          status: skipped ? 'warning' : 'ok',
+          status: skipped || !kept ? 'warning' : 'ok',
           ok: true,
           verified: false,
-          message: skipped ? `Read ${rows.length} price-cap figures; ${skipped} could not be used` : `Read ${rows.length} price-cap figures`,
-          detail: { rows: rows.length, skipped },
+          message: !kept
+            ? 'The price-cap file has no figures for recent or coming periods'
+            : skipped
+              ? `Read ${kept} price-cap figures; ${skipped} could not be used`
+              : `Read ${kept} price-cap figures`,
+          detail: { rows: kept, skipped },
         });
         renewalsChanged(app);
         return true;
       } catch (err) {
-        if (state.closed) return false;
+        if (superseded()) return false;
         const message = err instanceof Error ? err.message : 'Could not read the price-cap file';
         const prev = capFeed();
         kv.set(KEY_CAP_FEED, { ...prev, lastAttemptAt: startedAt, lastError: message } satisfies CapFeedStatus, state.now().toISOString());
@@ -788,10 +841,11 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
         renewalsChanged(app);
         return false;
       } finally {
-        capInFlight = null;
+        if (capInFlight?.url === url) capInFlight = null;
       }
     })();
-    return capInFlight;
+    capInFlight = { url, done };
+    return done;
   }
 
   app.scheduler.every(
@@ -814,8 +868,16 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     const gb = inGreatBritain();
 
     // (1) The price cap: the family's own up-to-date figures if they have typed them in as a reference,
-    // else Homewick's stored reference data (built-in, fetched or corrected by an admin).
-    const cap = gb && !manual?.isPriceCap ? currentCap(on) : null;
+    // else Homewick's stored reference data (built-in, fetched or corrected by an admin). Typed-in figures are
+    // for the quarter chosen with them, else the one they were entered in: until it begins the stored data stays
+    // the cap, and after it ends a newer stored period takes over, once it has started.
+    const stored = gb ? currentCap(on) : null;
+    const typedFor = manual?.isPriceCap ? (manual.periodFrom ?? manual.asOf) : null;
+    const typed = typedFor ? quarterOf(typedFor) : null;
+    const typedEnded = typed !== null && on > typed.to;
+    const startsOn = typed !== null && on < typed.from ? typed.from : null;
+    const replaced = typedEnded && stored !== null && stored.row.periodFrom <= on && stored.row.periodTo > typed.to;
+    const cap = !manual?.isPriceCap || replaced || startsOn ? stored : null;
     if (cap) {
       const row = cap.row;
       list.push({
@@ -856,7 +918,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     }
 
     // (3) A reference typed in by the family: a quote, or the current cap figures.
-    if (manual) {
+    if (manual && !replaced) {
       list.push({
         id: 'manual',
         name: manual.name,
@@ -867,6 +929,8 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
         gasStandingCharge: manual.gasStandingCharge,
         asOf: manual.asOf,
         url: manual.url ?? (manual.isPriceCap ? PRICE_CAP_SOURCE_URL : null),
+        ...(typedEnded ? { periodTo: typed.to, staleSince: capPeriodLabel(typed.from, typed.to) } : {}),
+        ...(startsOn ? { startsOn } : {}),
       });
     }
     return { list, checkedAt };
@@ -902,6 +966,8 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     const nowMs = state.now().getTime();
     if (cached && nowMs - new Date(cached.updatedAt).getTime() < maxAgeMs) return false;
     if (inFlight) return inFlight;
+    // A failed fetch stores no prices to age, so it has a short pause of its own.
+    if (lastFailureAt && nowMs - lastFailureAt < SUPPLIER_FAILED_PAUSE_MS) return false;
     inFlight = (async () => {
       try {
         const snapshot = await fetchSupplierTariffs(await region(), state.now());
@@ -974,6 +1040,8 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
 
   app.put('/api/energy/references/manual', { config: { adult: true } }, async (req): Promise<EnergyReference> => {
     const input = parse(manualSchema, req.body);
+    const period = input.isPriceCap && input.periodFrom ? quarterOf(input.periodFrom) : null;
+    if (period && period.from > addDays(quarterOf(today()).to, 1)) throw badRequest('periodFrom: choose this quarter or the next one');
     const stored: StoredManual = {
       name: input.name,
       electricityUnitRate: input.electricityUnitRate,
@@ -984,6 +1052,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       asOf: input.asOf ?? today(),
       url: input.url ?? null,
       isPriceCap: input.isPriceCap ?? false,
+      periodFrom: period?.from ?? null,
     };
     requirePairs(stored);
     kv.set(KEY_MANUAL, stored, state.now().toISOString());
@@ -1015,9 +1084,13 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     if (next.feedEnabled && !next.feedUrl) throw badRequest('Enter the price-cap file’s web address before switching automatic updates on');
     const urlChanged = next.feedUrl !== capSettings().feedUrl;
     kv.set(KEY_CAP_SETTINGS, next, state.now().toISOString());
-    if (urlChanged) kv.set(KEY_CAP_FEED, CAP_FEED_EMPTY, state.now().toISOString());
+    if (urlChanged) {
+      kv.set(KEY_CAP_FEED, CAP_FEED_EMPTY, state.now().toISOString());
+      forgetFetchedCap();
+    }
     if (input.feedEnabled === false || (input.feedUrl !== undefined && !next.feedUrl)) {
-      app.services.health?.report('energy-reference', { label: 'Energy price cap figures', status: 'off', ok: true, verified: false, message: 'Automatic price-cap updates are off; Homewick uses its own and typed-in figures' });
+      const uses = next.feedUrl ? 'keeps the figures it has' : 'uses its own and typed-in figures';
+      app.services.health?.report('energy-reference', { label: 'Energy price cap figures', status: 'off', ok: true, verified: false, message: `Automatic price-cap updates are off; Homewick ${uses}` });
     }
     renewalsChanged(app);
     return priceCap();

@@ -125,6 +125,8 @@ export interface PlanAssumption {
   label: string;
   value: string;
   source: 'you' | 'profile' | 'settings' | 'calendar' | 'default';
+  /** The part of `value` the person said themselves, when the rest came from their profile. */
+  said?: string;
 }
 
 /** Asked only when the answer changes the result materially. */
@@ -189,6 +191,8 @@ export interface PlanStopDetails {
   /** Provider rights: may this stop's details go to an AI provider or be read aloud? */
   aiAllowed: boolean;
   speechAllowed: boolean;
+  /** The show named in this stop's "check the time" line may be named to an AI provider. Left out: it may not. */
+  showAiAllowed?: boolean;
   /**
    * The Discover listing this stop is (0.9.4): its event id, so the app can show the provider's own card (title,
    * times, price and credit, verbatim) wherever the plan appears. Null for places and ideas.
@@ -236,8 +240,8 @@ export interface PlanOption {
   stops: PlanStop[];
   money: PlanMoney;
   weather: PlanWeather | null;
-  /** An indoor alternative for the main stop, when the plan is outdoors. */
-  rainyAlternative: { placeId: string; title: string } | null;
+  /** An indoor alternative for the main stop, when the plan is outdoors. `aiAllowed` left out: an AI provider is not told its name. */
+  rainyAlternative: { placeId: string; title: string; aiAllowed?: boolean } | null;
   /** What still needs checking, most important first. */
   checks: string[];
   /** Things that make the plan uncertain (estimated travel, unknown parking, stale forecast). */
@@ -297,11 +301,20 @@ export interface Plan {
   checkedAt: IsoDateTime;
   /** Where the data came from, for the source note at the bottom of a plan. */
   sources: { id: string; label: string; attribution: string | null }[];
+  /** What the person looking has said about how it went (only ever their own answer), or null when they have not. */
+  myFeedback?: { outcome: PlanFeedbackOutcome; verdict: PlanFeedbackVerdict | null; reasons: PlanFeedbackReason[]; memory: string } | null;
+  /** Whether "How did it go?" applies, once the day has come: not for a plan cancelled with its Cancel button. */
+  feedbackOpen?: boolean;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
 
-export type PlanRequestPatch = Partial<Omit<PlanRequest, 'requirements'>> & { requirements?: Partial<PlanRequirements> };
+export type PlanRequestPatch = Partial<Omit<PlanRequest, 'requirements' | 'origin' | 'transport'>> & {
+  requirements?: Partial<PlanRequirements>;
+  /** null goes back to home, or to the usual way of getting there. */
+  origin?: PlanRequest['origin'] | null;
+  transport?: PlanRequest['transport'] | null;
+};
 
 export interface PlanStartInput {
   /** A sentence ("Saturday, two of us, £60 all in…") or the short form, or both (the form wins where both say something). */
@@ -390,7 +403,8 @@ export type PlanFeedbackReason = 'too-expensive' | 'too-far' | 'too-busy' | 'wea
 
 export interface PlanFeedbackInput {
   outcome: PlanFeedbackOutcome;
-  verdict?: PlanFeedbackVerdict;
+  /** For the verdict, reasons, memory and album: left out keeps what was said before; null or "" takes it back. */
+  verdict?: PlanFeedbackVerdict | null;
   reasons?: PlanFeedbackReason[];
   /** Optional memory, kept with the plan for Remember when (never shared automatically). */
   memory?: string;

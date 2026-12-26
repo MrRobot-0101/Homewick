@@ -90,11 +90,25 @@ function agenda(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore
       if (list) list.push(r);
       else byRecipient.set(key, [r]);
     }
-    for (const [key, list] of byRecipient) {
+    // Each grown-up is told about the ideas they can see, so one kept from them changes nothing for them.
+    const audiences: { key: string; list: GiftRow[]; to: Set<ID> }[] = [];
+    for (const [key, all] of byRecipient) {
+      const seen = new Map<string, { key: string; list: GiftRow[]; to: Set<ID> }>();
+      for (const id of adults) {
+        const list = all.filter((r) => gifts.canSee(r, toViewer({ role: 'adult', memberId: id })));
+        if (!list.length) continue;
+        const ids = list.map((r) => r.id).join();
+        const found = seen.get(ids);
+        if (found) found.to.add(id);
+        else seen.set(ids, { key, list, to: new Set([id]) });
+      }
+      audiences.push(...seen.values());
+    }
+    for (const { key, list, to } of audiences) {
       const first = list[0];
       const name = (first.recipient_type === 'person' ? persons : members).get(first.recipient_id)?.name;
       if (!name) continue;
-      const hidden = new Set<ID>();
+      const hidden = new Set<ID>([...adults].filter((id) => !to.has(id)));
       if (first.recipient_type === 'member') hidden.add(first.recipient_id);
       for (const r of list) {
         for (const id of jsonStrings(r.hidden_from)) hidden.add(id);
@@ -327,6 +341,7 @@ const mod: HomewickModule = {
       view: gifts.view,
       viewAll: gifts.viewAll,
       onOccasionDeleted: gifts.forgetOccasion,
+      onOccasionYearChanged: gifts.moveYear,
       onPersonDeleted: gifts.forgetPerson,
       notes,
       snapshotLinks: gifts.snapshotLinks,
@@ -350,12 +365,13 @@ const mod: HomewickModule = {
       // only by a grown-up who can see it or by the child whose own idea it is.
       files.guard(GIFT_FILES, (_ownerType, ownerId, viewer, access) => (access === 'write' ? gifts.canChangeFiles(ownerId, viewer) : gifts.canSeeId(ownerId, viewer)), { childrenMayChange: true });
       // Bucket-list photos: everyone can look; a grown-up or the child who suggested it can change them.
-      files.guard(BUCKET_FILES, (_ownerType, ownerId, viewer, access) => access === 'read' || bucket.canChangeFiles(ownerId, viewer), { childrenMayChange: true });
+      // Those of an item in Recently deleted wait with it.
+      files.guard(BUCKET_FILES, (_ownerType, ownerId, viewer, access) => bucket.exists(ownerId) && (access === 'read' || bucket.canChangeFiles(ownerId, viewer)), { childrenMayChange: true });
     });
     const search = registerSearch(app, { occasions, gifts, wishlists, bucket, dates, notes });
 
     // Recently deleted (occasions, presents, wishlist items, date ideas) and the household search.
-    setUpPlatform(app, [...occasionRoutes.trashHandlers(), ...gifts.trashHandlers(), ...wishlists.trashHandlers(), ...dates.trashHandlers()], search);
+    setUpPlatform(app, [...occasionRoutes.trashHandlers(), ...gifts.trashHandlers(), ...wishlists.trashHandlers(), ...dates.trashHandlers(), ...bucket.trashHandlers()], search);
 
     app.registry.agenda('occasions', (from, to) => agenda(app, occasions, gifts, bucket, from, to));
     app.registry.costs('occasions', () => costs(app, occasions, gifts));

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Conversation, ID } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { Button, EmptyState, IconButton, LoadingBlock, Modal, confirmDialog, toast, toastError } from '../../ui';
 import { Ember } from './Ember';
 import { assistantKeys, timeAgo, useNow } from './data';
@@ -67,7 +67,7 @@ export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeleted
 
       {list.isPending ? (
         <LoadingBlock label="Fetching your chats…" />
-      ) : list.isError ? (
+      ) : readFailed(list) ? (
         <EmptyState
           title="Couldn't load your conversations"
           body={list.error instanceof Error ? list.error.message : undefined}

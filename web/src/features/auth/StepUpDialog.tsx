@@ -18,6 +18,7 @@ import { ArrowLeft, LockKeyhole } from 'lucide-react';
 import { PIN_RULES, type ApiError, type Member, type StepUpGrant } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { noteChange } from '../../lib/freshness';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, Modal, TextInput } from '../../ui';
 import { PinPad, hasTouch } from './PinPad';
@@ -43,6 +44,8 @@ async function send<T>(method: string, path: string, headers: Record<string, str
   } catch {
     throw new ApiRequestError(0, 'offline', "Can't reach Homewick — check your connection");
   }
+  // Every call made this way is a change (see lib/freshness).
+  if (res.ok) noteChange(path);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let data: unknown;

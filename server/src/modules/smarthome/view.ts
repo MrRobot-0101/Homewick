@@ -198,13 +198,16 @@ function matchQuestions(rt: Runtime, memberId: ID | null): NonNullable<SmartHome
   });
 }
 
-/** Only people matched to someone in the household are ever shown, and only once that person has switched it on themselves. */
+/**
+ * Only people matched to someone in the household are ever shown, and only once that person has switched it on themselves.
+ * What they agreed to show is whether they are in, or where: not since when.
+ */
 function buildPresence(rt: Runtime, memberIds: Set<ID>): SmartPresence[] {
   const shown = rt.store.presenceShown();
   return rt.store
     .things()
     .filter((t): t is Thing & { memberId: ID } => t.kind === 'person' && rt.visible(t) && t.memberId !== null && memberIds.has(t.memberId) && shown.has(t.memberId))
-    .map((t) => ({ id: t.id, name: t.name, memberId: t.memberId, ...readPerson(rt.stateOf(t)) }))
+    .map((t) => ({ id: t.id, name: t.name, memberId: t.memberId, ...readPerson(rt.stateOf(t)), since: null }))
     .sort((a, b) => Number(b.home === true) - Number(a.home === true) || a.name.localeCompare(b.name));
 }
 

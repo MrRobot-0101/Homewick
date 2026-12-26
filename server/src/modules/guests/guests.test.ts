@@ -2,7 +2,7 @@ import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
 import type { CalendarEvent, EventOccurrence, Guest, TripBooking, TripDetail } from '@homewick/shared';
-import { downloadExport, createTestApp, type TestApp } from '../../test/helpers.js';
+import { downloadExport, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { as, displayCookie, join, type Person } from '../../test/scenario-kit.js';
 import { buildIcs } from '../calendar/ics.js';
 import { calendarHooks } from '../calendar/hooks.js';
@@ -202,7 +202,7 @@ describe('event places', () => {
     const nan = await guest('Nanny Plum');
     await makeEvent({ place: PLACE, guestIds: [nan.id], booking: { total: 123.45, split: 'equal', shares: [{ guestId: nan.id }] } });
     await makeEvent({ title: 'No place' });
-    const info = (await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body;
+    const info = (await t.api<{ icsUrl: string }>('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN })).body;
     const res = await t.app.inject({ method: 'GET', url: new URL(info.icsUrl).pathname });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('GEO:51.186312;-2.266316');

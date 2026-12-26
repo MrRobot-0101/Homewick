@@ -132,6 +132,8 @@ describe('local events routes', () => {
   });
 
   const get = (url: string, cookie?: string) => t.app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
+  /** Household links are made by an admin with their PIN; reading the page never makes one. */
+  const makeLinks = async () => expect((await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).status).toBe(200);
 
   it('lists upcoming events, searchable and filterable, with the same show from two sources once', async () => {
     const all = await t.api('GET', '/api/discover/local');
@@ -221,6 +223,9 @@ describe('local events routes', () => {
   });
 
   it('household and category feeds need the household token; rotating it kills the old links', async () => {
+    expect((await t.api('GET', '/api/discover/feeds')).body).toMatchObject({ household: [], extra: [], householdOff: true });
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM discover_feed_tokens').get()).toEqual({ n: 0 });
+    await makeLinks();
     const feeds = (await t.api('GET', '/api/discover/feeds')).body;
     const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, '');
     const main = path(feeds.household[0].url);
@@ -273,6 +278,7 @@ describe('local events routes', () => {
   });
 
   it('replaces the household links when an admin is removed or stops being one, and tells the others', async () => {
+    await makeLinks();
     const kim = await t.addMember({ name: 'Kim', role: 'admin' });
     const lee = await t.addMember({ name: 'Lee', role: 'admin' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
@@ -300,6 +306,77 @@ describe('local events routes', () => {
     await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'admin', parentPin: TEST_PIN });
     await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'adult', parentPin: TEST_PIN });
     expect((await t.api('GET', '/api/discover/feeds')).body.householdOff).toBe(true);
+  });
+
+  it('switches off the personal link of someone who stops being an admin', async () => {
+    const lee = await t.addMember({ name: 'Lee', role: 'admin' });
+    const theirs = 'L'.repeat(32);
+    t.app.db.prepare(`INSERT INTO discover_feed_tokens (token, kind, member_id, created_at) VALUES (?, 'member', ?, ?)`).run(theirs, lee.member.id, new Date().toISOString());
+    expect((await get(`/ical/discover/${theirs}/me.ics`)).statusCode).toBe(200);
+    expect((await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'adult', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await get(`/ical/discover/${theirs}/me.ics`)).statusCode).toBe(404);
+  });
+
+  it('with Discover switched off the links answer nothing, and can still be seen and switched off', async () => {
+    await makeLinks();
+    const made = (await t.api('POST', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).body;
+    const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, '');
+    const urls = [path(made.household[0].url), path(made.personal.url)];
+    await t.api('PATCH', '/api/settings', { disabledModules: ['discover'] });
+    for (const url of urls) expect((await get(url)).statusCode).toBe(404);
+    expect((await t.api('GET', '/api/discover/feeds/links')).body.household.on).toBe(true);
+    expect((await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).status).toBe(404);
+    // Switched back on, they work again; switched off while the area was off, they stay off.
+    await t.api('PATCH', '/api/settings', { disabledModules: [] });
+    for (const url of urls) expect((await get(url)).statusCode).toBe(200);
+    await t.api('PATCH', '/api/settings', { disabledModules: ['discover'] });
+    expect((await t.api('DELETE', '/api/discover/feeds/household', { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await t.api('DELETE', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).status).toBe(200);
+    await t.api('PATCH', '/api/settings', { disabledModules: [] });
+    for (const url of urls) expect((await get(url)).statusCode).toBe(404);
+  });
+
+  it('a child cannot save, hide or add an adults-only listing', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const le = localEventsOf(t.app)!;
+    const today = localDate('Europe/London');
+    createEventIngest({ store: le.service.store, timezone: le.service.tz }).ingest(
+      [{ sourceEventId: 'late', title: 'Late Night Revue', url: 'https://events.example/late', allDay: false, start: '2027-02-05T22:00', ageMin: 18 }],
+      { sourceId: 'club', label: 'Club', priority: 1, complete: false, notModified: false, at: new Date(), window: { from: today, to: addDays(today, 366), fromUtc: new Date(`${today}T00:00:00Z`), toUtc: new Date(`${addDays(today, 367)}T00:00:00Z`) } },
+    );
+    const id = (await t.api('GET', '/api/discover/local?q=revue')).body.events[0].id;
+    const asFinn = (method: 'PUT' | 'POST', url: string, payload: object) => t.app.inject({ method, url, headers: { cookie: finn.cookie }, payload });
+    for (const mark of ['saved', 'hidden']) expect((await asFinn('PUT', `/api/discover/local/${id}/${mark}`, { on: true })).statusCode).toBe(404);
+    expect((await asFinn('POST', `/api/discover/local/${id}/calendar`, {})).statusCode).toBe(404);
+    expect((await t.api('GET', '/api/events?from=2027-02-05&to=2027-02-05')).body).toEqual([]);
+    expect((await t.api('POST', `/api/discover/local/${id}/calendar`, {})).status).toBe(200);
+  });
+
+  it('a wall display gets no home name, and distances that do not give the home away', async () => {
+    const display = await displayCookie(t);
+    await t.api('PUT', '/api/discover/prefs', { home: { label: '1 Made-up Lane', latitude: 52.2123, longitude: -1.2123 } });
+    const prefs = (await get('/api/discover/prefs', display)).json();
+    expect(prefs.home).toMatchObject({ label: '', latitude: null, longitude: null });
+    const near = async () => (await get('/api/discover/local', display)).json().events.map((e: { id: string; distanceKm: number | null }) => [e.id, e.distanceKm]);
+    const first = await near();
+    // Moving home a little, inside the same grid square, changes nothing a display can see.
+    await t.api('PUT', '/api/discover/prefs', { home: { label: 'Larkmoor', latitude: 52.1876, longitude: -1.1877 } });
+    expect(await near()).toEqual(first);
+  });
+
+  it('does not show a price in euros as pounds, or hold it to a limit in pounds', async () => {
+    await makeLinks();
+    const le = localEventsOf(t.app)!;
+    const today = localDate('Europe/London');
+    createEventIngest({ store: le.service.store, timezone: le.service.tz }).ingest(
+      [{ sourceEventId: 'eur', title: 'Harbour Lights', url: 'https://events.example/harbour', allDay: false, start: '2027-02-05T19:00', priceMin: 30, currency: 'EUR' }],
+      { sourceId: 'quay', label: 'Quay', priority: 1, complete: false, notModified: false, at: new Date(), window: { from: today, to: addDays(today, 366), fromUtc: new Date(`${today}T00:00:00Z`), toUtc: new Date(`${addDays(today, 367)}T00:00:00Z`) } },
+    );
+    const url = (await t.api('GET', '/api/discover/feeds')).body.household[0].url.replace(/^https?:\/\/[^/]+/, '');
+    expect(unfold((await get(url)).body)).toContain('Price: from €30.00');
+    await t.api('PUT', '/api/discover/prefs/me', { maxPrice: 40 });
+    const mine = (await t.api('POST', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).body.personal.url.replace(/^https?:\/\/[^/]+/, '');
+    expect(unfold((await get(mine)).body)).not.toContain('Harbour Lights');
   });
 
   it('only admins see or change feed links; an admin can switch off anyone’s personal link', async () => {

@@ -10,6 +10,7 @@ import { isLiveOrigin, livePage, LIVE_PRICE_MAX_AGE_DAYS } from './prices.js';
 import type { OfferRow, PriceCheckRow } from './store.js';
 
 export const NOT_CHECKED_NOTE = 'Needs confirmation – standard price not checked';
+export const UNIT_NOT_STATED_NOTE = 'Needs confirmation – the offer does not say whether the price is per person';
 
 const ORIGIN_WORDS: Record<string, string> = {
   household: 'entered by the household',
@@ -51,14 +52,15 @@ export function perPerson(offer: Pick<OfferRow, 'discountedPrice' | 'pricePer' |
   if (offer.free) return 0;
   if (offer.discountedPrice == null) return null;
   if (offer.pricePer === 'group') return offer.groupSize ? offer.discountedPrice / offer.groupSize : null;
-  return offer.discountedPrice;
+  return offer.pricePer === 'person' ? offer.discountedPrice : null;
 }
 
 export function savingCheck(offer: OfferRow, checks: PriceCheckRow[], dayLabel: (iso: string) => string, now = new Date()): OfferSavingCheck {
   const check = matchPriceCheck(offer, checks, now);
   const each = perPerson(offer);
   if (!check || each === null) {
-    return { status: 'not-checked', standardPrice: null, standardPriceSource: null, standardPriceUrl: null, checkedAt: null, note: NOT_CHECKED_NOTE };
+    const note = check && offer.discountedPrice !== null && !offer.pricePer ? UNIT_NOT_STATED_NOTE : NOT_CHECKED_NOTE;
+    return { status: 'not-checked', standardPrice: null, standardPriceSource: null, standardPriceUrl: null, checkedAt: null, note };
   }
   const where = originWords(check);
   const base = { standardPrice: check.price, standardPriceSource: `${check.label} (${where})`, standardPriceUrl: check.url || null, checkedAt: check.checkedAt };

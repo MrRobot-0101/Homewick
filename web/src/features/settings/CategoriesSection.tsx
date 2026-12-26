@@ -2,7 +2,7 @@ import { useCallback, useId, useMemo, useState, type CSSProperties, type FormEve
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import type { Category, CategoryInput } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { Button, ColorPicker, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, Modal, SWATCHES, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, Panel } from './components';
@@ -78,8 +78,8 @@ export function CategoriesSection() {
         <Panel>
           {query.isLoading ? (
             <LoadingBlock />
-          ) : query.isError ? (
-            <ErrorNote message={query.error.message} onRetry={() => query.refetch()} />
+          ) : readFailed(query) ? (
+            <ErrorNote message={query.error?.message} onRetry={() => query.refetch()} />
           ) : categories.length === 0 ? (
             <EmptyState
               icon={<Tags size={40} />}

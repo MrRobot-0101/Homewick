@@ -73,7 +73,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const submit = () => {
     const message = text.trim();
     if (!message || busy) return;
-    stopDictation();
+    // What was heard has been sent: a late last result must not put it back in the box.
+    const rec = recognition.current;
+    if (rec) {
+      rec.onresult = null;
+      rec.abort();
+    }
     onSend(message);
     setText('');
   };

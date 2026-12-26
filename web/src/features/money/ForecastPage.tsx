@@ -320,7 +320,7 @@ export function ForecastPage() {
                         </div>
                         {f.totalEveryday > 0 && (
                           <p className="money-quiet">
-                            Plus {gbp0(f.totalEveryday)} of everyday spending from your budgets ({gbp0(f.totalEveryday / f.months.length)} a month).
+                            Plus {gbp0(f.totalEveryday)} of everyday spending from your budgets (about {gbp0(f.totalEveryday / f.months.length)} a month).
                           </p>
                         )}
                       </Card>

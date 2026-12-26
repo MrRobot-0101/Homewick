@@ -147,7 +147,11 @@ const EXPECTED: Expected[] = [
   { name: 'weather', configured: (app) => app.settings.get().latitude != null && app.settings.get().longitude != null },
   { name: 'bank-holidays', configured: () => true },
   { name: 'council-bins', configured: (app) => tableHas(app, 'home_council') },
-  { name: 'anthropic', configured: (app) => !!app.settings.get().integrations.anthropicApiKey },
+  // A provider added in Settings → Ember AI keeps its own key (ember_providers); the settings field is then blank.
+  {
+    name: 'anthropic',
+    configured: (app) => !!app.settings.get().integrations.anthropicApiKey || tableHas(app, 'ember_providers', "kind = 'anthropic' AND enabled = 1 AND api_key != ''"),
+  },
   { name: 'push', configured: (app) => tableHas(app, 'push_subscriptions') },
   // Smart home keeps its own address and token (smarthome_kv); the old settings field is usually blank.
   {

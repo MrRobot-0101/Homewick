@@ -139,6 +139,7 @@ export function proposeWeek(input: PlannerInput): { meals: ProposedMeal[]; notes
     .flatMap((date) => input.slots.map((slot) => ({ date, slot })))
     .filter((t) => wanted(t.date, t.slot));
 
+  if (input.days.every((d) => d < input.today)) notes.push('This week is over. Choose this week or a later one.');
   if (!input.recipes.length) notes.push('There are no recipes in the library yet — add a few (the starter set is one tap) and try again.');
   else if (!suitable.length && targets.length) notes.push('None of the recipes in the library suit everyone who is eating. Add some that do, or plan those days by hand.');
   // One person's diet (not an allergy) leaves meals out for everyone: say so, and how to have one anyway.

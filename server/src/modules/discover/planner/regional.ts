@@ -13,6 +13,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { RegionalStatus } from '@homewick/shared';
 import { addDays, localDate } from '../../../core/util.js';
+import { readCapped } from '../safeFetch.js';
 import type { IngestMeta, IngestResult } from '../sources/types.js';
 import type { PlannerPlace } from './model.js';
 import { fromRegionalItem, type RegionalItem } from './places.js';
@@ -23,11 +24,18 @@ export const CONTRACT = 'regional-catalogue/1.0';
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 const TIMEOUT_MS = 8000;
 const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_ERROR_BYTES = 64 * 1024;
+/** The longest a refused request is waited out, whatever the answer asks for. */
+const MAX_RETRY_SECONDS = 6 * 3600;
+const MAX_KEEP_MINUTES = 366 * 1440;
 const MAX_PAGES = 8;
 const MAX_CELLS = 12;
 const REFRESH_MS = 6 * 3_600_000;
 /** How often the client looks for areas that are due (a fetch happens only when one is). */
 export const TICK_MS = 15 * 60_000;
+
+/** The body as text, read only as far as `max` bytes. */
+const bodyText = async (res: Response, max: number): Promise<string> => new TextDecoder().decode(await readCapped(res, max));
 
 export interface CellState {
   fetched_at: string | null;
@@ -170,7 +178,12 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
       } catch {
         continue;
       }
-      const p = fromRegionalItem(item, row.cell === 'local' ? null : (states.get(row.cell) ?? null), t);
+      let p: PlannerPlace | null;
+      try {
+        p = fromRegionalItem(item, row.cell === 'local' ? null : (states.get(row.cell) ?? null), t);
+      } catch {
+        continue; // one item that cannot be read leaves the rest
+      }
       if (!p || p.latitude === null || haversineKm(point, { latitude: p.latitude, longitude: p.longitude! }) > km) continue;
       out.push(p);
     }
@@ -201,7 +214,7 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
 
   async function fetchCell(cell: string, force: boolean): Promise<void> {
     if (!config) return;
-    const state = q.state.get(cell) as (CellState & { etag: string | null }) | undefined;
+    const state = q.state.get(cell) as (CellState & { etag: string | null; expires_at: string | null }) | undefined;
     // "Refresh now" asks at once; the timer only asks when the area is due.
     if (!force && !cellDue(state, Date.now())) return;
     const from = localDate(app.settings.get().timezone);
@@ -211,6 +224,9 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
     let cursor: string | null = null;
     let etag: string | null = null;
     let notModified = false;
+    // "Not changed" does not let anything be kept longer. So the list is only asked for that way while everything
+    // held stays valid until the next check; otherwise it is fetched in full, which starts each cache time again.
+    const unchangedOk = !!state?.etag && !!state.expires_at && Date.parse(state.expires_at) > Date.now() + REFRESH_MS + 2 * TICK_MS;
     try {
       for (let page = 0; page < MAX_PAGES; page++) {
         const params = new URLSearchParams({ from, to, kinds: 'places,events,seasonal', limit: '250' });
@@ -219,27 +235,24 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
           method: 'GET',
           redirect: 'manual',
           signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: { authorization: `Bearer ${config.token}`, accept: 'application/json', 'homewick-contract': CONTRACT, ...(page === 0 && state?.etag ? { 'if-none-match': state.etag } : {}) },
+          headers: { authorization: `Bearer ${config.token}`, accept: 'application/json', 'homewick-contract': CONTRACT, ...(page === 0 && unchangedOk ? { 'if-none-match': state!.etag! } : {}) },
         });
         if (res.status === 304) { notModified = true; break; }
         if (res.status !== 200) {
           let code = 'unavailable';
           let retry: number | null = null;
           try {
-            const e = (await res.json()) as { error?: { code?: string; retryAfterSeconds?: number } };
-            code = typeof e.error?.code === 'string' && e.error.code in BACKOFF ? e.error.code : 'unavailable';
-            retry = typeof e.error?.retryAfterSeconds === 'number' ? e.error.retryAfterSeconds : null;
+            const e = JSON.parse(await bodyText(res, MAX_ERROR_BYTES)) as { error?: { code?: string; retryAfterSeconds?: number } };
+            code = typeof e.error?.code === 'string' && Object.hasOwn(BACKOFF, e.error.code) ? e.error.code : 'unavailable';
+            const asked = e.error?.retryAfterSeconds;
+            if (typeof asked === 'number' && Number.isFinite(asked) && asked > 0) retry = Math.min(asked, MAX_RETRY_SECONDS);
           } catch { /* not JSON */ }
           // A relay in between (the Homewick Cloud uplink) may answer with only a Retry-After header: honour it.
           const header = Number(res.headers.get('retry-after'));
-          if (retry === null && Number.isFinite(header) && header > 0) retry = Math.min(header, 6 * 3600);
+          if (retry === null && Number.isFinite(header) && header > 0) retry = Math.min(header, MAX_RETRY_SECONDS);
           throw Object.assign(new Error(code), { code, retry });
         }
-        const len = Number(res.headers.get('content-length') ?? 0);
-        if (len > MAX_BYTES) throw Object.assign(new Error('unavailable'), { code: 'unavailable' });
-        const text = await res.text();
-        if (text.length > MAX_BYTES) throw Object.assign(new Error('unavailable'), { code: 'unavailable' });
-        const b = JSON.parse(text) as BundlePage;
+        const b = JSON.parse(await bodyText(res, MAX_BYTES)) as BundlePage;
         if (b.contract !== CONTRACT || b.cell !== cell || !Array.isArray(b.items)) throw Object.assign(new Error('unavailable'), { code: 'unavailable' });
         if (page === 0) etag = res.headers.get('etag');
         items.push(...b.items.slice(0, 500));
@@ -249,19 +262,23 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
       }
       const at = now();
       if (notModified) {
-        q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: at.toISOString(), expires_at: null, stale_after: (q.state.get(cell) as { stale_after: string | null } | undefined)?.stale_after ?? null, last_error: null, next_try_at: null });
+        q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: at.toISOString(), expires_at: state?.expires_at ?? null, stale_after: (q.state.get(cell) as { stale_after: string | null } | undefined)?.stale_after ?? null, last_error: null, next_try_at: null });
       } else {
         const expired = new Set(freshness.filter((f) => f.status === 'expired').map((f) => f.provider));
         const staleAfter = freshness.map((f) => f.staleAfter).sort()[0] ?? null;
         db.transaction(() => {
           q.delCell.run(cell);
+          // When the first of these must go.
+          let firstExpiry: string | null = null;
           for (const i of items) {
-            const minutes = i.rights?.cacheMaxMinutes ?? 0;
+            const minutes = Number(i?.rights?.cacheMaxMinutes ?? 0);
             // Only what the provider lets us keep, and nothing past its hard expiry.
-            if (!minutes || expired.has(i.provider) || typeof i.id !== 'string' || !/^[a-z0-9-]{2,40}:[A-Za-z0-9/_.:-]{1,160}$/.test(i.id)) continue;
-            q.put.run(`r:${cell}:${i.id}`, i.provider, cell, JSON.stringify(i), at.toISOString(), new Date(at.getTime() + minutes * 60_000).toISOString());
+            if (!(minutes > 0) || typeof i.provider !== 'string' || expired.has(i.provider) || typeof i.id !== 'string' || !/^[a-z0-9-]{2,40}:[A-Za-z0-9/_.:-]{1,160}$/.test(i.id)) continue;
+            const expires = new Date(at.getTime() + Math.min(minutes, MAX_KEEP_MINUTES) * 60_000).toISOString();
+            if (!firstExpiry || expires < firstExpiry) firstExpiry = expires;
+            q.put.run(`r:${cell}:${i.id}`, i.provider, cell, JSON.stringify(i), at.toISOString(), expires);
           }
-          q.putState.run({ cell, etag, fetched_at: at.toISOString(), expires_at: null, stale_after: staleAfter, last_error: null, next_try_at: null });
+          q.putState.run({ cell, etag, fetched_at: at.toISOString(), expires_at: firstExpiry, stale_after: staleAfter, last_error: null, next_try_at: null });
         })();
       }
       app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: 'ok', ok: true, message: config.mode === 'shadow' ? 'Fetching (shadow mode: not used for plans yet)' : 'Working', verified: false });
@@ -270,7 +287,7 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
       const retry = (err as { retry?: number | null }).retry;
       const wait = retry ? Math.max(1, Math.ceil(retry / 60)) : BACKOFF[code] ?? 15;
       // Keep the last good fetch time: settings shows when the catalogue last updated even while an area is retrying.
-      q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: state?.fetched_at ?? null, expires_at: null, stale_after: (state as { stale_after?: string | null } | undefined)?.stale_after ?? null, last_error: code, next_try_at: new Date(Date.now() + wait * 60_000).toISOString() });
+      q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: state?.fetched_at ?? null, expires_at: state?.expires_at ?? null, stale_after: (state as { stale_after?: string | null } | undefined)?.stale_after ?? null, last_error: code, next_try_at: new Date(Date.now() + wait * 60_000).toISOString() });
       app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: code === 'unauthorised' || code === 'not_entitled' ? 'error' : 'warning', ok: false, message: `Not available (${code}); using local sources`, verified: false });
     }
   }

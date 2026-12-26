@@ -30,6 +30,19 @@ export interface OpenAiCompatOptions {
   resolve?: EndpointCheck['resolve'];
 }
 
+/** OpenAI's models that think before they answer: the o-series, and GPT-5 onwards other than the "chat" ones. */
+const THINKS = /^(?:ft:)?(?:o\d|gpt-[5-9])(?!.*chat)/i;
+const THINKING_ROOM = 4_000;
+const MOST_WITH_ROOM = 16_000;
+
+/**
+ * The most a model may write for one reply. OpenAI's thinking models count their thinking inside it, so they are
+ * given room for that on top of the reply the admin allows. Worked out before the call is reserved against the
+ * spending limits.
+ */
+export const answerLimit = (kind: EmberProviderKind, model: string, reply: number): number =>
+  kind === 'openai' && THINKS.test(model) ? Math.max(reply, Math.min(reply + THINKING_ROOM, MOST_WITH_ROOM)) : reply;
+
 interface OaToolCall {
   id: string;
   type: 'function';
@@ -123,7 +136,8 @@ export class OpenAiCompatAdapter implements ProviderAdapter {
     const body: Record<string, unknown> = {
       model: request.model,
       messages: toOpenAiMessages(request.system, request.messages),
-      max_tokens: request.maxOutputTokens,
+      // OpenAI's newer models refuse max_tokens; the other compatible servers know only that.
+      ...(this.opts.kind === 'openai' ? { max_completion_tokens: request.maxOutputTokens } : { max_tokens: request.maxOutputTokens }),
       stream,
     };
     if (caps.tools && request.tools?.length) {

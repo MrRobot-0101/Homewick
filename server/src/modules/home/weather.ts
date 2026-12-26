@@ -12,8 +12,8 @@ import { dataFetch } from '../../core/data-proxy.js';
 import type { Migration } from '../../core/types.js';
 import { localDate, nowIso, zonedToUtc } from '../../core/util.js';
 import { providerDefinition } from '../../core/providers/registry.js';
-import { failureReason, fetchJson, isRealDate, isRecord, ProviderError, reportHealth, safeTimezone, warn } from './common.js';
-import { buildMetUrl, parseMetNorway } from './metno.js';
+import { failureReason, fetchJson, isRealDate, isRecord, ProviderError, readJson, reportHealth, safeTimezone, warn } from './common.js';
+import { buildMetUrl, carryToday, parseMetNorway } from './metno.js';
 
 export const weatherMigrations: Migration[] = [
   {
@@ -34,6 +34,8 @@ export const COMMERCIAL_FORECAST_URL = 'https://customer-api.open-meteo.com/v1/f
 export const WEATHER_THROTTLED_MS = 15 * 60_000;
 /** How long a fetched forecast is served without asking the provider again. */
 export const WEATHER_TTL_MS = 30 * 60_000;
+/** The longest a provider's `Expires` is taken at its word, counted from when the forecast was fetched. */
+export const WEATHER_MAX_HOLD_MS = 6 * 3_600_000;
 /** After a failed fetch, wait this long before trying again (stale data is served meanwhile). */
 export const WEATHER_RETRY_MS = 2 * 60_000;
 /**
@@ -434,13 +436,17 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
     }
     // 203: the product is deprecated (MET's way of warning). Still a forecast; the operator should hear of it.
     if (res.status === 203) app.log.warn('weather: MET Norway says this forecast product is deprecated; check its documentation');
-    const raw = (await res.json()) as unknown;
-    const data = parseMetNorway(raw, { latitude: loc.latitude, longitude: loc.longitude }, loc.timezone, loc.units, fetchedAt);
+    const raw = await readJson(res);
+    const parsed = parseMetNorway(raw, { latitude: loc.latitude, longitude: loc.longitude }, loc.timezone, loc.units, fetchedAt);
+    const data = carryToday(parsed, previous, loc.timezone);
     return { ...data, provider: 'met-norway', expiresAt: expires, lastModified };
   }
 
+  /** Until when the provider said this answer holds, within reason. 0 when it did not say. */
+  const heldUntil = (data: StoredWeather): number => (data.expiresAt ? Math.min(Date.parse(data.expiresAt), Date.parse(data.fetchedAt) + WEATHER_MAX_HOLD_MS) : 0);
+
   const fresh = (data: StoredWeather, now: number): boolean => {
-    if (data.expiresAt && now < Date.parse(data.expiresAt)) return true;
+    if (now < heldUntil(data)) return true;
     return now - Date.parse(data.fetchedAt) < WEATHER_TTL_MS;
   };
 
@@ -460,7 +466,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
   function shape(data: StoredWeather, s: HouseholdSettings, loc: Location, now: number): WeatherForecast {
     const age = now - Date.parse(data.fetchedAt);
     // Not stale while the provider said its answer holds (MET Norway's Expires), nor when the time can't be read.
-    const stale = Number.isFinite(age) && age > WEATHER_STALE_MS && !(data.expiresAt && now < Date.parse(data.expiresAt));
+    const stale = Number.isFinite(age) && age > WEATHER_STALE_MS && !(now < heldUntil(data));
     // Too old to present as this week's weather: say only when it is from, so the page can say it couldn't update.
     if (stale && age > WEATHER_MAX_AGE_MS) return { ...unavailable(s), fetchedAt: data.fetchedAt, stale: true };
     const today = localDate(loc.timezone, new Date(now));
@@ -511,16 +517,28 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
       const data = cached(loc.key);
       if (data && maxAgeMs > 0 && Date.now() - Date.parse(data.fetchedAt) < maxAgeMs) return false;
       // MET Norway's terms: not again before the last answer expires, whoever asks.
-      if (data?.expiresAt && Date.now() < Date.parse(data.expiresAt)) return false;
+      if (data && Date.now() < heldUntil(data)) return false;
       return (await fetchFresh(loc)) !== null;
     },
   };
 }
 
+/** "BS1 4DJ, Bristol" → "Bristol"; a name that is only a postcode, or its first part, becomes ''. */
+function withoutPostcode(name: string): string {
+  return name
+    .replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, '')
+    .replace(/^\s*[A-Z]{1,2}\d[A-Z\d]?\s*(?=,|$)/i, '')
+    .replace(/^[\s,]+|[\s,]+$/g, '');
+}
+
 export function registerWeather(app: FastifyInstance): WeatherService {
   const service = createWeatherService(app);
 
-  app.get('/api/weather', async (): Promise<WeatherForecast> => service.forecast());
+  app.get('/api/weather', async (req): Promise<WeatherForecast> => {
+    const forecast = await service.forecast();
+    // A wall display may be seen by visitors: it gets the town, not the postcode the place was chosen by.
+    return req.auth?.role === 'display' ? { ...forecast, locationName: withoutPostcode(forecast.locationName) } : forecast;
+  });
 
   app.services.weather = { forecast: () => service.forecast() };
 

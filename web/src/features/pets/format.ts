@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { CostFrequency, IsoDate, PetCostKind, PetHealthType, PetMedication, PetRecordKind, PetSpecies } from '@homewick/shared';
+import type { CostFrequency, IsoDate, PetCostKind, PetHealthType, PetMedication, PetMedSchedule, PetRecordKind, PetSpecies } from '@homewick/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 /**
  * The household's time zone (from settings), so "today" is the family's today even on a phone abroad.
@@ -10,11 +11,11 @@ export function setHouseholdZone(zone: string | undefined): void {
   householdZone = zone || undefined;
 }
 
-/** Today in the household's time zone, "YYYY-MM-DD". */
-export function todayIso(): IsoDate {
-  if (householdZone) {
+/** Today in the household's time zone, "YYYY-MM-DD". Screens outside the feature pass the zone. */
+export function todayIso(zone: string | undefined = householdZone): IsoDate {
+  if (zone) {
     try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: householdZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     } catch {
       /* an unknown zone: fall back to the browser's */
     }
@@ -47,6 +48,15 @@ export const daysFromToday = (date: IsoDate): number => differenceInCalendarDays
 /** A day `days` after `date` (calendar arithmetic, no time zones). */
 export const plusDays = (date: IsoDate, days: number): IsoDate => format(addDays(parseISO(date), days), 'yyyy-MM-dd');
 
+/** Which scheduled dose a tick is for: its time and its day. */
+export const doseSlot = (d: { time?: string | null; date?: IsoDate }): { time?: string; date?: IsoDate } => (d.time ? { time: d.time, ...(d.date ? { date: d.date } : {}) } : {});
+
+/** The day of an instant, on the same clock as the time shown beside it. */
+export const dayOf = (instant: string): IsoDate => format(new Date(instant), 'yyyy-MM-dd');
+
+/** The last day to keep when "How often?" changes: a course that has ended does not end the "only when needed" one. */
+export const lastDayFor = (schedule: PetMedSchedule, lastDay: string, today: IsoDate): string => (schedule === 'as-needed' && lastDay < today ? '' : lastDay);
+
 /** "07:30" or "7:30 am", following the household's setting. */
 export function timeLabel(time: string, timeFormat: '12h' | '24h' | undefined): string {
   if (timeFormat !== '12h') return time;
@@ -61,12 +71,19 @@ export function pounds(n: number): string {
 /** "12.4 kg" (trailing zeros dropped). */
 export const kilos = (kg: number): string => `${Number(kg.toFixed(2))} kg`;
 
-/** A typed number from a text box, or null when it is empty or not a number. */
+/** A typed number from a text box, or null when it is empty or not a number. "0,5" is a half. */
 export function numberFrom(text: string): number | null {
-  const t = text.trim().replace(/^£/, '').replace(/,/g, '');
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+  // Nothing has thousands after a leading 0, so "0,125" is a decimal comma too.
+  const n = parseTypedNumber(text.trim().replace(/^0,(?=\d+$)/, '0.'));
+  return n === null || Number.isNaN(n) ? null : n;
+}
+
+/**
+ * The fields of an edit form that are no longer as they were when it opened. Saving sends only these, so a number that
+ * moved meanwhile (stock after a dose or a refill) is not put back.
+ */
+export function changedOnly<T extends object>(now: T, opened: T): Partial<T> {
+  return Object.fromEntries(Object.entries(now).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof T]))) as Partial<T>;
 }
 
 export const SPECIES: { value: PetSpecies; label: string; emoji: string }[] = [

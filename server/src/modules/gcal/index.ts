@@ -54,6 +54,8 @@ const mod: HomewickModule = {
     }
 
     calendar.onLocalChange((changes) => state.engine.noteLocalChanges(changes));
+    // A date changed on its own at Google goes when its series is deleted there, so the series has to stay for it.
+    calendar.holdSeries((id) => store.eventLinksOfEvent(id).some((r) => r.recurringEventId !== null && !r.cancelled && !r.mirror));
     registerRoutes(app, state, calendar.store);
 
     // A grown-up made a child: their connection stops at once, in both directions.
@@ -61,11 +63,15 @@ const mod: HomewickModule = {
       if (to === 'child') state.engine.endForChild(memberId);
     });
 
-    // A member about to be removed: tell Google to forget their token while it can still be read (the row and the
-    // tokens go with the member). Best effort, never waited for: removing someone never depends on Google.
+    // A member about to be removed: while their ties are still there, their calendars are unlinked (someone else who
+    // follows the same events takes over), and Google is told to forget their token (the row and the tokens go with
+    // the member). Telling Google is best effort, never waited for: removing someone never depends on it.
     app.services.members?.beforeRemoved?.((memberId) => {
       const account = store.accountOf(memberId);
       if (!account) return;
+      const links = store.linksOf(account.id);
+      for (const link of links) state.engine.unlink(link, false);
+      if (links.length > 0) app.bus.publish('events');
       return revokeToken(state.fetch, account.refreshToken).then((ok) => {
         if (!ok) app.log.warn('gcal: Google did not confirm forgetting the token of a member who was removed');
       });

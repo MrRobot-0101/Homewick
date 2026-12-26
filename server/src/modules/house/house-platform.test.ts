@@ -137,6 +137,25 @@ describe('meter readings (decision 35)', () => {
     expect(after.corrected[0].correctedBy).toBe(adult.member.id);
   });
 
+  it('keeps a corrected reading in its place when other readings share its day and time', async () => {
+    const m = await newMeter();
+    await read(m, { date: '2026-11-01', value: 9_000 });
+    const last = (await read(m, { date: '2026-12-01', value: 9_310 })).body.latest!;
+    await read(m, { date: '2026-12-01', value: 15, kind: 'meter-change' });
+    const fixed = await t.api<HouseMeter>('PATCH', `/api/house/meters/${m.id}/readings/${last.id}`, { value: 9_350 });
+    expect(fixed.body.readings.map((r) => [r.value, r.usage])).toEqual([
+      [15, null],
+      [9_350, 350],
+      [9_000, null],
+    ]);
+    // And a correction of the correction.
+    const again = await t.api<HouseMeter>('PATCH', `/api/house/meters/${m.id}/readings/${fixed.body.readings[1].id}`, { value: 9_340 });
+    expect(again.body.readings.map((r) => r.value)).toEqual([15, 9_340, 9_000]);
+    const next = await read(m, { date: '2026-12-03', value: 25 });
+    expect(next.status).toBe(200);
+    expect(next.body.latest).toMatchObject({ value: 25, usage: 10 });
+  });
+
   it('moves old readings over unchanged, at midday, typed in by hand (migration house-010)', () => {
     const db = new Database(':memory:');
     const all = house.migrations!;
@@ -169,6 +188,53 @@ describe('the address on the wall display (decision 37)', () => {
     expect(addressForDisplay(ADDRESS, 'full')).toBe(ADDRESS);
     expect(addressForDisplay('12 Acorn Road, Bristol BS1 1AA', 'postcode')).toBe('BS1 1AA');
     expect(addressForDisplay('', 'full')).toBe('');
+  });
+
+  it('shows only a street, however the address is written, and nothing when it cannot tell', () => {
+    for (const [address, street] of [
+      ['12 Acorn Road', 'Acorn Road'],
+      ['12/14 Acorn Road', 'Acorn Road'],
+      ['No. 12 Acorn Road', 'Acorn Road'],
+      ['12 Acorn Road Bristol BS1 1AA', 'Acorn Road'],
+      ['12A, Acorn Road, Bristol, BS1 1AA', 'Acorn Road'],
+      ['Rose Cottage, Acorn Road', 'Acorn Road'],
+      ['1st Floor, 12 Acorn Road', 'Acorn Road'],
+      ['12 Broadway, Bristol', 'Broadway'],
+      ['Rose Cottage, The Green', 'The Green'],
+      ['4 Old Farm Lane', 'Old Farm Lane'],
+      ['Rose Cottage', ''],
+      ['Rose Cottage Acorn Road', ''],
+      ['The Old Farm House\nLittle Ham', ''],
+      ['Flat 2 12 Acorn Road', ''],
+      ['BS1 1AA', ''],
+      // “St” at the start of a name is “Saint”, in a street or a town.
+      ["7 St Mary's Row, Birmingham", "St Mary's Row"],
+      ["3 St John's Hill", "St John's Hill"],
+      ["4 St George's Square", "St George's Square"],
+      ["5 St James's Place", "St James's Place"],
+      ["6 St Peter's Court", "St Peter's Court"],
+      ["7 Old St Mary's Row", "Old St Mary's Row"],
+      ['12 Broadway, St Albans, AL1 1AA', 'Broadway'],
+      ['12 Broadway, Bury St Edmunds', 'Broadway'],
+      ['12 High St, St Albans', 'High St'],
+      ['12 High St Anytown', 'High St'],
+      ['Rose Cottage, High St.', 'High St.'],
+      ['4 Oak Court, High Street', 'High Street'],
+    ]) {
+      expect(addressForDisplay(address, 'street'), address).toBe(street);
+    }
+  });
+
+  it('gives a grown-up whose PIN is waiting to be checked only what everyone sees', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    await t.api('POST', '/api/house/emergency/places', { label: 'Alarm code', where: '4321' });
+    await t.api('POST', '/api/house/emergency/places', { label: 'Outside tap', where: 'By the back door' });
+    const places = async () => (await as<HouseEmergencyInfo>(t, jo.cookie, 'GET', '/api/house/emergency')).body.places.map((p) => p.label);
+    expect(await places()).toContain('Alarm code');
+    t.app.db.prepare("UPDATE members SET pin_status = 'weak' WHERE id = ?").run(jo.member.id);
+    expect(await places()).toEqual(['Outside tap']);
+    t.app.db.prepare("UPDATE members SET pin_status = 'ok' WHERE id = ?").run(jo.member.id);
+    expect(await places()).toContain('Alarm code');
   });
 
   it('hides it from the display by default; a grown-up can choose what it shows; children still see it all', async () => {

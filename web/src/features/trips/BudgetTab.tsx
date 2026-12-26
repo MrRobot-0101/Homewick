@@ -231,7 +231,7 @@ function SpendEditor({ trip, budget, target, onClose }: { trip: TripDetail; budg
             <Field label="Currency" error={showErrors && errors.currency}>
               <TextInput value={draft.currency} onChange={(e) => set({ currency: e.target.value })} placeholder="EUR" maxLength={3} autoCapitalize="characters" />
             </Field>
-            <Field label={`How many ${code || 'of them'} to £1?`} error={showErrors && errors.rate} hint="Remembered for next time">
+            <Field label={`How many ${code || 'of them'} to £1?`} error={showErrors && errors.rate} hint={spend ? undefined : 'Remembered for next time'}>
               <TextInput value={draft.rate} onChange={(e) => set({ rate: e.target.value })} inputMode="decimal" placeholder="1.17" />
             </Field>
           </div>

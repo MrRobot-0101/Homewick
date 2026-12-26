@@ -8,7 +8,7 @@
  * painted here with sharp. Every date is relative to today, so the demo always looks current.
  *
  * Profiles:
- *   --profile family     (default) the household, for a development copy
+ *   --profile family     (default) the household, for a development copy. The grown-ups get new PINs, printed at the end.
  *   --profile showcase   the same household in demo mode (HOMEWICK_DEMO=1), plus the simulated
  *                        integrations: a simulated Home Assistant, sample Discover events and
  *                        offers, and Ember's simulated replies. Used by the private preview.
@@ -21,12 +21,14 @@
  * Everything is created through the same HTTP routes the apps use (via
  * `app.inject`, no network port is opened), never by writing tables directly,
  * so the demo stays valid as the modules evolve. A feature whose routes are
- * missing (404/501) is reported as "skipped" and the rest carries on.
+ * missing (404/501) is reported as "skipped" and the rest carries on. What is part of Homewick Plus, or needs
+ * Ember switched on, is left out and said so: that is not a failure.
  *
  *   npm run seed                                            # uses DATA_DIR (default ./data)
  *   DATA_DIR=/tmp/homewick-demo npm run seed                  # try it somewhere disposable
  *   DATA_DIR=/tmp/homewick-demo npm run seed -- --profile showcase
  */
+import { randomInt } from 'node:crypto';
 import sharp from 'sharp';
 import type { FastifyInstance } from 'fastify';
 import type {
@@ -207,6 +209,9 @@ import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
 import { pauseDemoGuard } from './core/demo-guard.js';
 import { demoPerson } from './core/demo-household.js';
+import { restrictNewFiles } from './core/file-access.js';
+import { pinProblem } from './core/pins.js';
+import { HOUSEHOLD_OFF } from './modules/assistant/access.js';
 import { HOME_ADDRESS, PLATES } from './demo-fiction.js';
 import { termDay, termRuns, type TermBreak } from './core/demo-calendar.js';
 import { addDays, localDate, weekday, zonedToUtc } from './core/util.js';
@@ -226,12 +231,29 @@ const SCHOOL_NAME = 'Larkmoor Hill Primary School';
 class Skip extends Error {}
 /** The route exists but refused this request. */
 class ApiFailure extends Error {}
+/** Refused because it is part of Homewick Plus, or because Ember is switched off: left out, which is not a fault. */
+class NotIncluded extends ApiFailure {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message);
+  }
+}
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 let app!: FastifyInstance;
 let adminCookie = '';
 const warnings: string[] = [];
+/** Why each item was left out (Homewick Plus, or Ember off). */
+const leftOut: string[] = [];
+
+/** Keep a refused item for the summary. Only a warning makes the seed end with a failure. */
+function noteRefused(err: ApiFailure, context = ''): void {
+  if (err instanceof NotIncluded) leftOut.push(err.reason);
+  else warnings.push(`${err.message}${context}`);
+}
 
 /** The session and trusted-device cookies a response set. */
 const cookieFrom = (res: { cookies: { name: string; value: string }[] }): string =>
@@ -255,6 +277,10 @@ function describeFailure(method: string, url: string, status: number, raw: strin
 
 function unwrap<T>(method: string, url: string, res: { statusCode: number; body: string }): T {
   if (res.statusCode === 404 || res.statusCode === 501) throw new Skip(describeFailure(method, url, res.statusCode, res.body));
+  if (res.statusCode === 403) {
+    const { error, message } = JSON.parse(res.body) as { error?: string; message?: string };
+    if (error === 'plus_required' || message === HOUSEHOLD_OFF) throw new NotIncluded(describeFailure(method, url, res.statusCode, res.body), message ?? '');
+  }
   if (res.statusCode < 200 || res.statusCode >= 300) throw new ApiFailure(describeFailure(method, url, res.statusCode, res.body));
   try {
     return JSON.parse(res.body) as T;
@@ -283,7 +309,7 @@ async function attempt<T>(method: Method, url: string, body?: unknown, cookie?: 
     return await call<T>(method, url, body, cookie);
   } catch (err) {
     if (err instanceof ApiFailure) {
-      warnings.push(err.message);
+      noteRefused(err);
       return null;
     }
     throw err;
@@ -325,13 +351,16 @@ const results: StepResult[] = [];
 /** Run one self-contained part of the seed; whatever happens, the next part still runs. */
 async function step(name: string, fn: () => Promise<string>): Promise<void> {
   const warned = warnings.length;
+  const omitted = leftOut.length;
   try {
-    const detail = await fn();
+    let detail = await fn();
+    const missing = leftOut.length - omitted;
+    if (missing) detail += ` (${missing} item${missing === 1 ? '' : 's'} left out — see below)`;
     const problems = warnings.length - warned;
     results.push({ name, status: 'done', detail: problems ? `${detail} (${problems} item${problems === 1 ? '' : 's'} refused — see warnings)` : detail });
     console.log(`  done:    ${name} — ${detail}`);
   } catch (err) {
-    if (err instanceof Skip) {
+    if (err instanceof Skip || err instanceof NotIncluded) {
       results.push({ name, status: 'skipped', detail: err.message });
       console.log(`  skipped: ${name} — ${err.message}`);
     } else {
@@ -785,7 +814,7 @@ async function attach(ownerType: string, ownerId: ID, file: { name: string; mime
     return unwrap<Attachment[]>('POST', '/api/attachments', res)[0] ?? null;
   } catch (err) {
     if (!(err instanceof ApiFailure)) throw err;
-    warnings.push(`${err.message} [${ownerType}: ${file.name}]`);
+    noteRefused(err, ` [${ownerType}: ${file.name}]`);
     return null;
   }
 }
@@ -867,6 +896,14 @@ ${parts.join('\n')}
 
 /* ───────────────────────────────── Main ───────────────────────────────── */
 
+/** A six-digit PIN that passes the grown-ups' rules, for a household on an ordinary server. */
+function newPin(birthdays: string[], taken: string[] = []): string {
+  for (;;) {
+    const pin = String(randomInt(1_000_000)).padStart(6, '0');
+    if (!taken.includes(pin) && !pinProblem(pin, 'adult', birthdays)) return pin;
+  }
+}
+
 type Profile = 'family' | 'showcase';
 const PROFILES: Profile[] = ['family', 'showcase'];
 
@@ -881,6 +918,7 @@ function profileFromArgs(argv: string[] = process.argv.slice(2)): Profile | null
 }
 
 async function main(): Promise<number> {
+  restrictNewFiles();
   const profile = profileFromArgs();
   if (!profile) {
     console.error(`Unknown profile. Use --profile ${PROFILES.join(' or --profile ')}.`);
@@ -931,14 +969,20 @@ async function main(): Promise<number> {
 
   /* ── Household and members ── */
   // Grown-ups must have a PIN (and an easy one like 1234 is refused); the children have none, as usual.
-  // The people and PINs live in core/demo-household.ts, which the demo sign-in page lists too.
-  const PINS = { kate: demoPerson('Kate')!.pin!, tom: demoPerson('Tom')!.pin! } as const;
+  // A demo server uses the PINs in core/demo-household.ts, which its sign-in page lists. Any other gets new ones.
   const members: Record<'kate' | 'tom' | 'maya' | 'finn', Member | null> = { kate: null, tom: null, maya: null, finn: null };
   // Dates the story hangs on (all relative to today).
   const sat0 = nextDow(6, 1); // the coming Saturday
   const awaySat = nextDow(6, 10); // a weekend away
   const partySat = awaySat + 7; // Finn's birthday party
   const finnBirthday = partySat - 2;
+  const born = { kate: birthdayFor(75, 42), tom: birthdayFor(-60, 43), maya: birthdayFor(-150, 11), finn: birthdayFor(finnBirthday, 8) };
+  let PINS: { kate: string; tom: string };
+  if (app.config.demo) PINS = { kate: demoPerson('Kate')!.pin!, tom: demoPerson('Tom')!.pin! };
+  else {
+    const kate = newPin(Object.values(born));
+    PINS = { kate, tom: newPin(Object.values(born), [kate]) };
+  }
   const breakSat = partySat + 7; // a school break: Saturday to the Sunday nine days on
   const breakName = schoolBreakName(day(breakSat + 2));
   const insetDay = nextDow(5, 10);
@@ -951,7 +995,7 @@ async function main(): Promise<number> {
   {
     const setup: SetupInput = {
       householdName: 'The Robinsons',
-      member: { name: 'Kate', color: '#D9603B', avatar: '🦊', birthday: birthdayFor(75, 42), pin: PINS.kate },
+      member: { name: 'Kate', color: '#D9603B', avatar: '🦊', birthday: born.kate, pin: PINS.kate },
       locationName: 'Larkmoor',
       latitude: HOME.latitude,
       longitude: HOME.longitude,
@@ -965,19 +1009,19 @@ async function main(): Promise<number> {
     }
     adminCookie = cookieFrom(res);
     members.kate = (res.json() as Session).member;
-    console.log(`  done:    Household — The Robinsons, Larkmoor (admin: Kate, PIN ${PINS.kate})`);
+    console.log('  done:    Household — The Robinsons, Larkmoor (admin: Kate)');
   }
 
   await step('Family members', async () => {
     const inputs: [keyof typeof members, MemberInput][] = [
-      ['tom', { name: 'Tom', role: 'adult', color: '#2F7F86', avatar: '🐻', birthday: birthdayFor(-60, 43), pin: PINS.tom }],
-      ['maya', { name: 'Maya', role: 'child', color: '#8A5CB8', avatar: '🦄', birthday: birthdayFor(-150, 11) }],
-      ['finn', { name: 'Finn', role: 'child', color: '#3E8E5A', avatar: '🦁', birthday: birthdayFor(finnBirthday, 8) }],
+      ['tom', { name: 'Tom', role: 'adult', color: '#2F7F86', avatar: '🐻', birthday: born.tom, pin: PINS.tom }],
+      ['maya', { name: 'Maya', role: 'child', color: '#8A5CB8', avatar: '🦄', birthday: born.maya }],
+      ['finn', { name: 'Finn', role: 'child', color: '#3E8E5A', avatar: '🦁', birthday: born.finn }],
     ];
     // Adding people is confirmed with the admin's PIN.
     for (const [key, input] of inputs) members[key] = await attempt<Member>('POST', '/api/members', { ...input, parentPin: PINS.kate });
     const made = inputs.filter(([key]) => members[key]).map(([, input]) => input.name);
-    return `Kate, ${made.join(', ')} (Finn turns 8 on ${day(finnBirthday)}; Tom's PIN is ${PINS.tom})`;
+    return `Kate, ${made.join(', ')} (Finn turns 8 on ${day(finnBirthday)})`;
   });
 
   const id = (key: keyof typeof members): ID[] => (members[key] ? [members[key]!.id] : []);
@@ -1302,7 +1346,7 @@ async function main(): Promise<number> {
           uploaded.push(...(await upload<Photo[]>(`/api/albums/${album.id}/photos`, batch)));
         } catch (err) {
           if (!(err instanceof ApiFailure)) throw err;
-          warnings.push(err.message);
+          noteRefused(err);
           uploaded.push(...batch.map(() => null));
         }
       }
@@ -2581,7 +2625,7 @@ async function main(): Promise<number> {
         if (!status.connected) await new Promise((r) => setTimeout(r, 250));
       }
       if (!status?.connected) throw new ApiFailure('the simulated Home Assistant did not answer');
-      await call('POST', '/api/smarthome/setup/reset');
+      await call('POST', '/api/smarthome/setup/reset', { parentPin: PINS.kate });
       const setup = await call<SmartHomeSetup>('GET', '/api/smarthome/setup');
       // Pick a sensor for every energy role the proposal left empty, when there is an obvious one.
       const roles: Partial<Record<SmartEnergyRole, ID>> = {};
@@ -2728,7 +2772,7 @@ async function main(): Promise<number> {
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
     const kind = hour >= 15 ? 'evening' : 'morning';
     const briefing = await Promise.race([
-      attempt<{ headline?: string } | null>('POST', '/api/assistant/briefing/generate', { kind, scope: 'household' }),
+      call<{ headline?: string } | null>('POST', '/api/assistant/briefing/generate', { kind, scope: 'household' }),
       timeout,
     ]);
     return briefing?.headline ? `${kind} briefing: "${briefing.headline}"` : `${kind} briefing requested`;
@@ -2745,19 +2789,23 @@ async function main(): Promise<number> {
   console.log(`  ${done.length} step${done.length === 1 ? '' : 's'} completed, ${skipped.length} skipped, ${failed.length} failed`);
   for (const r of skipped) console.log(`  skipped: ${r.name} — ${r.detail}`);
   for (const r of failed) console.log(`  FAILED:  ${r.name} — ${r.detail}`);
+  if (leftOut.length) {
+    console.log('  Left out, as part of Homewick Plus or with Ember off:');
+    for (const reason of new Set(leftOut)) console.log(`    - ${reason}`);
+  }
   if (warnings.length) {
     console.log(`  ${warnings.length} warning${warnings.length === 1 ? '' : 's'}:`);
     for (const w of [...new Set(warnings)].slice(0, 20)) console.log(`    - ${w}`);
     if (new Set(warnings).size > 20) console.log('    - …and more');
   }
-  console.log('\nDemo sign-ins (made-up people, fixed demo PINs):');
+  console.log(app.config.demo ? '\nDemo sign-ins (made-up people, fixed demo PINs):' : '\nSign-ins (made-up people). Write the PINs down now: they are not shown again.');
   console.log(`  Kate (admin)  PIN ${PINS.kate}`);
   console.log(`  Tom (adult)   PIN ${PINS.tom}`);
   console.log('  Maya, Finn (children)  no PIN');
   console.log(
     profile === 'showcase'
       ? '\nStart Homewick with HOMEWICK_DEMO=1 on this folder (or restart it). Every integration is simulated: nothing here talks to the outside world.'
-      : '\nStart Homewick (or restart it if it was already running) and choose Kate on the sign-in screen. Change these PINs in Settings → Me if you keep the demo.',
+      : '\nStart Homewick (or restart it if it was already running) and choose Kate on the sign-in screen. You can change the PINs in Settings → Me.',
   );
   return failed.length || warnings.length ? 1 : 0;
 }

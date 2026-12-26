@@ -163,6 +163,13 @@ describe('pairing a wall display with a start.homewick.app code', () => {
     for (let i = 0; i < 21; i++) last = (await redeem('B'.repeat(43))).status;
     expect(last).toBe(429);
   });
+
+  it('a waiting ticket is always taken, apart from the limit on other asks', async () => {
+    t = await cloudApp();
+    const { ticket } = (await startPair()).body.start;
+    for (let i = 0; i < 21; i++) await redeem('B'.repeat(43));
+    expect((await redeem(ticket)).status).toBe(200);
+  });
 });
 
 describe('a set-up link opened on a device somebody is using', () => {

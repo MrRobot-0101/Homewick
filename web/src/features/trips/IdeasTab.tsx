@@ -184,9 +184,11 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
     return [...trip.ideas].sort((a, b) => seen.indexOf(a.id) - seen.indexOf(b.id));
   }, [trip.ideas]);
 
-  if (ideas.length === 0) {
-    return (
-      <>
+  // The sheets stay in one place whether or not there are ideas, so that they are not started afresh when the
+  // first one arrives or the last one goes.
+  return (
+    <>
+      {ideas.length === 0 ? (
         <EmptyState
           icon="💡"
           title="What shall we do there?"
@@ -200,75 +202,72 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
             </PlusLock>
           }
         />
-        <IdeaEditor trip={trip} target={editor} onClose={() => setEditor(null)} />
-      </>
-    );
-  }
-
-  return (
-    <div className="trips-ideas">
-      <div className="trips-tabbar">
-        <p className="muted">Tap the heart to shortlist.</p>
-        <PlusLock feature="trips.manage">
-          {(locked) => (
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
-              Add an idea {locked && <PlusBadge />}
-            </Button>
-          )}
-        </PlusLock>
-      </div>
-      <div className="trips-idea-list">
-        {ideas.map((idea) => {
-          const mine = me ? idea.hearts.includes(me.id) : false;
-          const canEdit = isAdult || idea.createdBy === me?.id;
-          return (
-            <article key={idea.id} className={clsx('trips-idea', idea.plannedDate && 'is-planned')}>
-              <button
-                type="button"
-                className={clsx('trips-heart', mine && 'is-on')}
-                aria-pressed={mine}
-                aria-label={`${idea.hearts.length}: heart ${idea.title}`}
-                onClick={() => heart.mutate({ tripId: trip.id, id: idea.id, on: !mine }, { onError: toastError })}
-              >
-                <Heart size={22} fill={mine ? 'currentColor' : 'none'} aria-hidden />
-                <span className="tabular">{idea.hearts.length}</span>
-              </button>
-              <div className="trips-idea__text">
-                <div className="trips-idea__head">
-                  <strong>{idea.title}</strong>
-                  {canEdit && (
-                    <IconButton label={`Edit ${idea.title}`} size="sm" onClick={() => setEditor({ idea })}>
-                      <Pencil size={16} />
-                    </IconButton>
-                  )}
-                </div>
-                {idea.notes && <p className="trips-notes">{idea.notes}</p>}
-                <div className="trips-idea__meta">
-                  {idea.cost !== null && <Pill>about {money(idea.cost)}</Pill>}
-                  {idea.plannedDate && <Pill tone="good">On the plan · {dayLabel(idea.plannedDate)}</Pill>}
-                  {idea.url && (
-                    <a href={safeHref(idea.url)} target="_blank" rel="noopener noreferrer" className="trips-idea__link">
-                      <ExternalLink size={14} aria-hidden /> {linkHost(idea.url)}
-                      <span className="sr-only">(opens in a new tab)</span>
-                    </a>
-                  )}
-                </div>
-                <div className="trips-idea__foot">
-                  <People ids={idea.hearts} size={22} />
-                  {isAdult && (
-                    // Marked once, on “Add an idea” above: with a mark in here it does not fit a small phone.
-                    <Button size="sm" icon={<CalendarPlus size={16} />} disabled={locked} onClick={() => setPromoting(idea)}>
-                      {idea.plannedDate ? 'Move day' : 'Add to plan'}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+      ) : (
+        <div className="trips-ideas">
+          <div className="trips-tabbar">
+            <p className="muted">Tap the heart to shortlist.</p>
+            <PlusLock feature="trips.manage">
+              {(locked) => (
+                <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                  Add an idea {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
+          </div>
+          <div className="trips-idea-list">
+            {ideas.map((idea) => {
+              const mine = me ? idea.hearts.includes(me.id) : false;
+              const canEdit = isAdult || idea.createdBy === me?.id;
+              return (
+                <article key={idea.id} className={clsx('trips-idea', idea.plannedDate && 'is-planned')}>
+                  <button
+                    type="button"
+                    className={clsx('trips-heart', mine && 'is-on')}
+                    aria-pressed={mine}
+                    aria-label={`${idea.hearts.length}: heart ${idea.title}`}
+                    onClick={() => heart.mutate({ tripId: trip.id, id: idea.id, on: !mine }, { onError: toastError })}
+                  >
+                    <Heart size={22} fill={mine ? 'currentColor' : 'none'} aria-hidden />
+                    <span className="tabular">{idea.hearts.length}</span>
+                  </button>
+                  <div className="trips-idea__text">
+                    <div className="trips-idea__head">
+                      <strong>{idea.title}</strong>
+                      {canEdit && (
+                        <IconButton label={`Edit ${idea.title}`} size="sm" onClick={() => setEditor({ idea })}>
+                          <Pencil size={16} />
+                        </IconButton>
+                      )}
+                    </div>
+                    {idea.notes && <p className="trips-notes">{idea.notes}</p>}
+                    <div className="trips-idea__meta">
+                      {idea.cost !== null && <Pill>about {money(idea.cost)}</Pill>}
+                      {idea.plannedDate && <Pill tone="good">On the plan · {dayLabel(idea.plannedDate)}</Pill>}
+                      {idea.url && (
+                        <a href={safeHref(idea.url)} target="_blank" rel="noopener noreferrer" className="trips-idea__link">
+                          <ExternalLink size={14} aria-hidden /> {linkHost(idea.url)}
+                          <span className="sr-only">(opens in a new tab)</span>
+                        </a>
+                      )}
+                    </div>
+                    <div className="trips-idea__foot">
+                      <People ids={idea.hearts} size={22} />
+                      {isAdult && (
+                        // Marked once, on “Add an idea” above: with a mark in here it does not fit a small phone.
+                        <Button size="sm" icon={<CalendarPlus size={16} />} disabled={locked} onClick={() => setPromoting(idea)}>
+                          {idea.plannedDate ? 'Move day' : 'Add to plan'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <IdeaEditor trip={trip} target={editor} onClose={() => setEditor(null)} />
       <PromoteSheet trip={trip} idea={promoting} onClose={() => setPromoting(null)} />
-    </div>
+    </>
   );
 }

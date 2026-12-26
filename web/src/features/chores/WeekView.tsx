@@ -1,8 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { addDays, addWeeks, format, isSameMonth, isSameYear, parseISO, startOfWeek } from 'date-fns';
+import { addDays, addWeeks, format, isSameMonth, isSameYear, parseISO, startOfWeek, subDays } from 'date-fns';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
-import type { ChoreOccurrence, ID, IsoDate, Member } from '@homewick/shared';
+import { CHORE_ADULT_LOOKBACK_DAYS, CHORE_CHILD_LOOKBACK_DAYS, type ChoreOccurrence, type ID, type IsoDate, type Member } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers, useSettings } from '../../lib/hooks';
 import { Avatar, Button, IconButton, LoadingBlock } from '../../ui';
@@ -11,6 +11,7 @@ import { Burst, PointsPill, TickButton } from './ChoreCard';
 import { LoadError } from './LoadError';
 import { useChoreTicker, type ChoreTicker } from './ticker';
 import { iso, useMediaQuery } from './util';
+import { isRefusal } from '../../lib/api';
 
 function rangeLabel(start: Date, end: Date): string {
   if (!isSameYear(start, end)) return `${format(start, 'd MMM yyyy')} – ${format(end, 'd MMM yyyy')}`;
@@ -18,9 +19,9 @@ function rangeLabel(start: Date, end: Date): string {
   return `${format(start, 'd')} – ${format(end, 'd MMMM yyyy')}`;
 }
 
-/** One chore in a rota cell. A button when it can be ticked from here (today or earlier), plain otherwise. */
-function RotaChip({ occ, today, ticker }: { occ: ChoreOccurrence; today: IsoDate; ticker: ChoreTicker }) {
-  const tickable = occ.date <= today && ticker.canTick(occ);
+/** One chore in a rota cell. A button when it can be ticked from here (today or a little earlier), plain otherwise. */
+function RotaChip({ occ, today, oldest, ticker }: { occ: ChoreOccurrence; today: IsoDate; oldest: IsoDate; ticker: ChoreTicker }) {
+  const tickable = occ.date <= today && occ.date >= oldest && ticker.canTick(occ);
   const celebrate = ticker.isCelebrating(occ);
   const content = (
     <>
@@ -66,7 +67,9 @@ interface Row {
 }
 
 export function WeekView({ today }: { today: IsoDate }) {
-  const { me } = useAuth();
+  const { me, isAdult } = useAuth();
+  // The server changes nothing older than this, so older days are only for looking at.
+  const oldest = iso(subDays(parseISO(today), isAdult ? CHORE_ADULT_LOOKBACK_DAYS : CHORE_CHILD_LOOKBACK_DAYS));
   const members = useMembers();
   const memberMap = useMemberMap();
   const weekStartsOn = useSettings()?.weekStartsOn ?? 1;
@@ -126,7 +129,7 @@ export function WeekView({ today }: { today: IsoDate }) {
 
   let body;
   if (schedule.isPending) body = <LoadingBlock label="Fetching the rota…" />;
-  else if (schedule.isError) body = <LoadError error={schedule.error} onRetry={() => schedule.refetch()} />;
+  else if (!schedule.data || isRefusal(schedule.error)) body = <LoadError error={schedule.error} onRetry={() => schedule.refetch()} />;
   else if (!schedule.data.length) body = <p className="chores-week__empty muted">Nothing on the rota this week.</p>;
   else if (wide) {
     body = (
@@ -166,7 +169,7 @@ export function WeekView({ today }: { today: IsoDate }) {
                       <td key={date} className={clsx(date === today && 'is-today')}>
                         <div className="chores-rota__cell">
                           {list.map((o) => (
-                            <RotaChip key={o.id} occ={o} today={today} ticker={ticker} />
+                            <RotaChip key={o.id} occ={o} today={today} oldest={oldest} ticker={ticker} />
                           ))}
                         </div>
                       </td>
@@ -232,7 +235,9 @@ export function WeekView({ today }: { today: IsoDate }) {
                 <ul className="chores-day__list">
                   {list.map((o) => {
                     const member = o.assigneeId ? (memberMap.get(o.assigneeId) ?? null) : null;
-                    const tickable = date <= today;
+                    const tooOld = date < oldest;
+                    // A done one keeps its mark; one left undone too long ago has no button.
+                    const tickable = date <= today && (!tooOld || o.done);
                     return (
                       <li key={o.id} className={clsx('chores-dayrow', o.done && 'is-done', date < today && !o.done && 'is-missed')}>
                         <span className="chores-dayrow__icon" aria-hidden="true">
@@ -246,7 +251,7 @@ export function WeekView({ today }: { today: IsoDate }) {
                           </span>
                         </span>
                         <PointsPill value={o.points} />
-                        {tickable && <TickButton occ={o} size="md" canTick={ticker.canTick(o)} celebrate={ticker.isCelebrating(o)} onToggle={() => ticker.toggle(o)} />}
+                        {tickable && <TickButton occ={o} size="md" canTick={!tooOld && ticker.canTick(o)} lockedReason={tooOld ? 'Too long ago to change' : undefined} celebrate={ticker.isCelebrating(o)} onToggle={() => ticker.toggle(o)} />}
                       </li>
                     );
                   })}

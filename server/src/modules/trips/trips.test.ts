@@ -700,6 +700,35 @@ describe('ideas', () => {
     expect((await t.api('PATCH', `/api/trips/${trip.id}/ideas/${theirs.body.id}`, { notes: 'Book ahead' })).status).toBe(200);
   });
 
+  it('keeps a grown-up’s cost when a child saves their own idea with an empty one', async () => {
+    const trip = await portugal();
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    const mine = await as<TripIdea>(t, child.cookie, 'POST', `/api/trips/${trip.id}/ideas`, { title: 'Water park' });
+    const url = `/api/trips/${trip.id}/ideas/${mine.body.id}`;
+    await t.api('PATCH', url, { cost: 60 });
+    expect((await as<TripIdea>(t, child.cookie, 'PATCH', url, { title: 'Big water park', cost: null })).status).toBe(200);
+    expect((await t.api<TripDetail>('GET', `/api/trips/${trip.id}`)).body.ideas[0]).toMatchObject({ title: 'Big water park', cost: 60 });
+    // A grown-up can still clear it.
+    expect((await t.api<TripIdea>('PATCH', url, { cost: null })).body.cost).toBeNull();
+  });
+
+  it('holds only so many ideas on a trip, put back ones included', async () => {
+    const trip = await portugal();
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    const add = t.app.db.prepare("INSERT INTO trips_ideas (id, trip_id, title, url, cost, notes, hearts, created_by, created_at) VALUES (?, ?, 'Idea', '', NULL, '', '[]', NULL, ?)");
+    for (let i = 0; i < 299; i++) add.run(`i${i}`, trip.id, NOW);
+    const url = `/api/trips/${trip.id}/ideas`;
+    const last = await as<TripIdea>(t, child.cookie, 'POST', url, { title: 'The last one' });
+    expect(last.status).toBe(200);
+    const more = await as(t, child.cookie, 'POST', url, { title: 'One too many' });
+    expect(more.status).toBe(400);
+    expect(more.body.message).toMatch(/all the ideas it can hold/);
+    await as(t, child.cookie, 'DELETE', `${url}/${last.body.id}`);
+    expect((await as(t, child.cookie, 'POST', url, { title: 'Another' })).status).toBe(200);
+    const [deleted] = (await as<{ id: string }[]>(t, child.cookie, 'GET', '/api/trash')).body;
+    expect((await as(t, child.cookie, 'POST', `/api/trash/${deleted!.id}/restore`)).status).toBe(400);
+  });
+
   it('puts an idea on a day of the itinerary, moves it, and survives the idea being deleted', async () => {
     const trip = await portugal();
     const child = await t.addMember({ name: 'Mia', role: 'child' });
@@ -736,6 +765,23 @@ describe('ideas', () => {
 /* ─────────────────────────────────── Packing ────────────────────────────────── */
 
 describe('packing', () => {
+  it('holds only so many things on a trip’s lists, and copies a list whole or not at all', async () => {
+    const trip = await portugal();
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    const add = t.app.db.prepare("INSERT INTO trips_packing (id, trip_id, member_id, name, category, quantity, packed, packed_by, sort_order, created_by, created_at) VALUES (?, ?, NULL, ?, 'other', 1, 0, NULL, ?, NULL, ?)");
+    for (let i = 0; i < 999; i++) add.run(`p${i}`, trip.id, `Thing ${i}`, i, NOW);
+    const url = `/api/trips/${trip.id}/packing`;
+    const count = () => (t.app.db.prepare('SELECT COUNT(*) AS n FROM trips_packing WHERE trip_id = ?').get(trip.id) as { n: number }).n;
+    const copied = await t.api('POST', `${url}/apply`, { template: 'beach' });
+    expect(copied.status).toBe(400);
+    expect(count()).toBe(999);
+    expect((await as(t, child.cookie, 'POST', url, { name: 'Teddy' })).status).toBe(200);
+    const more = await as(t, child.cookie, 'POST', url, { name: 'Another teddy' });
+    expect(more.status).toBe(400);
+    expect(more.body.message).toMatch(/packing lists are full/);
+    expect(count()).toBe(1000);
+  });
+
   it('offers the built-in lists', async () => {
     const templates = (await t.api<TripPackingTemplate[]>('GET', '/api/trips/packing-templates')).body;
     expect(templates.map((x) => x.id)).toEqual(['beach', 'city', 'ski', 'camping', 'baby', 'uk-weekend']);
@@ -940,6 +986,14 @@ describe('travel documents', () => {
     await addDoc({ memberId: t.admin.id, type: 'visa', label: 'ESTA', country: 'United States', expiryDate: plus(105) });
     const usaChecks = (await t.api<TripDetail>('GET', `/api/trips/${usa.body.id}`)).body.documents.checks;
     expect(usaChecks.find((c) => c.type === 'visa')).toMatchObject({ level: 'check', title: 'Alex’s ESTA runs out before you get home' });
+  });
+
+  it('knows a visa’s country by any of its names', async () => {
+    const trip = await addTrip({ name: 'Florida', country: 'United States', startDate: plus(100), endDate: plus(114) });
+    await addDoc({ memberId: t.admin.id, type: 'visa', label: 'ESTA', country: 'USA', expiryDate: plus(105) });
+    await addDoc({ memberId: t.admin.id, type: 'visa', label: 'eVisa', country: 'India', expiryDate: plus(105) });
+    const { checks } = (await t.api<TripDetail>('GET', `/api/trips/${trip.body.id}`)).body.documents;
+    expect(checks.filter((c) => c.type === 'visa').map((c) => c.title)).toEqual(['Alex’s ESTA runs out before you get home']);
   });
 
   it('warns the grown-ups about a passport that would fail on a coming trip, without nagging', async () => {

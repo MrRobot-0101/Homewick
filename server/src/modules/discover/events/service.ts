@@ -13,7 +13,7 @@ import type {
 import { addDays, localDate, weekday } from '../../../core/util.js';
 import { CATALOGUE_SOURCE_PREFIX, isCatalogueSource } from '../../../core/providers/service.js';
 import type { HomeContext } from '../sources/runner.js';
-import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';
+import { ALL_CATEGORIES, CATEGORY_LABELS, coarsePoint, distanceFrom, inAreas } from './model.js';
 import { eventFromVisibleLinks } from './ingest.js';
 import { EventStore, type EventRow, type LinkRow } from './store.js';
 import { groupShowings } from './group.js';
@@ -192,6 +192,9 @@ export function createEventService(app: FastifyInstance) {
 
   /* ── Shaping ── */
 
+  /** The home that distances are measured from, for this viewer. */
+  const homeFor = (viewer: Viewer): HomeContext['home'] => (viewer.role === 'display' ? coarsePoint(homeContext().home) : homeContext().home);
+
   function toLocal(e: EventRow, marks: Set<string> | undefined, calendarId: string | null, home: HomeContext['home']): LocalEvent {
     const shown = visibleLinks(e.id);
     const links = shown.filter((l) => l.missingRuns < 2);
@@ -266,14 +269,15 @@ export function createEventService(app: FastifyInstance) {
     return true;
   }
 
-  function list(q: LocalEventQuery, viewer: Viewer): LocalEventPage {
+  /** `max` is the most events returned; the calendar asks for every one in its range. */
+  function list(q: LocalEventQuery, viewer: Viewer, max = MAX_LIST): LocalEventPage {
     const t = today();
     const range = q.when && q.when !== 'all' ? whenRange(q.when, t) : null;
     let from = range?.from ?? q.from ?? t;
     if (from < t) from = t;
     const to = range?.to ?? q.to ?? addDays(t, 366);
     const p = prefs();
-    const home = homeContext().home;
+    const home = homeFor(viewer);
     const marks = store.marks(viewer.memberId);
     const cal = liveCalendarLinks();
     const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -305,7 +309,7 @@ export function createEventService(app: FastifyInstance) {
     out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
     // Saved lists stay one row per listing: each was saved on its own.
     const shown = q.group && !q.saved ? groupShowings(out, q.lead ?? 'nearest') : out;
-    const limit = Math.min(MAX_LIST, q.limit ?? MAX_LIST);
+    const limit = Math.min(max, q.limit ?? max);
     return { events: shown.slice(0, limit), total: shown.length, from, to };
   }
 
@@ -314,7 +318,7 @@ export function createEventService(app: FastifyInstance) {
     if (!e) return null;
     if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) return null;
     if (!childMaySee(e.id, viewer.role)) return null;
-    return toLocal(e, store.marks(viewer.memberId).get(id), liveCalendarLinks().get(id) ?? null, homeContext().home);
+    return toLocal(e, store.marks(viewer.memberId).get(id), liveCalendarLinks().get(id) ?? null, homeFor(viewer));
   }
 
   /** Events for a member's personalised feed (their choices, their hidden ones left out, saved ones kept). */
@@ -330,7 +334,8 @@ export function createEventService(app: FastifyInstance) {
       if (mp.includeSaved && m?.has('saved')) return true;
       if (!inScope(e, p, home, mp.radiusKm ?? p.radiusKm, mp.areas.length ? mp.areas : p.areas, mp.categories)) return false;
       if (mp.onlyFree && !e.free) return false;
-      if (mp.maxPrice !== null && !e.free && (e.priceMin === null || e.priceMin > mp.maxPrice)) return false;
+      // The limit is in pounds: a price in another currency counts as not known.
+      if (mp.maxPrice !== null && !e.free && (e.priceMin === null || e.currency !== 'GBP' || e.priceMin > mp.maxPrice)) return false;
       return true;
     });
   }
@@ -343,7 +348,7 @@ export function createEventService(app: FastifyInstance) {
   }
 
   function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {
-    return list({ from, to, includeCancelled: true }, viewer).events.map((e) => ({
+    return list({ from, to, includeCancelled: true }, viewer, Infinity).events.map((e) => ({
       id: e.id,
       title: e.title,
       start: e.start,

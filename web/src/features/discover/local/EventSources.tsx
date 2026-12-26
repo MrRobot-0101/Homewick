@@ -9,6 +9,7 @@ import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, Te
 import { QueryError } from '../states';
 import { useSourceActions, useSources } from './data';
 import { safeHref } from '../../../lib/safeLink';
+import { isRefusal } from '../../../lib/api';
 
 const STATUS_TEXT: Record<DiscoverSourceStatus['status'], string> = { ok: 'Working', warning: 'Needs attention', error: 'Failing', off: 'Off', unknown: 'Not run yet' };
 const METHOD_TEXT: Record<DiscoverSourceStatus['method'], string> = { api: 'Official API', feed: 'Feed', 'structured-data': 'Public pages (structured data)', manual: 'Entered by the family' };
@@ -28,7 +29,7 @@ export function EventSources() {
 
   if (!isAdmin) return <EmptyState title="For admins" body="Family admins only." />;
   if (q.isPending) return <LoadingBlock label="Loading sources…" />;
-  if (q.isError) return <QueryError title="Couldn't load the sources" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} />;
+  if (!q.data || isRefusal(q.error)) return <QueryError title="Couldn't load the sources" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} />;
   const o = q.data;
   const groups: [string, DiscoverSourceStatus[]][] = [
     ['Event sources', o.sources.filter((s) => s.kind === 'events')],

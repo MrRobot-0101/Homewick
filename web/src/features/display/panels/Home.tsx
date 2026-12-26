@@ -6,6 +6,7 @@ import type { SmartCommandResult, SmartLight, SmartScene } from '@homewick/share
 import type { SmartHomeSummary } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { toast, toastError } from '../../../ui';
+import { useSettings } from '../../../lib/hooks';
 import { useStepUp } from '../../auth/StepUpDialog';
 import { followCommand } from '../../smarthome/api';
 import { useDisplaySmartControls } from '../data';
@@ -31,6 +32,8 @@ const MAX_CONTROLS = 4;
 function HomeControls() {
   const qc = useQueryClient();
   const stepUp = useStepUp();
+  // On a look-only screen even a light needs someone's PIN.
+  const lookOnly = useSettings()?.display.lookOnly === true;
   const [busy, setBusy] = useState<string | null>(null);
   const q = useDisplaySmartControls();
   const view = q.data;
@@ -57,7 +60,9 @@ function HomeControls() {
   };
   const toggle = (l: SmartLight) =>
     run(l.id, async () => {
-      const r = await api.post<SmartCommandResult>(`/api/smarthome/lights/${pathId(l.id)}`, { on: !l.on });
+      const url = `/api/smarthome/lights/${pathId(l.id)}`;
+      const change = { on: !l.on };
+      const r = lookOnly ? await stepUp.run({ title: `Turn ${change.on ? 'on' : 'off'} “${l.name}”` }, (c) => c.post<SmartCommandResult>(url, change)) : await api.post<SmartCommandResult>(url, change);
       await done(r, l.name, true);
     });
   const activate = (s: SmartScene) =>

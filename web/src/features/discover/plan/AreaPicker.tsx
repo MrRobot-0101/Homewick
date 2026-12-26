@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PlanOrigin, TripSummary } from '@homewick/shared';
 import { api } from '../../../lib/api';
-import { Button, Select, TextInput } from '../../../ui';
+import { Button, Select, TextInput, toastError } from '../../../ui';
 
 interface Area { label: string; latitude: number; longitude: number }
 
@@ -11,7 +11,16 @@ export function AreaPicker({ label, value, onChange, allowTrips }: { label: stri
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Area[] | null>(null);
   const trips = useQuery({ queryKey: ['trips', 'summaries-for-planner'], queryFn: () => api.get<TripSummary[]>('/api/trips'), enabled: !!allowTrips, staleTime: 300_000 });
-  const search = async () => setResults(q.trim().length >= 2 ? await api.get<Area[]>(`/api/discover/planner/areas?q=${encodeURIComponent(q.trim())}`).catch(() => []) : []);
+  const find = (text: string) => api.get<Area[]>(`/api/discover/planner/areas?q=${encodeURIComponent(text)}`);
+  // A search that fails says why; "No match" is only for one that found nothing.
+  const search = async () => {
+    try {
+      setResults(q.trim().length >= 2 ? await find(q.trim()) : []);
+    } catch (err) {
+      setResults(null);
+      toastError(err);
+    }
+  };
   const upcoming = (trips.data ?? []).filter((t) => t.phase !== 'past' && t.destination);
   return (
     <div className="pln-area">
@@ -43,8 +52,13 @@ export function AreaPicker({ label, value, onChange, allowTrips }: { label: stri
               onChange={async (e) => {
                 const t = upcoming.find((x) => x.id === e.target.value);
                 if (!t) return;
-                const found = await api.get<Area[]>(`/api/discover/planner/areas?q=${encodeURIComponent(t.destination)}`).catch(() => []);
-                if (found[0]) onChange({ kind: 'trip', label: found[0].label, latitude: found[0].latitude, longitude: found[0].longitude, tripId: t.id });
+                try {
+                  const [found] = await find(t.destination);
+                  if (found) onChange({ kind: 'trip', label: found.label, latitude: found.latitude, longitude: found.longitude, tripId: t.id });
+                  else setResults([]);
+                } catch (err) {
+                  toastError(err);
+                }
               }}
             >
               <option value="">Or plan around a trip…</option>

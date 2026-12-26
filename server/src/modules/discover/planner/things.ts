@@ -22,6 +22,7 @@ import { localDateOf, localMinutesOf } from './engine.js';
 import { isMealPlace, type PlannerPlace } from './model.js';
 import { estimateLeg, haversineKm, type Point } from './travel.js';
 import { onlyFallbackCategory } from '../events/model.js';
+import { formatMoney } from '../text.js';
 
 export const NEEDS = ['highchair', 'changingTable', 'kidsArea', 'stepFree', 'dog'] as const;
 export type Need = (typeof NEEDS)[number];
@@ -110,6 +111,8 @@ export interface ThingCandidate {
   saved: boolean;
   /** Why it ranks where it does, in plain words (from the data, never invented). */
   reasons: string[];
+  /** Why it suits this person, from what they like and have said. For the app only: never sent to an AI provider. */
+  tasteReasons: string[];
   source: string;
   attribution: string | null;
   credits: string[];
@@ -300,6 +303,8 @@ function placePrice(p: PlannerPlace, party: Party): ThingCandidate['price'] {
 function eventPrice(e: LocalEvent, party: Party): ThingCandidate['price'] {
   if (e.free) return { text: 'Free', known: true, free: true, fromMinor: 0, partyMinor: 0, partyIsEstimate: false };
   if (e.priceMin === null) return { text: 'Price not listed', known: false, free: false, fromMinor: null, partyMinor: null, partyIsEstimate: false };
+  // The planner counts in pounds: a price in another currency is worded as listed, and not counted or compared.
+  if (e.currency !== 'GBP' && e.priceMin > 0) return { text: `from ${formatMoney(e.priceMin, e.currency)}`, known: false, free: false, fromMinor: null, partyMinor: null, partyIsEstimate: false };
   const from = Math.round(e.priceMin * 100);
   const text = e.priceMax !== null && e.priceMax !== e.priceMin ? `£${e.priceMin.toFixed(e.priceMin % 1 ? 2 : 0)}–£${e.priceMax.toFixed(e.priceMax % 1 ? 2 : 0)}` : `from ${pounds(from)}`;
   if (from === 0) return { text: 'Free', known: true, free: true, fromMinor: 0, partyMinor: 0, partyIsEstimate: false };
@@ -370,6 +375,7 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
   if (q.budgetMinor !== undefined && q.budgetMinor !== null && price.partyMinor !== null && price.partyMinor > q.budgetMinor) return null;
 
   const reasons: string[] = [];
+  const tasteReasons: string[] = [];
   let s = 50;
   // Needs: a "no" rules it out; "not known" costs a little and is said.
   for (const need of q.needs ?? []) {
@@ -415,11 +421,11 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
 
   const t = tasteScore(p.categories, ctx.taste);
   s += t.points;
-  if (t.liked) reasons.push(`you like ${t.liked}`);
+  if (t.liked) tasteReasons.push(`you like ${t.liked}`);
   const w = weatherPoints(p.indoor ?? (p.categories.some((c) => OUTDOOR.has(c)) ? false : null), ctx.weather.get(date)?.rainChance ?? null);
   s += w.points;
   if (w.reason) reasons.push(w.reason);
-  if (ctx.taste.wouldReturn.has(p.id)) { s += 4; reasons.push('you said you would go back'); }
+  if (ctx.taste.wouldReturn.has(p.id)) { s += 4; tasteReasons.push('you said you would go back'); }
   const quality = qualityScore(p, ctx.party, { dayOut: q.dayOut });
   s += quality;
   const hy = meal ? p.extras?.hygiene : null;
@@ -464,6 +470,7 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
     notable: p.extras?.notable ? (p.extras.wikidata?.description ?? 'Well-known attraction') : null,
     saved: false,
     reasons,
+    tasteReasons,
     source: p.providerLabel,
     attribution: p.rights.attribution,
     credits: [p.rights.attribution, hy ? 'Food hygiene rating: Food Standards Agency (Open Government Licence)' : null, p.extras?.wikidata ? 'Wikidata' : null].filter((x): x is string => !!x),
@@ -517,11 +524,12 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
   if ((q.needs ?? []).some((n) => n === 'highchair' || n === 'changingTable')) return null; // a listing never says
 
   const reasons: string[] = [];
+  const tasteReasons: string[] = [];
   let s = 52;
   const placeCats = e.categories.flatMap((c) => EVENT_AS_PLACE[c] ?? []);
   const t = tasteScore(placeCats, ctx.taste);
   s += t.points;
-  if (t.liked) reasons.push(`you like ${t.liked}`);
+  if (t.liked) tasteReasons.push(`you like ${t.liked}`);
   const w = weatherPoints(indoor, ctx.weather.get(date)?.rainChance ?? null);
   s += w.points;
   if (w.reason) reasons.push(w.reason);
@@ -573,6 +581,7 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
     notable: null,
     saved: e.saved,
     reasons,
+    tasteReasons,
     source: e.sources.map((x) => x.label).join(', '),
     attribution: null,
     credits: input.credits,

@@ -6,8 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnergyComparison, EnergyPriceCapFile, EnergyPriceCapOverview, IntegrationHealth } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
-import { PRICE_CAP_PERIODS } from './data.js';
-import { capPeriodLabel, chooseCapRow, isCapFeedUrl, mergeCapRows, parseCapFile, type StoredCapRow } from './energy.js';
+import { PRICE_CAP_PAYMENT_TYPES, PRICE_CAP_PERIODS } from './data.js';
+import { CAP_FETCHED_MAX, capPeriodLabel, chooseCapRow, isCapFeedUrl, mergeCapRows, parseCapFile, type StoredCapRow } from './energy.js';
 import { renewalsState } from './state.js';
 // The sandbox has no resolver: every test host answers with an ordinary public address.
 vi.mock('node:dns/promises', async (importOriginal) => {
@@ -359,6 +359,76 @@ describe('energy price cap reference data', () => {
       expect(a.body.history.filter((h) => h.rateId === '2026-10-01|gb|direct-debit' && h.field === 'electricityUnitRate')).toHaveLength(1);
     });
 
+    it('keeps no figures from periods long past or far ahead', async () => {
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      const rates = file().periods[0].rates;
+      const periods = [
+        { from: '2019-01-01', to: '2019-03-31', rates },
+        { from: '2026-10-01', to: '2026-12-31', rates },
+        { from: '2040-01-01', to: '2040-03-31', rates },
+      ];
+      fetchMock.mockImplementation(async () => json(file({ periods })));
+      const res = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(res.body.feed.lastCount).toBe(3);
+      expect(res.body.rates.filter((r) => r.source === 'fetched').map((r) => r.periodFrom)).toEqual(['2026-10-01', '2026-10-01', '2026-10-01']);
+      expect((await health(t))!.message).toBe('Read 3 price-cap figures');
+    });
+
+    it('keeps at most a set number of rows however many the file brings over time', async () => {
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      // 45 rows a period (15 regions, 3 ways of paying); every read brings 30 periods with new start dates.
+      const regions = ['gb', '_A', '_B', '_C', '_D', '_E', '_F', '_G', '_H', '_J', '_K', '_L', '_M', '_N', '_P'];
+      const rates = regions.flatMap((region) => PRICE_CAP_PAYMENT_TYPES.map((paymentType) => ({ region, paymentType, electricity: { unitRate: 25, standingCharge: 50 } })));
+      for (const month of ['09', '10']) {
+        const periods = Array.from({ length: 28 }, (_, i) => ({ from: `2026-${month}-${String(i + 1).padStart(2, '0')}`, to: '2026-12-31', rates }));
+        fetchMock.mockImplementationOnce(async () => json(file({ periods })));
+        await t.api('POST', '/api/energy/price-cap/fetch');
+      }
+      const fetched = (await cap(t)).body.rates.filter((r) => r.source === 'fetched');
+      expect(fetched).toHaveLength(CAP_FETCHED_MAX);
+      // What the latest file said is all still there.
+      expect(fetched.filter((r) => r.periodFrom.startsWith('2026-10'))).toHaveLength(CAP_FETCHED_MAX);
+    });
+
+    it('drops the figures from a file that is changed or removed, keeping typed-in ones', async () => {
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      fetchMock.mockImplementation(async () => json(file()));
+      await t.api('POST', '/api/energy/price-cap/fetch');
+      await t.api('PUT', '/api/energy/price-cap/override', { periodFrom: '2026-10-01', region: '_L', electricityUnitRate: 24 });
+      // The same address again changes nothing.
+      const same = await t.api<EnergyPriceCapOverview>('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED, paymentType: 'direct-debit' });
+      expect(same.body.rates.some((r) => r.source === 'fetched')).toBe(true);
+
+      const removed = await t.api<EnergyPriceCapOverview>('PUT', '/api/energy/price-cap/settings', { feedUrl: '' });
+      expect(removed.body.rates.some((r) => r.source === 'fetched')).toBe(false);
+      expect(removed.body.rates.map((r) => r.label)).toEqual(['Jan–Mar 2026', 'Oct–Dec 2025']);
+      // The correction is still held: it shows again once there are figures under it.
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      const again = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(again.body.rates.find((r) => r.id === '2026-10-01|_L|direct-debit')).toMatchObject({ electricityUnitRate: 24, overridden: ['electricityUnitRate'] });
+    });
+
+    it('takes nothing from a read still going when the address is changed', async () => {
+      const other = 'https://other.example.org/price-cap.json';
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      let release!: () => void;
+      fetchMock.mockImplementation((url: string) =>
+        url === FEED ? new Promise<Response>((resolve) => (release = () => resolve(json(file())))) : Promise.resolve(json({ error: 'nope' }, 500)),
+      );
+      const first = t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: other });
+      // A read asked for now is of the new address, not the one still going.
+      const second = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(second.body.feed.lastError).toMatch(/answered with an error \(500\)/);
+      release();
+      await first;
+      const after = (await cap(t)).body;
+      expect(after.rates.some((r) => r.source === 'fetched')).toBe(false);
+      expect(after.feed).toMatchObject({ url: other, lastSuccessAt: null });
+      expect(after.feed.lastError).toMatch(/500/);
+    });
+
     it('is for grown-ups; only an admin may change the figures or where they come from', async () => {
       const adult = await t.addMember({ name: 'Robin', role: 'adult' });
       const kid = await t.addMember({ name: 'Sam', role: 'child' });
@@ -402,6 +472,76 @@ describe('energy price cap reference data', () => {
       await t.api('PATCH', '/api/settings', { bankHolidayRegion: 'northern-ireland' });
       const res = await cap(t);
       expect(res.body.appliesHere).toBe(false);
+    });
+
+    it('keeps next quarter’s figures, typed in ahead of it, current through that quarter', async () => {
+      const at = (iso: string) => void (renewalsState(t.app).now = () => new Date(iso));
+      const save = (periodFrom: string) =>
+        t.api('PUT', '/api/energy/references/manual', { name: 'Ofgem price cap (current)', electricityUnitRate: 26, electricityStandingCharge: 52, isPriceCap: true, periodFrom });
+      const references = async () => (await t.api<EnergyComparison>('GET', '/api/energy/comparison')).body.references;
+      await t.api('PUT', '/api/energy/tariff', { electricityUnitRate: 20, electricityStandingCharge: 40 });
+
+      at('2026-12-28T10:00:00.000Z');
+      // Only this quarter or the next can have been announced.
+      expect((await save('2027-04-01')).status).toBe(400);
+      expect((await save('2027-01-01')).status).toBe(200);
+      // Until the quarter begins, the figures Homewick holds stay the cap.
+      expect(await references()).toMatchObject([{ id: 'price-cap', stale: true }, { id: 'manual', stale: false, startsOn: '2027-01-01' }]);
+      for (const day of ['2027-01-01', '2027-03-31']) {
+        at(`${day}T10:00:00.000Z`);
+        const list = await references();
+        expect(list).toMatchObject([{ id: 'manual', stale: false }]);
+        expect(list[0].startsOn).toBeUndefined();
+      }
+      at('2027-04-01T10:00:00.000Z');
+      expect(await references()).toMatchObject([{ id: 'manual', stale: true, periodTo: '2027-03-31' }]);
+    });
+
+    it('compares with today’s cap, not next quarter’s typed-in figures, until they start', async () => {
+      const at = (iso: string) => void (renewalsState(t.app).now = () => new Date(iso));
+      const compare = async () => (await t.api<EnergyComparison>('GET', '/api/energy/comparison')).body;
+      await t.api('PUT', '/api/energy/price-cap/override', { periodFrom: '2026-10-01', periodTo: '2026-12-31', electricityUnitRate: 25, electricityStandingCharge: 50 });
+      // Dearer than the cap now, cheaper than the one announced for January.
+      await t.api('PUT', '/api/energy/tariff', { electricityUnitRate: 28, electricityStandingCharge: 50 });
+      at('2026-12-31T10:00:00.000Z');
+      await t.api('PUT', '/api/energy/references/manual', { name: 'Ofgem price cap (current)', electricityUnitRate: 30, electricityStandingCharge: 55, isPriceCap: true, periodFrom: '2027-01-01' });
+
+      let cmp = await compare();
+      expect(cmp.references.map((r) => [r.id, r.startsOn])).toEqual([['price-cap', undefined], ['manual', '2027-01-01']]);
+      expect(cmp.verdict).toBe('check');
+      expect(cmp.message).toContain('a year more than the Ofgem price cap');
+
+      at('2027-01-01T10:00:00.000Z');
+      cmp = await compare();
+      expect(cmp.references.map((r) => r.id)).toEqual(['manual']);
+      expect(cmp.verdict).toBe('stay');
+    });
+
+    it('typed-in cap figures are only current for their quarter, and a newer stored period then takes over', async () => {
+      const at = (iso: string) => void (renewalsState(t.app).now = () => new Date(iso));
+      const compare = async () => (await t.api<EnergyComparison>('GET', '/api/energy/comparison')).body;
+      const period = (periodFrom: string, periodTo: string) =>
+        t.api('PUT', '/api/energy/price-cap/override', { periodFrom, periodTo, electricityUnitRate: 27, electricityStandingCharge: 55, gasUnitRate: 6.5, gasStandingCharge: 30 });
+      await t.api('PUT', '/api/energy/tariff', { electricityUnitRate: 20, electricityStandingCharge: 40 });
+      await t.api('PUT', '/api/energy/references/manual', { name: 'Ofgem price cap (current)', electricityUnitRate: 26, electricityStandingCharge: 52, isPriceCap: true });
+
+      at('2026-12-31T10:00:00.000Z');
+      expect((await compare()).references).toMatchObject([{ id: 'manual', source: 'price-cap', stale: false }]);
+
+      // The next quarter, with nothing newer stored: still shown, and said to be out of date.
+      at('2027-01-02T10:00:00.000Z');
+      let cmp = await compare();
+      expect(cmp.references).toMatchObject([{ id: 'manual', stale: true, periodTo: '2026-12-31' }]);
+      expect(cmp.message).toContain('Oct–Dec 2026');
+      expect(cmp.message).not.toContain('no need to do anything');
+
+      // A period that has not started yet changes nothing; one that has started replaces the typed-in figures.
+      await period('2027-04-01', '2027-06-30');
+      expect((await compare()).references).toMatchObject([{ id: 'manual', stale: true }]);
+      await period('2027-01-01', '2027-03-31');
+      cmp = await compare();
+      expect(cmp.references).toMatchObject([{ id: 'price-cap', name: 'Ofgem price cap (Jan–Mar 2027)', stale: false }]);
+      expect(cmp.message).not.toContain('out of date');
     });
   });
 });

@@ -12,6 +12,7 @@ import { MealSheet, type MealTarget } from './MealSheet';
 import { MealsTabs, SafetyNote, SafetyTip, Warnings } from './parts';
 import { PlanWizard } from './PlanWizard';
 import { RequestSheet } from './RequestSheet';
+import { readFailed } from '../../lib/api';
 
 /** The weekly planner: one card per day, tonight picked out, quick to fill on a phone. */
 export function PlanPage() {
@@ -122,7 +123,7 @@ export function PlanPage() {
       </div>
 
       {week.isLoading && <LoadingBlock label="Fetching the plan…" />}
-      {week.isError && <EmptyState icon="🍽️" title="The plan would not load" body="Check your connection and try again." action={<Button onClick={() => week.refetch()}>Try again</Button>} />}
+      {readFailed(week) && <EmptyState icon="🍽️" title="The plan would not load" body="Check your connection and try again." action={<Button onClick={() => week.refetch()}>Try again</Button>} />}
 
       {data && (
         <>

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BinCollection, UpcomingReminder } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { councilState } from './council/index.js';
-import { evaluateNotice, parseWyreNotice, readDayText, WYRE_NOTICE_URL, type StoredNotice } from './council/notices.js';
+import { evaluateNotice, parseWyreNotice, readDayText, tablesOf, WYRE_NOTICE_URL, type StoredNotice } from './council/notices.js';
 import { runTool, type ToolContext } from '../assistant/tools.js';
 
 const FIXTURE = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'council/fixtures/wyre-festive-notice.html'), 'utf8');
@@ -62,6 +62,22 @@ describe('reading the Wyre festive table', () => {
     const odd = FIXTURE.replace('Change to Thursday 24th Dec', 'Change to Wednesday 23rd Dec');
     const parsed = parseWyreNotice(odd, TODAY);
     expect(parsed.status === 'ok' && parsed.unreadable).toBe(2);
+  });
+});
+
+describe('reading a page that is not put together properly', () => {
+  it('reads tables, rows and cells as written', () => {
+    expect(tablesOf('<TABLE class="x"><tr><th>A <b>day</b></th><td>2 &lt; 3</td></tr></TABLE><p><table><tr><td>B</td></tr></table>')).toEqual([[['A day', '2 < 3']], [['B']]]);
+  });
+
+  it.each([
+    ['tables that never close', '<table '.repeat(100_000)],
+    ['rows that never close', `<table>${'<tr '.repeat(100_000)}</table>`],
+    ['cells that never close', `<table><tr>${'<td '.repeat(100_000)}</tr></table>`],
+  ])('takes no time over %s', (_what, html) => {
+    const started = performance.now();
+    tablesOf(html);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 

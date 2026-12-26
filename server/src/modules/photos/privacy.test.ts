@@ -9,7 +9,7 @@ import path from 'node:path';
 import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Album, AlbumWithPhotos, DeletedItem, Photo, SearchResults, StorageUsage } from '@homewick/shared';
+import { REPLAYED_HEADER, type Album, type AlbumWithPhotos, type CalendarEvent, type DeletedItem, type Photo, type SearchResults, type StorageUsage } from '@homewick/shared';
 import { runMigrations } from '../../core/db.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import photos from './index.js';
@@ -235,7 +235,11 @@ describe('photos: private albums', () => {
     expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const now = await t.api<Album>('GET', `/api/albums/${album.id}`);
     expect(now.status).toBe(200);
-    expect(now.body).toMatchObject({ private: true, keepLocation: false });
+    expect(now.body).toMatchObject({ private: true, keepLocation: false, ownerless: true });
+    // Nobody would get the location back now, so the switch cannot be turned on.
+    const switched = await t.api('PATCH', `/api/albums/${album.id}`, { keepLocation: true });
+    expect(switched.status).toBe(400);
+    expect(switched.body.message).toMatch(/no owner/);
     expect(await gpsOf((await as(t, t.cookie, 'GET', photo.originalUrl)).rawPayload)).toBeUndefined();
     // Still nobody else's.
     const other = await t.addMember({ name: 'Kim', role: 'adult' });
@@ -244,6 +248,35 @@ describe('photos: private albums', () => {
     // The admins may hand it back to the family.
     expect((await t.api('PATCH', `/api/albums/${album.id}`, { private: false })).status).toBe(200);
     expect((await as(t, other.cookie, 'GET', `/api/albums/${album.id}`)).statusCode).toBe(200);
+  });
+});
+
+describe('photos: sending the same upload again', () => {
+  it('adds the photos once, even when the connection went before the answer arrived', async () => {
+    const album = (await t.api<Album>('POST', '/api/albums', { title: 'Beach' })).body;
+    const boundary = '----hearth-repeat';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photos"; filename="p.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`),
+      await gpsJpeg(),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const headers = { cookie: t.cookie, 'content-type': `multipart/form-data; boundary=${boundary}`, 'x-homewick-request-id': 'req-cccccccccccccccc' };
+    const url = `/api/albums/${album.id}/photos`;
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = t.app.server.address() as { port: number };
+    const lost = http.request({ host: '127.0.0.1', port, method: 'POST', path: url, agent: false, headers: { ...headers, 'content-length': payload.length } });
+    lost.on('error', () => undefined);
+    // The connection goes once the server has the whole upload, before it has answered.
+    t.app.server.once('request', (req: http.IncomingMessage) => req.once('end', () => lost.destroy()));
+    lost.end(payload);
+    const count = (table: string) => (t.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+    await vi.waitFor(() => expect(count('request_log')).toBe(1), { timeout: 10_000 });
+
+    const again = await t.app.inject({ method: 'POST', url, payload, headers });
+    expect(again.statusCode).toBeLessThan(300);
+    expect(again.headers[REPLAYED_HEADER.toLowerCase()]).toBe('1');
+    expect((again.json() as Photo[]).map((p) => p.albumId)).toEqual([album.id]);
+    expect(count('photos')).toBe(1);
   });
 });
 
@@ -257,8 +290,8 @@ describe('photos: Recently deleted', () => {
     expect((await as(t, t.cookie, 'GET', a.thumbUrl)).statusCode).toBe(404);
     const deleted = await item(t.cookie, a.id);
     expect(deleted).toMatchObject({ module: 'photos', recordType: 'photos.photo' });
-    // Children may put back family photos (they may delete them too); never another's private ones.
-    expect(await item(child.cookie, a.id)).toBeTruthy();
+    // A grown-up's photo is for a grown-up to put back.
+    expect(await item(child.cookie, a.id)).toBeUndefined();
     expect((await t.api('POST', `/api/trash/${deleted!.id}/restore`)).status).toBe(200);
     expect((await as(t, t.cookie, 'GET', a.originalUrl)).statusCode).toBe(200);
     expect((await t.api<AlbumWithPhotos>('GET', `/api/albums/${album.id}`)).body.photos.map((p) => p.id).sort()).toEqual([a.id, b.id].sort());
@@ -268,6 +301,90 @@ describe('photos: Recently deleted', () => {
     expect((await t.api('DELETE', `/api/trash/${again!.id}`)).status).toBe(200);
     expect(fs.readdirSync(albumDir(t, album.id)).filter((f) => f.startsWith(a.id))).toEqual([]);
     expect(fs.readdirSync(albumDir(t, album.id)).filter((f) => f.startsWith(b.id))).toHaveLength(3);
+  });
+
+  it('a child puts back the photos and albums they may delete, and no others', async () => {
+    const family = (await t.api<Album>('POST', '/api/albums', { title: 'Fair' })).body;
+    const [parents] = (await upload(t, family.id, t.cookie)).body as Photo[];
+    const [own] = (await upload(t, family.id, child.cookie)).body as Photo[];
+    const [removed] = (await upload(t, family.id, child.cookie)).body as Photo[];
+    for (const p of [parents, removed]) await t.api('DELETE', `/api/photos/${p.id}`);
+    await as(t, child.cookie, 'DELETE', `/api/photos/${own.id}`);
+    for (const p of [own, removed]) {
+      expect((await as(t, child.cookie, 'POST', `/api/trash/${(await item(child.cookie, p.id))!.id}/restore`)).statusCode).toBe(200);
+    }
+    expect(await item(child.cookie, parents.id)).toBeUndefined();
+    const theirs = (await item(t.cookie, parents.id))!;
+    expect((await as(t, child.cookie, 'POST', `/api/trash/${theirs.id}/restore`)).statusCode).not.toBe(200);
+
+    await t.api('DELETE', `/api/albums/${family.id}`);
+    expect(await item(child.cookie, family.id)).toBeUndefined();
+    const drawings = (await as(t, child.cookie, 'POST', '/api/albums', { title: 'Drawings' })).json() as Album;
+    await upload(t, drawings.id, child.cookie);
+    await t.api('DELETE', `/api/albums/${drawings.id}`);
+    expect((await as(t, child.cookie, 'POST', `/api/trash/${(await item(child.cookie, drawings.id))!.id}/restore`)).statusCode).toBe(200);
+  });
+
+  it('a child is refused a photo that was listed for them before, when it is not theirs', async () => {
+    const family = (await t.api<Album>('POST', '/api/albums', { title: 'Fair' })).body;
+    const [parents] = (await upload(t, family.id, t.cookie)).body as Photo[];
+    await t.api('DELETE', `/api/photos/${parents.id}`);
+    // An entry marked as one a child may put back.
+    t.app.db.prepare('UPDATE platform_trash SET children_may_restore = 1').run();
+    const listed = (await item(child.cookie, parents.id))!;
+    const refused = await as(t, child.cookie, 'POST', `/api/trash/${listed.id}/restore`);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().message).toMatch(/Ask a grown-up/);
+    expect((await t.api<AlbumWithPhotos>('GET', `/api/albums/${family.id}`)).body.photos).toEqual([]);
+  });
+
+  it('putting a photo or an album back needs room, like adding it', async () => {
+    const album = (await t.api<Album>('POST', '/api/albums', { title: 'Full' })).body;
+    const [a] = (await upload(t, album.id, t.cookie)).body as Photo[];
+    await t.api('DELETE', `/api/photos/${a.id}`);
+    const limit = (bytes: number) => t.app.db.prepare("INSERT OR REPLACE INTO attachments_settings (key, value, updated_at) VALUES ('quota_bytes', ?, ?)").run(String(bytes), new Date().toISOString());
+    limit(10);
+    const photo = (await item(t.cookie, a.id))!;
+    const refused = await t.api('POST', `/api/trash/${photo.id}/restore`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('storage_full');
+    expect(await item(t.cookie, a.id)).toBeTruthy();
+    limit(10_000_000);
+    expect((await t.api('POST', `/api/trash/${photo.id}/restore`)).status).toBe(200);
+    await t.api('DELETE', `/api/albums/${album.id}`);
+    limit(10);
+    const whole = (await item(t.cookie, album.id))!;
+    expect((await t.api('POST', `/api/trash/${whole.id}/restore`)).status).toBe(409);
+    expect((await t.api('GET', `/api/albums/${album.id}`)).status).toBe(404);
+  });
+
+  it('a deleted album put back is named on its event again, unless another album is by then', async () => {
+    const event = (await t.api<CalendarEvent>('POST', '/api/events', { title: 'Cornwall', start: '2026-08-01', end: '2026-08-02', allDay: true })).body;
+    const named = async () => (await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body.albumId;
+    const album = async (input: object) => (await t.api<Album>('POST', '/api/albums', { title: 'Trip', eventId: event.id, ...input })).body;
+    const remove = async (id: string) => {
+      await t.api('DELETE', `/api/albums/${id}`);
+      await t.api('PATCH', `/api/events/${event.id}`, { albumId: null });
+    };
+    const putBack = async (id: string) => expect((await t.api('POST', `/api/trash/${(await item(t.cookie, id))!.id}/restore`)).status).toBe(200);
+
+    const mine = await album({});
+    await t.api('PATCH', `/api/events/${event.id}`, { albumId: mine.id });
+    await remove(mine.id);
+    await putBack(mine.id);
+    expect(await named()).toBe(mine.id);
+
+    await remove(mine.id);
+    const other = await album({});
+    await t.api('PATCH', `/api/events/${event.id}`, { albumId: other.id });
+    await putBack(mine.id);
+    expect(await named()).toBe(other.id);
+
+    await t.api('PATCH', `/api/events/${event.id}`, { albumId: null });
+    const secret = await album({ private: true });
+    await remove(secret.id);
+    await putBack(secret.id);
+    expect(t.app.db.prepare('SELECT album_id FROM calendar_events WHERE id = ?').get(event.id)).toEqual({ album_id: null });
   });
 
   it('a deleted album comes back with its photos; a photo of a purged album cannot', async () => {
@@ -313,7 +430,7 @@ describe('photos: Recently deleted', () => {
 
   it('a photo deleted from a family album is the owner’s alone once the album is made private', async () => {
     const album = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Walks' })).json() as Album;
-    const [p] = (await upload(t, album.id, sam.cookie)).body as Photo[];
+    const [p] = (await upload(t, album.id, child.cookie)).body as Photo[];
     await as(t, sam.cookie, 'DELETE', `/api/photos/${p.id}`);
     expect(await item(child.cookie, p.id)).toBeTruthy();
     expect((await as(t, sam.cookie, 'PATCH', `/api/albums/${album.id}`, { private: true })).statusCode).toBe(200);
@@ -387,6 +504,56 @@ describe('photos: Recently deleted', () => {
 });
 
 describe('photos: storage and the activity log', () => {
+  const form = async (files: { data: Buffer }[]) => {
+    const boundary = '----slow';
+    const chunks: Buffer[] = [];
+    for (const f of files) chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photos"; filename="p.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`), f.data, Buffer.from('\r\n'));
+    chunks.push(Buffer.from(`--${boundary}--\r\n`));
+    return { payload: Buffer.concat(chunks), type: `multipart/form-data; boundary=${boundary}` };
+  };
+
+  it('stops taking photos in once they hold far more than there is room for', async () => {
+    const album = (await t.api<Album>('POST', '/api/albums', { title: 'A' })).body;
+    t.app.db.prepare("INSERT INTO attachments_settings (key, value, updated_at) VALUES ('quota_bytes', ?, ?)").run(String(1024 * 1024), new Date().toISOString());
+    // Four large photos (real ones, with 30 MB after the picture): the third passes what is allowed to arrive.
+    const large = Buffer.concat([await gpsJpeg(), Buffer.alloc(30 * 1024 * 1024)]);
+    const { payload, type } = await form([0, 1, 2, 3].map(() => ({ data: large })));
+    const written = vi.spyOn(fs, 'createWriteStream');
+    const res = await t.app.inject({ method: 'POST', url: `/api/albums/${album.id}/photos`, payload, headers: { 'content-type': type, cookie: t.cookie } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('storage_full');
+    expect(written).toHaveBeenCalledTimes(3);
+    expect(fs.readdirSync(albumDir(t, album.id))).toEqual([]);
+    // Nothing is left counted once the request is over.
+    expect((await upload(t, album.id, t.cookie)).status).toBe(200);
+  });
+
+  it('keeps the line about an upload as private as the album has become meanwhile', async () => {
+    const album = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Walks' })).json() as Album;
+    const record = vi.spyOn(t.app.services.activity!, 'record');
+    const { payload, type } = await form([{ data: await gpsJpeg() }]);
+    const status = await slowUpload(t, `/api/albums/${album.id}/photos`, sam.cookie, payload, type, async () => {
+      expect((await as(t, sam.cookie, 'PATCH', `/api/albums/${album.id}`, { private: true })).statusCode).toBe(200);
+    });
+    expect(status).toBe(200);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Sam added a photo to “Walks”', memberIds: [sam.member.id], adultOnly: true }));
+  });
+
+  it('writes down a photo moved out of the family’s sight', async () => {
+    const family = (await t.api<Album>('POST', '/api/albums', { title: 'Beach' })).body;
+    const other = (await t.api<Album>('POST', '/api/albums', { title: 'Garden' })).body;
+    const [a, b] = (await upload(t, family.id, t.cookie, 2)).body as Photo[];
+    const mine = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Mine', private: true })).json() as Album;
+    const record = vi.spyOn(t.app.services.activity!, 'record');
+    expect((await t.api('PATCH', `/api/photos/${a.id}`, { albumId: other.id })).status).toBe(200);
+    expect(record).not.toHaveBeenCalled();
+    expect((await as(t, sam.cookie, 'PATCH', `/api/photos/${b.id}`, { albumId: mine.id })).statusCode).toBe(200);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Sam moved a photo from “Beach” into a private album', url: `/photos/${family.id}` }));
+    const feed = (await t.api('GET', '/api/activity')).body;
+    expect(JSON.stringify(feed)).toContain('into a private album');
+    expect(JSON.stringify(feed)).not.toContain(mine.id);
+  });
+
   it('counts every photo’s files, by person, and refuses uploads past the limit', async () => {
     const album = (await t.api<Album>('POST', '/api/albums', { title: 'A' })).body;
     const [p] = (await upload(t, album.id, sam.cookie)).body as Photo[];
@@ -403,6 +570,22 @@ describe('photos: storage and the activity log', () => {
     expect(refused.body.error).toBe('storage_full');
     expect(fs.readdirSync(albumDir(t, album.id))).toHaveLength(3);
     expect((await t.api<AlbumWithPhotos>('GET', `/api/albums/${album.id}`)).body.photos).toHaveLength(1);
+  });
+
+  it('an album made private takes the lines already written about it and its photos with it', async () => {
+    const album = (await t.api<Album>('POST', '/api/albums', { title: 'Surprise party' })).body;
+    const photos = (await upload(t, album.id, t.cookie, 2)).body as Photo[];
+    await t.api('DELETE', `/api/photos/${photos[0]!.id}`);
+    const log = async (cookie: string) => ((await as(t, cookie, 'GET', '/api/activity?module=photos')).json() as { entries: { summary: string }[] }).entries.map((e) => e.summary);
+    expect((await log(child.cookie)).filter((s) => s.includes('Surprise party'))).toHaveLength(3);
+    const trashed = (await t.api<{ id: string }[]>('GET', '/api/trash')).body[0]!;
+    await t.api('POST', `/api/trash/${trashed.id}/restore`);
+    expect(await log(child.cookie)).toHaveLength(4);
+
+    expect((await t.api('PATCH', `/api/albums/${album.id}`, { private: true })).status).toBe(200);
+    expect(await log(child.cookie)).toEqual([]);
+    expect(await log(sam.cookie)).toEqual([]);
+    expect(await log(t.cookie)).toHaveLength(5);
   });
 
   it('logs albums and uploads for the people who can see them', async () => {

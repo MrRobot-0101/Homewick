@@ -1,7 +1,8 @@
 import type { LocalEventStatus } from '@homewick/shared';
 import { addDays } from '../../../core/util.js';
 import { hash } from '../text.js';
-import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
+import type { IngestMeta, IngestResult, SourceArea, SourcedEvent } from '../sources/types.js';
+import { haversineKm } from '../ticketmaster.js';
 import { categorise, DUPLICATE_THRESHOLD, samePlace, titleSimilarity, titleTokens } from './model.js';
 import { normaliseEvent, type NormalEvent } from './normalise.js';
 import type { EventRow, EventStore, LinkRow } from './store.js';
@@ -11,6 +12,7 @@ import type { EventRow, EventStore, LinkRow } from './store.js';
  *   1. normalise each sourced event (UTC + Europe/London dates; unusable items are skipped, never guessed);
  *   2. link it to a canonical event: the same source listing as before, else an existing event from another
  *      listing with a similar normalised title (Dice ≥ 0.8), the same venue/postcode/town and overlapping dates
+ *      (two timed one-day listings must also start within 90 minutes of each other)
  *      (counted as a duplicate removed), else a new event with a stable id and UID `<hash>@hearth`;
  *   3. rebuild the canonical event from all its listings (highest-priority source first, gaps filled from the
  *      rest), re-categorise, and bump SEQUENCE when anything a calendar shows has changed;
@@ -22,8 +24,28 @@ import type { EventRow, EventStore, LinkRow } from './store.js';
 export const MISSING_RUNS_TO_DROP = 2;
 /** More than this share of a source's upcoming listings vanishing in one run is treated as a fault, not cancellations. */
 export const MAX_MISSING_SHARE = 0.3;
+/** Two timed listings for one day are the same performance only when they start this close (doors and show times differ). */
+export const SAME_PERFORMANCE_MINUTES = 90;
+/** The row in discover_prefs that asks for the performances already stored as one event to be matched again. */
+const SPLIT_PERFORMANCES_KEY = 'performances-split';
 /** Listings handled between the pauses that let the server answer other requests during a long run. */
 export const INGEST_BATCH = 200;
+
+type Timing = Pick<NormalEvent, 'allDay' | 'startDate' | 'endDate' | 'startUtc'>;
+
+/** Minutes between two starts, when both are timed and last one day; null when the times say nothing. */
+function startGap(a: Timing, b: Timing): number | null {
+  if (a.allDay || b.allDay || a.startDate !== a.endDate || b.startDate !== b.endDate) return null;
+  return Math.abs(Date.parse(a.startUtc) - Date.parse(b.startUtc)) / 60_000;
+}
+
+/**
+ * Is a listing far enough inside the circle that the source should have sent it again? One with no position cannot be
+ * told. The 1 km margin covers the source measuring a little differently.
+ */
+function insideArea(area: SourceArea, n: Pick<NormalEvent, 'latitude' | 'longitude'>): boolean {
+  return n.latitude !== null && n.longitude !== null && haversineKm(area.latitude, area.longitude, n.latitude, n.longitude) <= area.radiusKm - 1;
+}
 
 const STATUS_RANK: Record<LocalEventStatus, number> = { cancelled: 3, postponed: 2, rescheduled: 1, scheduled: 0 };
 
@@ -54,8 +76,13 @@ export function canonicalFromLinks(eventId: string, uid: string, active: LinkRow
     }
     return p[k];
   };
-  const status = active.map((l) => l.data.status).sort((a, b) => STATUS_RANK[b] - STATUS_RANK[a])[0];
-  const statusSource = active.find((l) => l.data.status === status);
+  // The status is the most serious one among the highest-priority listings. A lower-priority listing that says
+  // something more serious is noted, and does not change the status.
+  const worst = (links: LinkRow[]) => [...links].sort((a, b) => STATUS_RANK[b.data.status] - STATUS_RANK[a.data.status])[0];
+  const lead = worst(active.filter((l) => l.priority === ranked[0].priority));
+  const status = lead.data.status;
+  const other = worst(active);
+  const noted = STATUS_RANK[other.data.status] > STATUS_RANK[status] ? other : status === 'scheduled' ? null : lead;
   const tags = [...new Set(active.flatMap((l) => l.data.tags))];
   const priceMins = active.map((l) => l.data.priceMin).filter((n): n is number => n !== null);
   const priceMaxs = active.map((l) => l.data.priceMax).filter((n): n is number => n !== null);
@@ -102,7 +129,7 @@ export function canonicalFromLinks(eventId: string, uid: string, active: LinkRow
     bookingUrl: pick('bookingUrl'),
     imageUrl: pick('imageUrl'),
     status,
-    statusNote: status === 'scheduled' ? null : `${statusSource?.label ?? 'The source'} lists it as ${status}.`,
+    statusNote: noted ? `${noted.label} lists it as ${noted.data.status}.` : null,
   };
   return base;
 }
@@ -153,7 +180,12 @@ export function createEventIngest(deps: EventIngestDeps) {
     const base = canonicalFromLinks(eventId, existing?.uid ?? `${eventId}@homewick`, active);
     const status = base.status;
     const ch = contentHash(base);
-    if (existing && existing.contentHash === ch) return { before, after: status, changed: false };
+    if (existing && existing.contentHash === ch) {
+      // A correction a calendar does not show (position, town, picture) is saved without a new SEQUENCE.
+      const same = (Object.keys(base) as (keyof typeof base)[]).every((k) => JSON.stringify(existing[k]) === JSON.stringify(base[k]));
+      if (!same) store.save({ ...existing, ...base });
+      return { before, after: status, changed: !same };
+    }
     store.save({
       ...base,
       contentHash: ch,
@@ -193,14 +225,18 @@ export function createEventIngest(deps: EventIngestDeps) {
       for (const w of new Set(tokens)) {
         for (const c of byWord.get(w) ?? []) if (!c.taken && c.e.startDate <= n.endDate && c.e.endDate >= n.startDate) near.add(c);
       }
-      let best: { c: Candidate; score: number } | null = null;
+      let best: { c: Candidate; score: number; gap: number } | null = null;
       for (const c of near) {
         const score = titleSimilarity(tokens, c.tokens);
         if (score < DUPLICATE_THRESHOLD) continue;
-        // The best match wins; between equals, the earliest event.
-        if (best && (score < best.score || (score === best.score && c.order > best.c.order))) continue;
+        // A matinee and an evening performance stay two events.
+        const minutes = startGap(n, c.e);
+        if (minutes !== null && minutes > SAME_PERFORMANCE_MINUTES) continue;
+        const gap = minutes ?? SAME_PERFORMANCE_MINUTES;
+        // The best match wins; between equals, the closest start, then the earliest event.
+        if (best && (score < best.score || (score === best.score && (gap > best.gap || (gap === best.gap && c.order > best.c.order))))) continue;
         if (!samePlace(n, c.e)) continue;
-        best = { c, score };
+        best = { c, score, gap };
       }
       if (!best) return null;
       best.c.taken = true;
@@ -234,7 +270,12 @@ export function createEventIngest(deps: EventIngestDeps) {
     }
     for (const item of items) {
       yield* pause();
-      const { event: n } = normaliseEvent(item, tz);
+      let n: NormalEvent | null = null;
+      try {
+        ({ event: n } = normaliseEvent(item, tz));
+      } catch {
+        // A listing that cannot be read is left out; the others are still taken.
+      }
       if (!n) continue;
       if (n.endDate < meta.window.from || n.startDate > meta.window.to) continue;
       if (seen.has(n.sourceEventId)) continue;
@@ -286,10 +327,11 @@ export function createEventIngest(deps: EventIngestDeps) {
         if (r.changed) out.updated += 1;
       }
     } else if (meta.complete) {
-      // Only listings that should still have been there: upcoming and inside the window.
+      // Only listings that should still have been there: upcoming, inside the window and inside the area asked for.
       const expected = store
         .linksForSource(meta.sourceId)
-        .filter((l) => !(l.data.endDate < meta.window.from || l.data.startDate > meta.window.to) && l.missingRuns < MISSING_RUNS_TO_DROP);
+        .filter((l) => !(l.data.endDate < meta.window.from || l.data.startDate > meta.window.to) && l.missingRuns < MISSING_RUNS_TO_DROP)
+        .filter((l) => !meta.area || insideArea(meta.area, l.data));
       const missing = expected.filter((l) => !seen.has(l.sourceEventId));
       // A listing that suddenly lost most of its events is more likely a site hiccup than mass cancellation.
       const suspicious = expected.length >= 10 && missing.length > expected.length * MAX_MISSING_SHARE;
@@ -325,12 +367,68 @@ export function createEventIngest(deps: EventIngestDeps) {
     return out;
   };
 
+  /** Removes a source's listings that `keep` refuses (their address is no longer listed) and rebuilds their events. */
+  function removeListings(sourceId: string, keep: (sourceEventId: string) => boolean): number {
+    return store.db.transaction(() => {
+      let removed = 0;
+      for (const l of store.linksForSource(sourceId)) {
+        if (keep(l.sourceEventId)) continue;
+        store.deleteLink(l.sourceId, l.sourceEventId);
+        rebuild(l.eventId, store.get(l.eventId));
+        removed += 1;
+      }
+      return removed;
+    })();
+  }
+
+  /**
+   * Once, after the upgrade that asks for it (store.ts, discover-014): listings stored as one event although they start more than SAME_PERFORMANCE_MINUTES from
+   * the time it shows are matched again, so a matinee and an evening performance become two events. The listing
+   * the event shows stays, with what people saved. Returns how many listings moved.
+   */
+  function splitPerformances(): number {
+    return store.db.transaction(() => {
+      if (!store.prefs(SPLIT_PERFORMANCES_KEY)) return 0;
+      const moving = new Map<string, LinkRow[]>();
+      const shared = store.db.prepare('SELECT event_id AS id FROM discover_event_links GROUP BY event_id HAVING COUNT(DISTINCT source_id) > 1').all() as { id: string }[];
+      for (const { id } of shared) {
+        const event = store.get(id);
+        if (!event) continue;
+        for (const l of store.links(id)) {
+          const gap = startGap(l.data, event);
+          if (gap === null || !(gap > SAME_PERFORMANCE_MINUTES) || l.missingRuns >= MISSING_RUNS_TO_DROP) continue;
+          const list = moving.get(l.sourceId);
+          if (list) list.push(l);
+          else moving.set(l.sourceId, [l]);
+        }
+      }
+      let moved = 0;
+      for (const [sourceId, links] of moving) {
+        for (const l of links) {
+          store.deleteLink(l.sourceId, l.sourceEventId);
+          rebuild(l.eventId, store.get(l.eventId));
+        }
+        const duplicates = duplicateFinder(sourceId);
+        for (const l of links) {
+          // The id a new listing would have, unless the event it is leaving already has it.
+          const own = hash(`${sourceId}:${l.sourceEventId}`, 20);
+          const eventId = duplicates.find(l.data)?.id ?? (store.get(own) ? hash(`${own}:${l.data.startUtc}`, 20) : own);
+          store.saveLink({ ...l, eventId });
+          rebuild(eventId, store.get(eventId));
+          moved += 1;
+        }
+      }
+      store.db.prepare('DELETE FROM discover_prefs WHERE scope = ?').run(SPLIT_PERFORMANCES_KEY);
+      return moved;
+    })();
+  }
+
   /** Expired clean-up: events that ended more than `graceDays` ago go, with their listings and marks. */
   function cleanUp(today: string, graceDays = 1): number {
     return store.deleteEndedBefore(addDays(today, -graceDays));
   }
 
-  return { ingest, ingestInBatches, rebuild, cleanUp };
+  return { ingest, ingestInBatches, rebuild, removeListings, cleanUp, splitPerformances };
 }
 
 export type LinkSummary = Pick<LinkRow, 'sourceId' | 'label'> & { url: string };

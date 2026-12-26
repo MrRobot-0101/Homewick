@@ -74,15 +74,18 @@ export function dateRangeAfter(text: string, leadIn: string, ref: IsoDate): [Iso
   const m = re.exec(text);
   if (!m) return null;
   const g = m.slice(1);
-  let to = dateFromGroups(g, DATE_GROUPS, ref);
-  // "1 March to 30 April 2027": the first date takes the second one's year.
+  // Whether the first date says its year (every all-figures date does).
+  const fromHasYear = Boolean(g[2] || g[5] || g[8] || g[9]);
   let from = dateFromGroups(g, 0, ref);
-  if (from && to && from > to) {
-    const y = Number(to.slice(0, 4));
-    from = valid(y, Number(from.slice(5, 7)), Number(from.slice(8, 10))) ?? from;
-    if (from > to) to = null;
+  // An end without a year follows a start that has one: "20 Dec 2026 to 3 Jan".
+  const to = dateFromGroups(g, DATE_GROUPS, fromHasYear && from ? from : ref);
+  if (from && to && !fromHasYear) {
+    // A start without a year is the last such day on or before the end: "1 March to 30 April 2027", "18 Dec to 3 Jan".
+    const [month, day] = [Number(from.slice(5, 7)), Number(from.slice(8, 10))];
+    const year = Number(to.slice(0, 4));
+    from = [valid(year, month, day), valid(year - 1, month, day)].find((d) => d !== null && d <= to) ?? null;
   }
-  return from && to ? [from, to] : null;
+  return from && to && from <= to ? [from, to] : null;
 }
 
 /** "10am", "9:30am", "19:00" after a date: local "HH:mm". */

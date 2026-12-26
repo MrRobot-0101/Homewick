@@ -2,13 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import Anthropic from '@anthropic-ai/sdk';
 import type { EmberProvider } from '@homewick/shared';
 import { setOutboundTransport } from '../../core/outbound.js';
 import { agreeToEmber, createTestApp, type TestApp } from '../../test/helpers.js';
 import { buildApp } from '../../app.js';
 import type { LlmClientFactory, LlmMessage } from './model.js';
+import { route } from './routing.js';
 import { assistantState } from './state.js';
 import { checkEndpoint, isHouseholdAddress, scrub } from './providers/endpoint.js';
+import { fromAnthropicError } from './providers/anthropic.js';
 import { GeminiAdapter } from './providers/gemini.js';
 import { OpenAiCompatAdapter, toOpenAiMessages } from './providers/openai-compat.js';
 import { ProviderError, type ChatRequest, type ProviderAdapter } from './providers/types.js';
@@ -66,6 +69,8 @@ describe('OpenAI-compatible adapter', () => {
     expect(calls[0].init.redirect).toBe('error');
     expect((calls[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
     const body = JSON.parse(String(calls[0].init.body));
+    expect(body.max_completion_tokens).toBeGreaterThan(0);
+    expect(body.max_tokens).toBeUndefined();
     expect(body.messages[0]).toEqual({ role: 'system', content: 'You are Ember.\n\nToday is Monday.' });
     expect(body.tools[0].function.name).toBe('get_lists');
     expect(result).toEqual({ text: '', toolCalls: [{ id: 'c1', name: 'get_lists', input: { a: 1 } }], stop: 'tool_use', usage: { inputTokens: 120, outputTokens: 8 } });
@@ -98,6 +103,8 @@ describe('OpenAI-compatible adapter', () => {
   it('reads the cost OpenRouter reports', async () => {
     const calls = mockFetch(json({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.0004 } }));
     const result = await openai({ kind: 'openrouter' }).chat(request());
+    // Other compatible servers keep the older name for the reply limit.
+    expect(JSON.parse(String(calls[0].init.body)).max_tokens).toBeGreaterThan(0);
     expect(calls[0].url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(JSON.parse(String(calls[0].init.body)).usage).toEqual({ include: true });
     expect(result.usage?.reportedCostUsd).toBe(0.0004);
@@ -216,6 +223,25 @@ describe('Gemini adapter', () => {
     expect(result.usage).toEqual({ inputTokens: 40, outputTokens: 10 });
   });
 
+  it('sends a function call back with the signature it came with', async () => {
+    const called = { functionCall: { name: 'get_lists', args: {}, id: 'fc1' }, thoughtSignature: 'c2lnbmF0dXJl' };
+    const calls = mockFetch(json({ candidates: [{ content: { parts: [called] }, finishReason: 'STOP' }] }), json({ candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }] }));
+    const first = await gemini().chat(request({ model: 'gemini-test' }));
+    await gemini().chat(
+      request({
+        model: 'gemini-test',
+        messages: [
+          { role: 'user', text: 'Lists?' },
+          { role: 'assistant', text: first.text, toolCalls: first.toolCalls, raw: first.raw },
+          { role: 'tool', results: [{ id: 'fc1', name: 'get_lists', content: '{}', isError: false }] },
+        ],
+      }),
+    );
+    const { contents } = JSON.parse(String(calls[1].init.body));
+    expect(contents[1]).toEqual({ role: 'model', parts: [called] });
+    expect(contents[2].parts[0].functionResponse.id).toBe('fc1');
+  });
+
   it('refuses a model name that would change the address', async () => {
     const calls = mockFetch();
     await expect(gemini().chat(request({ model: '../files?x=1' }))).rejects.toBeInstanceOf(ProviderError);
@@ -300,6 +326,63 @@ describe('Provider service', () => {
 
     expect(providers.chain(ref(cloud), [ref(local)], false).map((c) => c.row.label)).toEqual(['Box']);
     expect(providers.chain(null, [], true)).toEqual([]);
+  });
+
+  it('keeps to local models when the chosen local one is switched off', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    const off = add({ label: 'Off', enabled: false });
+    const local = add({});
+    const cloud = add({ kind: 'openai', location: 'cloud', baseUrl: '', apiKey: KEY, label: 'OpenAI' });
+    const ref = (p: ProviderRow) => ({ providerId: p.id, model: 'm' });
+    expect(state.providers.chain(ref(off), [ref(cloud), ref(local)], true).map((c) => c.row.label)).toEqual(['Box']);
+
+    const asked = (advanced: ProviderRow) => {
+      const config = state.ember.config();
+      const changed = { ...config, routing: { ...config.routing, mode: 'auto' as const, economy: ref(off), advanced: ref(advanced), fallbacks: [] } };
+      return route(state.providers, changed, 'Hello', true).calls.map((c) => c.row.label);
+    };
+    // The other tier answers only when its model is local too.
+    expect(asked(cloud)).toEqual([]);
+    expect(asked(local)).toEqual(['Box']);
+  });
+
+  it('asks a paid service again only when it said it could not take the request', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    const row = add({ kind: 'openai', location: 'cloud', baseUrl: '', apiKey: KEY, label: 'OpenAI', retries: 2 });
+    (state.providers as unknown as { deps: { sleep: (ms: number) => Promise<void> } }).deps.sleep = async () => undefined;
+    let n = 0;
+    const tries = async (error: ProviderError) => {
+      n = 0;
+      const adapter: ProviderAdapter = {
+        kind: 'openai',
+        location: 'cloud',
+        capabilities: () => ({ tools: true, streaming: true, structuredOutput: false, usage: true, moderation: false, contextTokens: null }),
+        async chat() {
+          n++;
+          throw error;
+        },
+      };
+      await expect(state.providers.call({ row, model: 'm', adapter, capabilities: adapter.capabilities('m') }, request())).rejects.toBe(error);
+      return n;
+    };
+    // The request may have been worked on and charged.
+    expect(await tries(new ProviderError('timeout', 'slow'))).toBe(1);
+    expect(await tries(new ProviderError('timeout', 'slow', 408))).toBe(1);
+    expect(await tries(new ProviderError('server', 'unreadable'))).toBe(1);
+    // The connection failed with nothing of the answer: one more try, however many the provider allows.
+    expect(await tries(new ProviderError('unreachable', 'Could not reach the provider.'))).toBe(2);
+    // The connection dropped part-way through an answer: not again.
+    expect(await tries(Object.assign(new ProviderError('unreachable', 'dropped'), { retry: false }))).toBe(1);
+    // Turned away, or failed at the provider.
+    expect(await tries(new ProviderError('rate_limited', 'busy', 429))).toBe(3);
+    expect(await tries(new ProviderError('server', 'oops', 503))).toBe(3);
+  });
+
+  it('knows a connection that was never made from an answer that stopped part-way', () => {
+    expect(fromAnthropicError(new Anthropic.APIConnectionError({ message: 'getaddrinfo EAI_AGAIN' })).retryable).toBe(true);
+    expect(fromAnthropicError(new Error('terminated'))).toMatchObject({ code: 'unreachable', retry: false });
   });
 
   it('retries a busy provider once, then records its health', async () => {

@@ -1,5 +1,6 @@
 import type { IsoDate, NearbyEvent, NearbyEventCategory } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, zonedToUtc } from '../../core/util.js';
+import { readCapped } from './safeFetch.js';
 import { normaliseKey } from './text.js';
 
 /**
@@ -279,6 +280,8 @@ const PAGE_SIZE = 100;
 /** 3 × 100 events is plenty for a few weeks around one town, and stays far inside the free quota. */
 const MAX_PAGES = 3;
 const TIMEOUT_MS = 12_000;
+/** A page of 100 events is well under this. */
+const MAX_PAGE_BYTES = 8 * 1024 * 1024;
 
 async function fetchPage(q: TicketmasterQuery, page: number): Promise<TmResponse> {
   const res = await fetch(buildTicketmasterUrl(q, page), {
@@ -290,7 +293,7 @@ async function fetchPage(q: TicketmasterQuery, page: number): Promise<TmResponse
     const hint = res.status === 401 ? ' (is the API key valid?)' : res.status === 429 ? ' (rate limited)' : '';
     throw new Error(`Ticketmaster responded with HTTP ${res.status}${hint}`);
   }
-  const body = (await res.json()) as TmResponse;
+  const body = JSON.parse(new TextDecoder().decode(await readCapped(res, MAX_PAGE_BYTES))) as TmResponse;
   if (!body || typeof body !== 'object') throw new Error('Ticketmaster returned an unexpected response');
   return body;
 }

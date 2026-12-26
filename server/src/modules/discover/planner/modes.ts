@@ -95,7 +95,7 @@ export function modeEffects(modes: PlanMode[], request: PlanRequest): ModeEffect
   const widen = (minutes: number, why: string) => {
     const current = request.maxTravelMinutes ?? 45;
     if (current < minutes) {
-      e.questions.push({ key: 'travel', question: `${why} Allow up to ${minutes} minutes each way?`, options: [{ label: `Yes, up to ${minutes} minutes`, patch: { maxTravelMinutes: minutes } }, { label: `Keep ${current} minutes`, patch: {} }] });
+      e.questions.push({ key: 'travel', question: `${why} Allow up to ${minutes} minutes each way?`, options: [{ label: `Yes, up to ${minutes} minutes`, patch: { maxTravelMinutes: minutes } }, { label: `Keep ${current} minutes`, patch: { maxTravelMinutes: current } }] });
     }
   };
 

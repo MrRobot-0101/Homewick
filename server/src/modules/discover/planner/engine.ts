@@ -60,6 +60,8 @@ export interface EngineInput {
   verifiedDeals: Map<string, { saving: string; url: string | null }>;
   /** Timed events that happen at a place (a flying display at a wildlife park), by place id. */
   linked?: Map<string, PlannerPlace[]>;
+  /** The day after the one planned, for "Try tomorrow instead": the hours free then, and whether it is a bank holiday. */
+  nextDay?: { window: PlanRequest['window']; isBankHoliday: boolean };
   now: Date;
 }
 
@@ -80,6 +82,12 @@ export interface Built {
 const BUFFER = 10;
 const MEAL_MAX_FROM_MAIN = 20;
 const EXTRA_MAX_FROM_LAST = 20;
+const MEALS_TRIED = 6;
+const EXTRAS_TRIED = 4;
+/** Days laid out before the three are chosen. Past this, the main stops left are the lowest ranked. */
+const MOST_DAYS = 150;
+/** A proper day out counts only long days at major attractions, so every day laid out has a limit of its own. */
+const MOST_DAY_OUT_LAYOUTS = 400;
 
 const hash = (s: string): number => parseInt(createHash('sha256').update(s).digest('hex').slice(0, 8), 16);
 const point = (p: PlannerPlace): Point | null => (p.latitude === null || p.longitude === null ? null : { latitude: p.latitude, longitude: p.longitude });
@@ -104,20 +112,41 @@ export function hoursFor(p: PlannerPlace, input: EngineInput): DayHours {
   return hoursOn(p.openingHours, input.request.date, input.isBankHoliday);
 }
 
+/** One wording for everything ruled out by name or by someone's own choices: it never says whose, or why. */
+const LEFT_OUT = 'not one for this plan';
+
+const askedToLeaveOut = (p: PlannerPlace, input: EngineInput): boolean =>
+  input.request.exclusions.includes(p.id) || p.categories.some((c) => input.request.exclusions.includes(c)) ||
+  input.taste.vetoes.has(p.id) || p.categories.some((c) => input.taste.vetoCategories.has(c));
+
+const inPartOfYear = (date: string, part: { from: string; to: string }): boolean => {
+  const day = date.slice(5);
+  return part.from <= part.to ? day >= part.from && day <= part.to : day >= part.from || day <= part.to;
+};
+
+const outOfSeason = (p: PlannerPlace, date: string): boolean =>
+  (!!p.seasonalMonths?.length && !p.seasonalMonths.includes(Number(date.slice(5, 7)))) || (!!p.yearly && !inPartOfYear(date, p.yearly));
+
+/** Why an idea for home does not suit this day, or null when it does. */
+function homeIdeaRuledOut(p: PlannerPlace, input: EngineInput): string | null {
+  if (askedToLeaveOut(p, input)) return LEFT_OUT;
+  if (outOfSeason(p, input.request.date)) return 'out of season';
+  if (input.request.requirements.indoorOnly && p.indoor !== true) return 'not indoors';
+  return null;
+}
+
 /** Why a place cannot be part of this plan, or null when it can. */
 export function excludedBecause(p: PlannerPlace, input: EngineInput, role: 'main' | 'meal' | 'extra'): string | null {
   const { request, party, taste, effects } = input;
   const r = request.requirements;
   if (p.kind === 'lead') return 'a lead, not a place';
-  if (p.kind === 'at-home') return effects.atHomeOnly ? null : 'at home';
+  if (p.kind === 'at-home') return effects.atHomeOnly ? homeIdeaRuledOut(p, input) : 'at home';
   if (effects.atHomeOnly) return 'staying at home';
   if (p.status !== 'open') return p.status === 'temporarily-closed' ? 'temporarily closed' : p.status;
-  if (request.exclusions.includes(p.id) || p.categories.some((c) => request.exclusions.includes(c))) return 'excluded';
-  if (taste.vetoes.has(p.id) || p.categories.some((c) => taste.vetoCategories.has(c))) return 'not for someone going';
-  if (role === 'meal' && taste.foodDislikes.some((d) => p.name.toLowerCase().includes(d.toLowerCase()))) return 'food someone dislikes';
+  if (askedToLeaveOut(p, input)) return LEFT_OUT;
+  if (role === 'meal' && taste.foodDislikes.some((d) => p.name.toLowerCase().includes(d.toLowerCase()))) return LEFT_OUT;
   if (role === 'meal' && ['0', '1', 'Improvement Required'].includes(p.extras?.hygiene?.rating ?? '')) return 'low food hygiene rating';
-  const month = Number(request.date.slice(5, 7));
-  if (p.seasonalMonths && p.seasonalMonths.length && !p.seasonalMonths.includes(month)) return 'out of season';
+  if (outOfSeason(p, request.date)) return 'out of season';
   if (p.season && (request.date < p.season.from || request.date > p.season.to)) return 'not on that date';
   if (p.event) {
     const day = p.event.allDay ? p.event.start.slice(0, 10) : localDateOf(p.event.start, input.timezone);
@@ -174,7 +203,8 @@ export function showingsOn(p: PlannerPlace, input: EngineInput): number[] {
     return [...new Set(e.performances.filter((t) => localDateOf(t, input.timezone) === date).map((t) => localMinutesOf(t, input.timezone)))].sort((a, b) => a - b);
   }
   if (localDateOf(e.start, input.timezone) === date) return [localMinutesOf(e.start, input.timezone)];
-  if (e.end && localDateOf(e.end, input.timezone) === date) return [localMinutesOf(e.end, input.timezone)];
+  // For the catalogue the end on a later day is the last showing; for a local listing it is when it closes.
+  if (!p.id.startsWith('event:') && e.end && localDateOf(e.end, input.timezone) === date) return [localMinutesOf(e.end, input.timezone)];
   return [];
 }
 
@@ -194,6 +224,11 @@ type Timeline = { ok: true; option: PlanOption; leaveAt: number; returnAt: numbe
 /** Lay a sequence out in time and cost it. Every constraint the household gave is checked here. */
 export function buildTimeline(slots: Slot[], input: EngineInput, planSeed: string, keepIds?: (string | undefined)[]): Timeline {
   const { request } = input;
+  // An idea for home has no place on a map: no journey, fuel or trip back, whether it is new or being checked or changed.
+  if (slots.length && slots.every((s) => s.place.kind === 'at-home')) {
+    const home = atHomeBuilt(slots[0]!.place, input, planSeed, keepIds?.[0]).option;
+    return { ok: true, option: home, leaveAt: minutesOf(home.leaveAt), returnAt: minutesOf(home.returnAt) };
+  }
   const origin: Point = { latitude: request.origin.latitude, longitude: request.origin.longitude };
   const windowStart = Math.max(minutesOf(request.window.start), input.earliestStart ?? 0);
   const windowEnd = minutesOf(request.window.end);
@@ -272,8 +307,10 @@ export function buildTimeline(slots: Slot[], input: EngineInput, planSeed: strin
     const show = linkedShow(place, input);
     if (show) {
       const sees = start <= show.start - BUFFER + 1 && end >= show.end;
-      if (sees) stop.checks.unshift(`${show.place.name} at ${clock(show.start)}${show.place.event?.priceIncluded ? ' (included with entry)' : ''}: check the time on the day`);
-      else uncertainty.add(`This visit misses ${show.place.name} at ${clock(show.start)}`);
+      if (sees) {
+        stop.checks.unshift(`${show.place.name} at ${clock(show.start)}${show.place.event?.priceIncluded ? ' (included with entry)' : ''}: check the time on the day`);
+        stop.details.showAiAllowed = show.place.rights.aiSummaries;
+      } else uncertainty.add(`This visit misses ${show.place.name} at ${clock(show.start)}`);
     }
     stops.push(stop);
     if (role === 'meal') costLines.push(mealCost(place, input.party, id));
@@ -367,6 +404,7 @@ function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number
   if (p.event && !p.event.allDay) checks.push(`Check the start time of ${p.name} on the day`);
   else if (!hours.known && !openAccess(p)) checks.push(`Check opening hours for ${p.name}`);
   else if (hours.closeUnknown) checks.push(`Check closing time for ${p.name}`);
+  else if (p.event?.daily) checks.push(`Check the times of ${p.name} on the day`);
   if (hours.holidayUncertain) checks.push(`Bank holiday hours at ${p.name} may differ`);
   if (p.bookingUrl || (p.event && p.fee === 'paid')) checks.push(`Book or check tickets for ${p.name}`);
   if (input.request.transport === 'car' && p.parking.available === null) checks.push(`Check parking near ${p.name}`);
@@ -435,14 +473,46 @@ function wantsMeal(input: EngineInput): 'lunch' | 'dinner' | null {
   return null;
 }
 
-function mealChoices(near: PlannerPlace, input: EngineInput, exclude: Set<string>): PlannerPlace[] {
+/**
+ * What every day in one run shares, worked out once: each place's score, the places to eat, and the second stops
+ * best first. Every main stop then works from the same ones.
+ */
+interface Menu {
+  score: (p: PlannerPlace) => number;
+  meals: () => PlannerPlace[];
+  extras: () => PlannerPlace[];
+}
+
+function menuFor(input: EngineInput): Menu {
+  const scores = new Map<PlannerPlace, number>();
+  const score = (p: PlannerPlace): number => {
+    let s = scores.get(p);
+    if (s === undefined) scores.set(p, (s = scorePlace(p, input)));
+    return s;
+  };
+  let meals: PlannerPlace[] | null = null;
+  let extras: PlannerPlace[] | null = null;
+  return {
+    score,
+    meals: () => (meals ??= input.places.filter((p) => isMealPlace(p) && excludedBecause(p, input, 'meal') === null)),
+    extras: () => (extras ??= input.places
+      .filter((p) => !isMealPlace(p) && !p.event && excludedBecause(p, input, 'extra') === null)
+      .filter((p) => p.fee === 'free' || (p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? Infinity) <= 600)
+      .filter((p) => p.typicalMinutes.min <= 90)
+      .sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))),
+  };
+}
+
+/** The best places to eat within a short hop. */
+function mealChoices(near: PlannerPlace, input: EngineInput, exclude: Set<string>, menu: Menu): PlannerPlace[] {
   const at = point(near)!;
-  return input.places
-    .filter((p) => isMealPlace(p) && !exclude.has(p.id) && excludedBecause(p, input, 'meal') === null)
+  return menu.meals()
+    .filter((p) => !exclude.has(p.id))
     .map((p) => ({ p, leg: estimateLeg(at, point(p)!, input.request.transport) }))
     .filter((x) => x.leg.minutes <= MEAL_MAX_FROM_MAIN)
     .map((x) => ({ ...x, rank: mealRank(x.p, input, x.leg) }))
     .sort((a, b) => a.rank - b.rank || a.p.id.localeCompare(b.p.id))
+    .slice(0, MEALS_TRIED)
     .map((x) => x.p);
 }
 
@@ -457,22 +527,21 @@ export function mealRank(p: PlannerPlace, input: EngineInput, leg: PlanTravelLeg
   return cheap + leg.minutes / 3 + parking - Math.min(6, input.taste.weights.food ?? 0) - quality + (hash(input.seed + p.id) % 3);
 }
 
-function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>): PlannerPlace[] {
+function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>, menu: Menu): PlannerPlace[] {
   const at = point(after)!;
   const mainGroup = after.categories.some((c) => WALKING.has(c) || c === 'accessible-route');
-  return input.places
-    .filter((p) => !exclude.has(p.id) && !isMealPlace(p) && !p.event && excludedBecause(p, input, 'extra') === null)
-    .filter((p) => p.fee === 'free' || (p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? Infinity) <= 600)
-    .filter((p) => p.typicalMinutes.min <= 90)
-    .filter((p) => p.categories.some((c) => WALKING.has(c) || c === 'accessible-route') !== mainGroup)
-    .map((p) => ({ p, leg: estimateLeg(at, point(p)!, input.request.transport) }))
-    .filter((x) => x.leg.minutes <= EXTRA_MAX_FROM_LAST)
-    .sort((a, b) => scorePlace(b.p, input) - scorePlace(a.p, input) || a.p.id.localeCompare(b.p.id))
-    .map((x) => x.p);
+  const found: PlannerPlace[] = [];
+  // The list is already best first, so the search stops as soon as there are enough near ones.
+  for (const p of menu.extras()) {
+    if (exclude.has(p.id) || p.categories.some((c) => WALKING.has(c) || c === 'accessible-route') === mainGroup) continue;
+    if (estimateLeg(at, point(p)!, input.request.transport).minutes > EXTRA_MAX_FROM_LAST) continue;
+    if (found.push(p) >= EXTRAS_TRIED) break;
+  }
+  return found;
 }
 
 /** Lay out one day around a main activity: with a meal where it fits, then a second stop if there is time. */
-export function composeAround(main: PlannerPlace, input: EngineInput, planSeed: string): Timeline & { sequence?: PlannerPlace[] } {
+export function composeAround(main: PlannerPlace, input: EngineInput, planSeed: string, menu: Menu = menuFor(input)): Timeline & { sequence?: PlannerPlace[] } {
   const base = buildTimeline([{ place: main, role: 'main' }], input, planSeed);
   if (!base.ok) return base;
   let best: (Timeline & { ok: true }) = base;
@@ -483,7 +552,7 @@ export function composeAround(main: PlannerPlace, input: EngineInput, planSeed: 
     const used = new Set([main.id]);
     const target = meal === 'lunch' ? 12 * 60 + 30 : 19 * 60;
     let found = false;
-    for (const m of mealChoices(main, input, used).slice(0, 6)) {
+    for (const m of mealChoices(main, input, used, menu)) {
       // Eat after if the activity ends near the mealtime, before if it starts after it.
       const before = minutesOf(base.option.stops[0]!.start) >= target;
       const order: Slot[] = before ? [{ place: m, role: 'meal' }, { place: main, role: 'main' }] : [{ place: main, role: 'main' }, { place: m, role: 'meal' }];
@@ -500,7 +569,7 @@ export function composeAround(main: PlannerPlace, input: EngineInput, planSeed: 
   const spare = minutesOf(input.request.window.end) - best.returnAt;
   if (spare >= 100 && !input.effects.shorterVisits && input.request.requirements.meal !== false) {
     const used = new Set(sequence.map((p) => p.id));
-    for (const x of extraChoices(sequence[sequence.length - 1]!, input, used).slice(0, 4)) {
+    for (const x of extraChoices(sequence[sequence.length - 1]!, input, used, menu)) {
       const slots: Slot[] = [...sequence.map((p) => ({ place: p, role: (p === main ? 'main' : isMealPlace(p) ? 'meal' : 'extra') as Slot['role'] })), { place: x, role: 'extra' }];
       const tl = buildTimeline(slots, input, planSeed);
       if (tl.ok) {
@@ -558,8 +627,8 @@ export function scorePlace(p: PlannerPlace, input: EngineInput): number {
   return s;
 }
 
-function scoreBuilt(b: { option: PlanOption; main: PlannerPlace }, input: EngineInput): number {
-  let s = scorePlace(b.main, input);
+function scoreBuilt(b: { option: PlanOption; main: PlannerPlace }, input: EngineInput, menu: Menu): number {
+  let s = menu.score(b.main);
   const firstLeg = b.option.stops[0]?.travelFromPrevious?.minutes ?? 0;
   s += input.effects.distanceWeight * firstLeg;
   const total = b.option.money.confirmedMinor + b.option.money.estimatedMinor;
@@ -599,12 +668,20 @@ export function explain(b: Built, input: EngineInput): string {
   else if (p.fee === 'free') parts.push('It is free to get in');
   else parts.push(`It suits ${partySize(input.party) === 2 ? 'two' : 'your group'}`);
   let time = '';
-  if (input.windowEndSource === 'calendar') time = `this fits before your ${endWords} plans`;
+  // The window ends early enough to get ready, so the time is when you are home, not when the next thing starts.
+  if (input.windowEndSource === 'calendar') time = `you are home by ${endWords}, before your next plans`;
   else if (input.windowEndSource === 'you') time = `you are home by ${endWords}`;
   const meal = b.option.stops.find((s) => s.kind === 'meal');
   const eat = meal ? `, with time for ${minutesOf(meal.start) >= 16 * 60 ? 'dinner' : 'lunch'}` : '';
   const sentence = (time ? `${parts[0]} and ${time}` : parts[0]!) + eat;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1) + '.';
+}
+
+/** Say again what an option is about, when its main stop (or the request) has changed. */
+export function describeOption(option: PlanOption, main: PlannerPlace, input: EngineInput): void {
+  option.novelty = noveltyClass(main, input.taste);
+  option.reason = explain({ option, score: 0, main, sequence: [main] }, input);
+  option.reasonFromTaste = main.categories.some((c) => input.taste.shared.includes(c));
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -638,24 +715,40 @@ export function plan(input: EngineInput, mix: { familiar: number; related: numbe
   const planSeed = input.seed;
   const pool: Built[] = [];
   if (input.effects.atHomeOnly) {
-    for (const idea of input.places.filter((p) => p.kind === 'at-home')) pool.push(atHomeBuilt(idea, input, planSeed));
+    for (const idea of input.places.filter((p) => p.kind === 'at-home' && excludedBecause(p, input, 'main') === null)) pool.push(atHomeBuilt(idea, input, planSeed));
   } else {
+    const menu = menuFor(input);
+    const listed = new Set(input.places.map((p) => p.id));
+    const origin = { latitude: input.request.origin.latitude, longitude: input.request.origin.longitude };
+    const mains: { p: PlannerPlace; rank: number }[] = [];
     for (const p of input.places) {
       if (isMealPlace(p) && !p.categories.some((c) => c !== 'cafe' && c !== 'food')) continue; // a meal is not a day out on its own
-      if (p.event?.placeId && input.places.some((q) => q.id === p.event!.placeId)) continue; // part of its place's visit
+      if (p.event?.placeId && listed.has(p.event.placeId)) continue; // part of its place's visit
       if (excludedBecause(p, input, 'main') !== null) continue;
-      const tl = composeAround(p, input, planSeed);
+      mains.push({ p, rank: menu.score(p) + input.effects.distanceWeight * legTo(origin, point(p)!, input.request.transport).minutes });
+    }
+    // For a proper day out the major attractions go first, so the limit on days laid out never leaves one untried.
+    const major = (p: PlannerPlace): number => Number(!!input.effects.dayOut && isDayOutPlace(p));
+    mains.sort((a, b) => major(b.p) - major(a.p) || b.rank - a.rank || a.p.id.localeCompare(b.p.id));
+    // Asking only whether anything fits (for the changes to suggest), one day is answer enough.
+    const enough = searchChanges ? MOST_DAYS : 1;
+    let counted = 0;
+    for (const { p } of mains) {
+      if (counted >= enough || (input.effects.dayOut && pool.length >= MOST_DAY_OUT_LAYOUTS)) break;
+      const tl = composeAround(p, input, planSeed, menu);
       if (!tl.ok) continue;
       const built: Built = { option: tl.option, score: 0, main: p, sequence: tl.sequence ?? [p] };
       built.option.novelty = noveltyClass(p, input.taste);
-      built.score = scoreBuilt(built, input);
+      built.score = scoreBuilt(built, input, menu);
       pool.push(built);
+      // A proper day out keeps looking until enough long days at major attractions are laid out.
+      if (!input.effects.dayOut || (isLongDay(built.option) && isDayOutPlace(p))) counted++;
     }
   }
   pool.sort((a, b) => b.score - a.score || a.main.id.localeCompare(b.main.id));
   // A proper day out: never a two-hour trip, and a major attraction leads whenever one fits (0.9.4).
   if (input.effects.dayOut) {
-    const long = pool.filter((b) => minutesOf(b.option.returnAt) - minutesOf(b.option.leaveAt) >= MIN_DAY_OUT_MINUTES);
+    const long = pool.filter((b) => isLongDay(b.option));
     const major = long.filter((b) => isDayOutPlace(b.main));
     pool.splice(0, pool.length, ...(major.length ? [...major, ...long.filter((b) => !major.includes(b) && dayOutScore(b.main) >= 0)] : long));
   }
@@ -680,9 +773,8 @@ export function plan(input: EngineInput, mix: { familiar: number; related: numbe
 
   const indoor = pool.find((b) => b.main.indoor === true);
   const options = chosen.map((b) => {
-    b.option.reason = explain(b, input);
-    b.option.reasonFromTaste = b.main.categories.some((c) => input.taste.shared.includes(c));
-    if (b.main.indoor === false && indoor && indoor.main.id !== b.main.id) b.option.rainyAlternative = { placeId: indoor.main.id, title: indoor.main.name };
+    describeOption(b.option, b.main, input);
+    if (b.main.indoor === false && indoor && indoor.main.id !== b.main.id) b.option.rainyAlternative = { placeId: indoor.main.id, title: indoor.main.name, aiAllowed: indoor.main.rights.aiSummaries };
     if (input.verifiedDeals.has(b.main.id)) b.option.checks.unshift(`Offer: ${input.verifiedDeals.get(b.main.id)!.saving} (check terms before booking)`);
     if (input.effects.mystery) b.option.stops.forEach((s, i) => { s.hidden = i > 0 && s.kind !== 'home'; });
     return b.option;
@@ -690,14 +782,16 @@ export function plan(input: EngineInput, mix: { familiar: number; related: numbe
   return { options, noFit: options.length ? null : searchChanges ? noFit(input) : { reason: describeConstraints(input), suggestions: [], fallbacks: [] }, pool };
 }
 
-function atHomeBuilt(idea: PlannerPlace, input: EngineInput, planSeed: string): Built {
+const isLongDay = (o: PlanOption): boolean => minutesOf(o.returnAt) - minutesOf(o.leaveAt) >= MIN_DAY_OUT_MINUTES;
+
+function atHomeBuilt(idea: PlannerPlace, input: EngineInput, planSeed: string, keepId?: string): Built {
   const start = Math.max(minutesOf(input.request.window.start), input.earliestStart ?? 0);
   const length = Math.min(visitMinutes(idea, input, 'main'), Math.max(30, minutesOf(input.request.window.end) - start));
-  const id = stopId(planSeed, idea.id, 0);
+  const id = keepId ?? stopId(planSeed, idea.id, 0);
   const stop: PlanStop = {
     id, kind: 'activity', placeId: idea.id, title: idea.name, category: 'at-home', start: clock(start), end: clock(start + length),
     travelFromPrevious: null, town: null, latitude: null, longitude: null, locked: false,
-    details: { ...emptyDetails(), hoursNote: idea.description ?? 'At home', indoor: true, source: 'Homewick' }, checks: [], hidden: false,
+    details: { ...emptyDetails(), hoursNote: idea.description ?? 'At home', indoor: idea.indoor, source: 'Homewick' }, checks: [], hidden: false,
   };
   const money = summarise(entryCost(idea, input.party, id), input.request.budgetMinor);
   const option: PlanOption = {
@@ -733,7 +827,11 @@ function noFit(input: EngineInput): PlanNoFit {
     const kind = Object.keys(t.patch)[0]!;
     if (seenKinds.has(kind)) continue;
     const next = { ...input, request: { ...r, ...t.patch } as PlanRequest };
-    if (t.patch.date) next.dayName = dayWord(t.patch.date);
+    if (t.patch.date) {
+      // Another day: nothing of today's clock, forecast or calendar applies to it.
+      Object.assign(next, { dayName: dayWord(t.patch.date), earliestStart: null, weather: null, isBankHoliday: input.nextDay?.isBankHoliday ?? false });
+      if (input.nextDay) next.request.window = input.nextDay.window;
+    }
     if (suggestions.length < 3 && plan(next, undefined, false).options.length) {
       suggestions.push(t);
       seenKinds.add(kind);
@@ -741,7 +839,7 @@ function noFit(input: EngineInput): PlanNoFit {
   }
 
   const fallbacks: PlanNoFit['fallbacks'] = [];
-  const home = input.places.filter((p) => p.kind === 'at-home').sort((a, b) => scorePlace(b, input) - scorePlace(a, input))[0];
+  const home = input.places.filter((p) => p.kind === 'at-home' && homeIdeaRuledOut(p, input) === null).sort((a, b) => scorePlace(b, input) - scorePlace(a, input))[0];
   if (home) fallbacks.push({ kind: 'at-home', title: home.name, note: home.description ?? 'At home, free' });
   for (const lead of input.places.filter((p) => p.kind === 'lead').slice(0, 2)) fallbacks.push({ kind: 'saved', title: lead.name, note: `${lead.providerLabel}: check details yourself` });
   const nearbyClosed = input.places.find((p) => p.kind === 'place' && p.status === 'open' && excludedBecause(p, input, 'main')?.startsWith('closed'));

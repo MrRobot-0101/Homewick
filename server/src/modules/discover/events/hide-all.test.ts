@@ -92,3 +92,17 @@ describe('lead and bulk hide', () => {
     expect((await put(adult.cookie)).statusCode).toBe(200);
   });
 });
+
+describe('a busy month', () => {
+  it('is shown whole in the calendar layer and the month view, and still cut in the long list', async () => {
+    const le = localEventsOf(t.app)!;
+    const many = Array.from({ length: 520 }, (_, i) => film(`m${i}`, 'Odeon', 1 + (i % 20), 12, `Picture number${i}`));
+    createEventIngest({ store: le.service.store, timezone: le.service.tz }).ingest(many, meta());
+    const get = async (url: string) => (await t.app.inject({ method: 'GET', url, headers: { cookie: t.cookie } })).json();
+    const range = `from=${today()}&to=${addDays(today(), 30)}`;
+    const layer = await get(`/api/discover/layer?${range}`);
+    expect(layer.length).toBeGreaterThan(520);
+    expect((await get(`/api/discover/local?${range}`)).events).toHaveLength(layer.length);
+    expect((await get('/api/discover/local')).events).toHaveLength(500);
+  }, 30_000);
+});

@@ -11,10 +11,12 @@ import type { FastifyInstance } from 'fastify';
 import type { ListType, SearchHit } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
-import { httpError } from '../../core/util.js';
+import { httpError, newId } from '../../core/util.js';
 
 export const LIST_TRASH_TYPE = 'lists.list';
 export const ITEM_TRASH_TYPE = 'lists.item';
+/** Everything one "clear ticked" took off a list, kept as one entry. */
+export const CLEARED_TRASH_TYPE = 'lists.done';
 
 type Row = Record<string, unknown> & { id: string };
 interface ListSnapshot {
@@ -66,6 +68,7 @@ export function listsPlatform(app: FastifyInstance) {
         ).run(h);
       }
       app.bus.publish('lists');
+      app.bus.publish('agenda');
     },
   });
 
@@ -83,6 +86,26 @@ export function listsPlatform(app: FastifyInstance) {
       const clean: Row = { ...s.item };
       for (const c of MEMBER_COLUMNS) if (typeof clean[c] === 'string' && !members.has(clean[c] as string)) clean[c] = null;
       insertRow('list_items', clean);
+      app.bus.publish('lists');
+      app.bus.publish('agenda');
+    },
+  });
+
+  app.services.trash?.handler(CLEARED_TRASH_TYPE, {
+    module: 'lists',
+    restore(snapshot) {
+      const s = snapshot as { items: (Row & { list_id: string })[]; listId: string; listName: string };
+      if (!s?.listId || !Array.isArray(s.items)) throw httpError(409, 'broken', 'These can’t be put back');
+      if (!db.prepare('SELECT 1 FROM lists WHERE id = ?').get(s.listId)) {
+        throw httpError(409, 'list_gone', `The list “${s.listName}” has been deleted. Put the list back first.`);
+      }
+      const members = new Set(app.listMembers().map((m) => m.id));
+      for (const item of s.items) {
+        if (db.prepare('SELECT 1 FROM list_items WHERE id = ?').get(item.id)) continue;
+        const clean: Row = { ...item };
+        for (const c of MEMBER_COLUMNS) if (typeof clean[c] === 'string' && !members.has(clean[c] as string)) clean[c] = null;
+        insertRow('list_items', clean);
+      }
       app.bus.publish('lists');
     },
   });
@@ -164,8 +187,11 @@ export function listsPlatform(app: FastifyInstance) {
       record(actor, 'deleted', ITEM_TRASH_TYPE, item.id, `${whoDid(app, actor)} took “${item.text}” off ${list.name}`, `/lists/${list.id}`);
       return trashId;
     },
-    cleared(actor: Actor, list: { id: string; name: string }, removed: number) {
+    /** Ticked things taken off in one go: they can be put back together. */
+    cleared(actor: Actor, list: { id: string; name: string }, items: Row[]) {
+      const removed = items.length;
       if (!removed) return;
+      app.services.trash?.put({ recordType: CLEARED_TRASH_TYPE, recordId: newId(), title: `${removed} ticked thing${removed === 1 ? '' : 's'} (from ${list.name})`, snapshot: { items, listId: list.id, listName: list.name }, actor, childrenMayRestore: true });
       record(actor, 'updated', LIST_TRASH_TYPE, list.id, `${whoDid(app, actor)} cleared ${removed} done thing${removed === 1 ? '' : 's'} from ${list.name}`, `/lists/${list.id}`);
     },
   };

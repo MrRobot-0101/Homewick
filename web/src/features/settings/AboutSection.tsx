@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, HardDrive, Server, Smartphone } from 'lucide-react';
-import { PRODUCT } from '@homewick/shared';
+import { PRODUCT, type BackupOverview } from '@homewick/shared';
 import pkg from '../../../package.json';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -57,6 +57,19 @@ function ThisApp() {
         </button>
       </Panel>
     </SettingsSection>
+  );
+}
+
+/** What is true about nightly backups. Only an admin can ask the server, so others are told who looks after them. */
+export function BackupsNote({ isAdmin }: { isAdmin: boolean }) {
+  // The same key as the Backups page, so the two never disagree.
+  const q = useQuery({ queryKey: ['settings', 'backups'], queryFn: () => api.get<BackupOverview>('/api/admin/backups'), enabled: isAdmin });
+  const nightly = isAdmin ? q.data?.settings.enabled : undefined;
+  return (
+    <p>
+      {nightly === undefined ? 'An admin looks after backups.' : nightly ? 'Backed up every night on the server.' : 'Nightly backups are switched off.'}
+      {isAdmin && <> See <Link to="/settings/backups">Backups</Link>.</>}
+    </p>
   );
 }
 
@@ -135,9 +148,7 @@ export function AboutSection() {
       <SettingsSection title="Backups">
         <Panel>
           <div className="set-prose">
-            <p>
-              Backed up every night on the server.{isAdmin && <> See <Link to="/settings/backups">Backups</Link>.</>}
-            </p>
+            <BackupsNote isAdmin={isAdmin} />
           </div>
         </Panel>
         <Notice tone="info" icon={<HardDrive size={18} />} title="For whoever runs the server">

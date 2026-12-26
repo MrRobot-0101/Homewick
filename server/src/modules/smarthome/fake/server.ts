@@ -27,9 +27,9 @@ export interface FakeHomeAssistant {
   port: number;
   token: string;
   house: FakeHouse;
-  /** Every service call received, oldest first. */
+  /** The latest service calls received, oldest first. */
   calls: FakeServiceCall[];
-  /** Every REST request path received (to prove nothing unexpected is asked for). */
+  /** The latest REST request paths received (to prove nothing unexpected is asked for). */
   requests: string[];
   /** Tokens presented (to prove only the right one is ever sent). */
   socketCount(): number;
@@ -61,9 +61,16 @@ export interface FakeHomeAssistant {
   stop(): Promise<void>;
 }
 
+/** The demo runs for days: only the latest calls and requests are kept. */
+export const RECORD_MAX = 1000;
+const record = <T>(list: T[], entry: T): void => {
+  list.push(entry);
+  if (list.length > RECORD_MAX) list.splice(0, list.length - RECORD_MAX);
+};
+
 const clampNumber = (n: unknown, min: number, max: number): number | null => (typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null);
 
-export async function startFakeHomeAssistant(opts: { token?: string; port?: number; host?: string } = {}): Promise<FakeHomeAssistant> {
+export async function startFakeHomeAssistant(opts: { token?: string; port?: number; host?: string; signInMs?: number } = {}): Promise<FakeHomeAssistant> {
   const token = opts.token ?? 'fake-long-lived-token';
   const house = createFakeHouse();
   const states = new Map(house.states.map((s) => [s.entity_id, s]));
@@ -182,7 +189,7 @@ export async function startFakeHomeAssistant(opts: { token?: string; port?: numb
 
   const server = http.createServer(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0];
-    requests.push(`${req.method} ${path}`);
+    record(requests, `${req.method} ${path}`);
     if (!path.startsWith('/api')) return sendJson(res, 404, '404: Not Found');
     if (down) return sendJson(res, 503, 'Service Unavailable');
     if (restStatus !== null) return sendJson(res, restStatus, `${restStatus}: Forbidden`);
@@ -213,7 +220,7 @@ export async function startFakeHomeAssistant(opts: { token?: string; port?: numb
     const svc = /^\/api\/services\/([a-z_]+)\/([a-z_]+)$/.exec(path);
     if (req.method === 'POST' && svc) {
       const data = await readBody(req);
-      calls.push({ domain: svc[1], service: svc[2], data });
+      record(calls, { domain: svc[1], service: svc[2], data });
       if (serviceFailure !== null) return sendJson(res, serviceFailure, { message: 'extra keys not allowed' });
       if (failNext.count > 0) {
         failNext.count--;
@@ -227,6 +234,8 @@ export async function startFakeHomeAssistant(opts: { token?: string; port?: numb
   });
 
   server.on('upgrade', (req, socket) => {
+    // Node leaves an upgraded socket with no error listener: a connection reset must not end the process.
+    socket.on('error', () => socket.destroy());
     if (socketsRefused || (req.url ?? '').split('?')[0] !== '/api/websocket') {
       socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
       return;
@@ -235,7 +244,15 @@ export async function startFakeHomeAssistant(opts: { token?: string; port?: numb
     if (!conn) return;
     const entry = { conn, authed: false, subscription: null as number | null };
     sockets.add(entry);
-    conn.onClose = () => sockets.delete(entry);
+    // Home Assistant gives a new connection only a few seconds to sign in.
+    const signIn = setTimeout(() => {
+      if (!entry.authed) conn.destroy();
+    }, opts.signInMs ?? 10_000);
+    signIn.unref();
+    conn.onClose = () => {
+      clearTimeout(signIn);
+      sockets.delete(entry);
+    };
     conn.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.2' }));
     conn.onText = (text) => {
       let msg: { id?: number; type?: string; access_token?: string; event_type?: string };
@@ -244,6 +261,8 @@ export async function startFakeHomeAssistant(opts: { token?: string; port?: numb
       } catch {
         return;
       }
+      // `null` and other bare values are valid JSON but not a command.
+      if (!msg || typeof msg !== 'object') return;
       if (!entry.authed) {
         if (msg.type === 'auth' && msg.access_token === token) {
           entry.authed = true;

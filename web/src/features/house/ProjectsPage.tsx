@@ -10,6 +10,7 @@ import { Button, Card, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlo
 import { houseApi, useAct, useContacts, useHouseSettings, useProject, useProjects } from './api';
 import { PROJECT_STATUSES, daysUntil, fromNumber, inDays, money, orNull, perPeriod, pounds, quoteJobMeta, shortDate, statusMeta, termText, toNumber, useToday } from './format';
 import { DateField, FieldRow, HousePage, LoadError, MoneyField, MoreDetails, NotesField, NumberField, Pill, Progress, SelectField, SheetFooter, Stat, TextField, useFields } from './parts';
+import { isRefusal } from '../../lib/api';
 
 /* ───────── Add / edit a project ───────── */
 
@@ -150,7 +151,7 @@ export function ProjectsPage() {
     >
       {query.isPending ? (
         <LoadingBlock label="Loading your projects…" />
-      ) : query.isError || !projects ? (
+      ) : !projects || isRefusal(query.error) ? (
         <LoadError what="your projects" error={query.error} onRetry={() => void query.refetch()} />
       ) : projects.length === 0 ? (
         <EmptyState

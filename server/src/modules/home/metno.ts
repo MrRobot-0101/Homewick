@@ -13,7 +13,7 @@
  * display do not need to know which provider answered.
  */
 import type { HouseholdSettings, IsoDateTime, WeatherCondition, WeatherDay, WeatherHour, WeatherNow } from '@homewick/shared';
-import { localDate, zonedToUtc } from '../../core/util.js';
+import { addDays, localDate, zonedToUtc } from '../../core/util.js';
 import { isRecord } from './common.js';
 import { outdoorScore, type StoredWeather } from './weather.js';
 
@@ -216,7 +216,11 @@ export function parseMetNorway(raw: unknown, place: { latitude: number; longitud
     if (s.temp !== null) acc.temps.push(s.temp);
     if (s.windMs !== null) acc.windMs = Math.max(acc.windMs, s.windMs);
     if (s.uv !== null) acc.uv = Math.max(acc.uv, s.uv);
-    acc.chance = Math.max(acc.chance, s.next1?.chance ?? 0, s.next6?.chance ?? 0, s.next12?.chance ?? 0);
+    // The hour's own chance where there is one. A longer period counts only when most of it falls in this day:
+    // the six hours from 22:00 are mostly tomorrow's.
+    const left = zonedToUtc(tz, addDays(date, 1), '00:00').getTime() - s.time;
+    const mostly = (hours: number) => left > (hours * HOUR_MS) / 2;
+    acc.chance = Math.max(acc.chance, s.next1?.chance ?? (mostly(6) ? s.next6?.chance : null) ?? (mostly(12) ? s.next12?.chance : null) ?? 0);
     if (s.time >= coveredUntil) {
       if (s.next1 && s.next1.mm !== null) {
         acc.mm += s.next1.mm;
@@ -280,4 +284,25 @@ export function parseMetNorway(raw: unknown, place: { latitude: number; longitud
 
   if (!days.length && !hours.length) throw new Error('Forecast response held no usable data');
   return { fetchedAt, units, current, hours, days };
+}
+
+/* ───────────────────────────── Today so far ───────────────────────────── */
+
+/**
+ * MET's series starts at about the present hour, so on its own a new answer knows nothing of today's earlier
+ * temperatures, and late at night has too little left to make a day at all. Today's earlier hours are carried over
+ * from the forecast held before, and today's high and low cover them. Rain stays what is still to come.
+ */
+export function carryToday(next: StoredWeather, previous: StoredWeather | null, tz: string): StoredWeather {
+  if (!previous) return next;
+  const today = localDate(tz, new Date(next.fetchedAt));
+  const isToday = (h: WeatherHour) => localDate(tz, new Date(h.time)) === today;
+  const from = next.hours[0]?.time ?? next.fetchedAt;
+  const hours = [...previous.hours.filter((h) => h.time < from && isToday(h)), ...next.hours];
+  const base = next.days.find((d) => d.date === today) ?? previous.days.find((d) => d.date === today);
+  if (!base) return { ...next, hours };
+  const temps = hours.filter(isToday).map((h) => h.temperature);
+  const widened = { ...base, tempMax: Math.max(base.tempMax, ...temps), tempMin: Math.min(base.tempMin, ...temps) };
+  const day = { ...widened, outdoorScore: outdoorScore(widened, next.units) };
+  return { ...next, hours, days: [day, ...next.days.filter((d) => d.date > today)] };
 }

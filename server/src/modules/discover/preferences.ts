@@ -115,8 +115,8 @@ export function ideaHistory(app: FastifyInstance) {
       if (enabled(member)) db.prepare('INSERT OR IGNORE INTO discover_idea_taps VALUES (?, ?, ?)').run(member, idea, today());
     },
     taps(member: string) {
-      return db.prepare('SELECT idea, COUNT(*) AS days FROM discover_idea_taps WHERE member_id = ? AND day >= ? GROUP BY idea')
-        .all(member, cutoff()) as { idea: string; days: number }[];
+      return db.prepare('SELECT idea, COUNT(*) AS days, MAX(day) AS last FROM discover_idea_taps WHERE member_id = ? AND day >= ? GROUP BY idea')
+        .all(member, cutoff()) as { idea: string; days: number; last: string }[];
     },
     prune() {
       db.prepare('DELETE FROM discover_idea_taps WHERE day < ?').run(cutoff());

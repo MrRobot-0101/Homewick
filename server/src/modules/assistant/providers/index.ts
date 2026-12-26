@@ -24,7 +24,11 @@ import { CONSENT_MESSAGE, hasConsent } from '../consent.js';
 export const PLUS_AI_MESSAGE = 'Chatting with an AI model is part of Homewick Plus. I can still answer everyday questions from your household’s own information.';
 
 export * from './types.js';
+export { answerLimit } from './openai-compat.js';
 export { PROVIDER_CATALOG, PROVIDER_KINDS } from './catalog.js';
+
+/** Answers that say the request was turned away or failed: busy, or a fault at the provider. */
+const NOT_DONE: ReadonlySet<number> = new Set([429, 500, 502, 503, 529]);
 
 export interface ProviderDeps {
   app: FastifyInstance;
@@ -128,6 +132,11 @@ export class ProviderService {
     return { row, model: ref.model, adapter, capabilities: adapter.capabilities(ref.model) };
   }
 
+  /** Whether the chosen model runs on the household's own network, even while it is switched off. */
+  isLocal(ref: EmberModelRef | null): boolean {
+    return ref !== null && this.deps.store.provider(ref.providerId)?.location === 'local';
+  }
+
   /**
    * The models to try, in order: the chosen one, then the admin's fallbacks. A local first choice
    * only ever falls back to other local models.
@@ -145,7 +154,7 @@ export class ProviderService {
       out.push(c);
     };
     add(first);
-    const mustBe = first?.row.location === 'local' ? 'local' : undefined;
+    const mustBe = this.isLocal(primary) ? 'local' : undefined;
     for (const f of fallbacks) add(this.usable(f, allowCloud), mustBe);
     return out;
   }
@@ -188,7 +197,12 @@ export class ProviderService {
                 : new ProviderError('server', 'The provider had a problem answering.');
         if (e.code === 'aborted') throw e;
         this.health(c.row, e.code === 'rate_limited' || e.code === 'limit_reached' || e.code === 'too_long' ? 'warning' : 'error', e.message);
-        if (!e.retryable || streamed || attempt >= retries || request.signal.aborted) throw e;
+        // A paid service may charge for a request whose answer never arrived, and only one charge is reserved:
+        // it is asked again when it said it could not take the request, and once when the connection failed (a router
+        // restarting, a name not found).
+        const noConnection = e.code === 'unreachable' && e.status === null && attempt === 0;
+        const mayBeCharged = c.row.location === 'cloud' && !noConnection && e.retry !== true && !(e.status !== null && NOT_DONE.has(e.status));
+        if (!e.retryable || mayBeCharged || streamed || attempt >= retries || request.signal.aborted) throw e;
         await sleep(Math.min(4000, 500 * 2 ** attempt));
       }
     }

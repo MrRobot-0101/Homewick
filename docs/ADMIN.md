@@ -112,7 +112,8 @@ A wall display never gets anything private: no money, no surprise presents,
 no adults-only areas, no vet notes, no exact locations. The home address is
 hidden from it unless you choose otherwise: in **Our home → Emergency**, tap
 **Change the address**, then **More options → On the wall display, show** (nothing,
-just the street name, just the postcode, or the full address).
+just the street name, just the postcode, or the full address). With **just the
+street name**, nothing is shown if Homewick can't tell which part is the street.
 
 ### Step-up: a PIN for one action
 
@@ -232,7 +233,8 @@ Their history is kept, not deleted:
 ### Changing someone's role
 
 Open the person (the pencil) and choose their role. Their screens reload, and a
-child keeps nothing that was loaded while they were a grown-up.
+child keeps nothing that was loaded while they were a grown-up. An unused invite
+or PIN reset link made for them stops working: make a new one.
 
 **Someone who stops being an admin** (or an admin who is removed): invite and
 PIN reset links they made that haven't been used stop working. The family
@@ -258,7 +260,8 @@ mistake and changed back within a week, without signing in or typing their PIN
 as one, is an ordinary child again.
 
 **Giving more rights to someone with no PIN** signs them out and ends their
-unused links. Send them a new sign-in link, or set a PIN in the same step.
+unused links. You get a new sign-in link for them, and they choose their own
+PIN: you can't set it for them in that step.
 
 ## Switching areas on and off
 
@@ -349,9 +352,13 @@ as one `.tar.gz` file that opens on any computer:
 - if you choose: photos (**No photos**, **Screen size** or **Originals**) and
   **Attached documents**.
 
-**It contains everything, including surprise presents and private notes**, so
-keep it as safe as Homewick itself. It never contains PINs, sign-ins, invite
-links, display keys, API keys, Google tokens or the private calendar link.
+**It contains the household's records, including surprise presents and private
+notes**, so keep it as safe as Homewick itself. It never contains PINs, sign-ins,
+invite links, display keys, API keys, Google tokens, the private calendar link or
+the full addresses of calendar and deal feeds. It also leaves out medicines and
+Ember chats; other people's private albums, private spending, saved and hidden
+offers, Discover choices and location sharing choices; and anything waiting in
+Recently deleted, with its files.
 Photos lose where they were taken unless you tick **Keep where photos were
 taken**. Each download is noted in the activity log (admins only).
 
@@ -414,6 +421,8 @@ Children and wall displays can only use what a grown-up chooses for them, in
    for each heating zone. Leave both empty
    to allow whatever the heating itself allows. A grown-up can still boost past
    the range. Where a highest temperature is set, children can't start a boost.
+   If a thermostat can no longer reach the range, children can only turn it off
+   until a grown-up sets the range again.
 
 **Every child's and every display's list starts empty**, so nothing can be
 controlled until you tick it. Plain plugs, routines, locks and scenes that do
@@ -475,7 +484,7 @@ can switch theirs on again.
 - **Show "At home" or "Out" on the wall display.** Only those words, and only
   when the person shares with everyone. Off unless they switch it on.
 - Location never appears in the activity log or in search, and nobody's
-  current position is included in an export.
+  current position is included in an export or in Homewick's backups.
 
 **How long positions are kept** is an admin setting at the bottom of the same
 page: **More options: how long positions are kept** (1 hour to 7 days, 24

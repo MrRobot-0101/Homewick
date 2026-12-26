@@ -14,7 +14,7 @@
  *     it is large or yearly.
  */
 import type { AgendaItem, CostCategory, CostItem, IsoDate, SearchHit } from '@homewick/shared';
-import { inTrial, isCounted, noticeByOf, REVIEW_AFTER_DAYS, type Cmt, type Engine } from './engine.js';
+import { hasEnded, inTrial, isCounted, noticeByOf, REVIEW_AFTER_DAYS, type Cmt, type Engine } from './engine.js';
 import type { Goals } from './goals.js';
 import { addDays, FREQUENCY_WORDS, gbp, nextOccurrence, occurrences, toPence, toPounds, yearlyPence } from './maths.js';
 import { BUILTIN_IDS } from './store.js';
@@ -175,7 +175,8 @@ export function registerProviders(engine: Engine, goals: Goals): void {
       }
       if (c.subscription && c.reviewFrom) {
         const reviewOn = addDays(c.reviewFrom, REVIEW_AFTER_DAYS);
-        if (within(reviewOn)) {
+        // Nothing to look at again once it has ended, or before it has started.
+        if (within(reviewOn) && !hasEnded(c, reviewOn) && !(c.startsOn && reviewOn < c.startsOn)) {
           out.push({
             ...base,
             id: `review-${c.ref}`,

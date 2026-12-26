@@ -241,3 +241,18 @@ describe('the share target', () => {
     expect(await share('https://elsewhere.example/')).toBe(0);
   });
 });
+
+describe('a read the page knows its copy is too old for', () => {
+  it('gives the server longer before the copy is used, and keeps its answer with the other copies', async () => {
+    await start();
+    const url = new URL('/api/lists', ORIGIN);
+    const ask = (headers: Record<string, string>) =>
+      (seen.routes as Route[]).find((r) => typeof r.match === 'function' && (r.method ?? 'GET') === 'GET' && r.match({ url, request: { method: 'GET', destination: '', headers: new Headers(headers) }, sameOrigin: true }))!.handler.options as {
+        cacheName: string;
+        networkTimeoutSeconds?: number;
+      };
+    expect(ask({}).networkTimeoutSeconds).toBe(4);
+    expect(ask({ 'X-Homewick-Wait-For-Server': '1' }).networkTimeoutSeconds).toBe(12);
+    expect(ask({ 'X-Homewick-Wait-For-Server': '1' }).cacheName).toBe(ask({}).cacheName);
+  });
+});

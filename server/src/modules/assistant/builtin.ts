@@ -32,8 +32,8 @@ export function normaliseQuestion(raw: string, name = 'ember'): string {
 
 type Intent = { intent: string; answer: (ctx: ToolContext, app: FastifyInstance, now: Date) => Promise<string | null> };
 
-const briefing = (kind: BriefingKind) => async (ctx: ToolContext, app: FastifyInstance, now: Date) => {
-  const facts = await gatherFacts(app, { kind, memberId: ctx.memberId, now });
+const briefing = (kind: BriefingKind, fromToday = false) => async (ctx: ToolContext, app: FastifyInstance, now: Date) => {
+  const facts = await gatherFacts(app, { kind, memberId: ctx.memberId, now, fromToday });
   const composed = composeRules(facts);
   return `**${composed.headline}**\n\n${composed.text}`;
 };
@@ -56,13 +56,31 @@ const listAnswer = (listName: string) => async (ctx: ToolContext) => {
   return `On the ${data.list} list (${data.open.length}):\n${items}${data.note ? `\n\n${data.note}` : ''}`;
 };
 
+interface Collection {
+  date: string;
+  day: string;
+  bins: string[];
+  alreadyPutOut?: boolean;
+  movedFromUsualDay?: boolean;
+  estimated?: boolean;
+  notes?: { text: string; link?: string }[];
+}
+
+/** What is special about a collection, in a few words. */
+const binFlags = (c: Collection): string[] =>
+  [c.alreadyPutOut ? 'already put out' : '', c.movedFromUsualDay ? 'moved from the usual day' : '', c.estimated ? 'date is an estimate' : ''].filter(Boolean);
+
 async function bins(ctx: ToolContext): Promise<string | null> {
-  const data = await tool<{ collections: { date: string; day: string; bins: string[] }[] }>('get_bins', { days: 21 }, ctx);
+  const data = await tool<{ collections: Collection[] }>('get_bins', { days: 21 }, ctx);
   if (!data) return null;
   if (!data.collections.length) return 'No bin collections are listed for the next three weeks. Bin days can be set up in Settings → Bins.';
   const [next, ...rest] = data.collections;
-  const lines = [`Next bin day: **${next.day}**: ${next.bins.join(', ')}.`];
-  if (rest.length) lines.push(`After that: ${rest.slice(0, 2).map((c) => `${c.day} (${c.bins.join(', ')})`).join('; ')}.`);
+  const after = rest.slice(0, 2);
+  const flags = binFlags(next).join(', ');
+  const lines = [`Next bin day: **${next.day}**: ${next.bins.join(', ')}.${flags ? ` ${flags[0].toUpperCase()}${flags.slice(1)}.` : ''}`];
+  if (after.length) lines.push(`After that: ${after.map((c) => `${c.day} (${[c.bins.join(', '), ...binFlags(c)].join(' – ')})`).join('; ')}.`);
+  // Bank holiday cautions and council notices, in their own words.
+  for (const c of [next, ...after]) for (const n of c.notes ?? []) lines.push(`${c.day}: ${n.text}${n.link ? ` ${n.link}` : ''}`);
   return lines.join('\n');
 }
 
@@ -93,7 +111,8 @@ const HELP =
 const PATTERNS: [RegExp, Intent][] = [
   [/^(?:what(?:'s| is) on |what do (?:i|we) have on |what(?:'s| is) happening |my day |plans? for )?today$|^what(?:'s| is) (?:on |happening )?today$/, { intent: 'today', answer: briefing('morning') }],
   [/^(?:what(?:'s| is) (?:on |happening )?|what do (?:i|we) have on |plans? for )tomorrow$/, { intent: 'tomorrow', answer: briefing('evening') }],
-  [/^(?:what(?:'s| is) (?:on |happening )?|what do (?:i|we) have on )this week$|^(?:the )?week ahead$/, { intent: 'week', answer: briefing('weekly') }],
+  [/^(?:what(?:'s| is) (?:on |happening )?|what do (?:i|we) have on )this week$/, { intent: 'week', answer: briefing('weekly', true) }],
+  [/^(?:the )?week ahead$/, { intent: 'week', answer: briefing('weekly') }],
   [/^(?:what(?:'s| is) on |read |show )?(?:the |my |our )?shopping(?: list)?$|^what do (?:i|we) need (?:from|at) the shops?$/, { intent: 'shopping', answer: listAnswer('Shopping') }],
   [/^(?:what(?:'s| is) on |read |show )?(?:the |my |our )?to ?do(?: list)?$/, { intent: 'todo', answer: listAnswer('To-do') }],
   [/^(?:when(?:'s| is) |which )?(?:the )?(?:next )?bins?(?: day| collection| go out| going out| this week)?$|^which bins? (?:go|goes) out$/, { intent: 'bins', answer: bins }],

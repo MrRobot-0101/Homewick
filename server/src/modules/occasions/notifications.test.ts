@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppNotification, GiftIdea, Wishlist, WishlistItem } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { getRuntime } from '../notifications/service.js';
@@ -53,6 +53,21 @@ describe('news that a wishlist item changed', () => {
     const live = (await feed(t.cookie)).filter((n) => !n.outcome);
     expect(live).toHaveLength(1);
     expect(live[0]!.title).toContain('the big one');
+  });
+
+  it('is sent only a few times in ten minutes, however often the item is edited', async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const send = vi.spyOn(t.app.services.notify!, 'send');
+    for (let i = 0; i < 10; i++) {
+      now += 1_000;
+      await edit(`Lego castle ${i}`);
+    }
+    expect(send).toHaveBeenCalledTimes(3);
+    now += 10 * 60_000;
+    await edit('Lego castle, later');
+    expect(send).toHaveBeenCalledTimes(4);
+    clock.mockRestore();
   });
 
   it('goes when the item is deleted', async () => {

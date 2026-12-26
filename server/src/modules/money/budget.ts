@@ -18,8 +18,8 @@ import type { CostKind, MoneyBudgetCategory, MoneyBudgetMonth, MoneyBudgetMonthS
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { inTrial, PRIVATE_LABEL, PRIVATE_REF, reachOf, SURPRISE_CATEGORY, SURPRISE_LABEL, SURPRISE_REF, type Engine, type PrivateTo } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';
-import { daysBetween, gbp, isMonth, monthEnd, monthOf, monthStart, monthlyPence, nextOccurrence, toPence, toPounds } from './maths.js';
-import { amount, amountOrZero, checkMembers, dayInMonth, isoDate, memberId, note, regularFrequency, rescheduleFrom, scheduleFrom } from './schemas.js';
+import { addDays, daysBetween, gbp, isMonth, monthEnd, monthOf, monthStart, monthlyPence, nextOccurrence, toPence, toPounds, waitingStart } from './maths.js';
+import { amount, amountOrZero, checkMembers, dayInMonth, isoDate, memberId, note, regularFrequency, rescheduleFrom, scheduleFrom, startOf } from './schemas.js';
 import { BUILTIN_IDS, type CategoryRow, type IncomeRow, type SpendRow } from './store.js';
 
 /** The part of a month's budget that does not depend on the spending log (this is what is saved). */
@@ -258,12 +258,12 @@ export function registerBudget(engine: Engine): Budget {
     ),
     income: db.prepare('SELECT * FROM money_incomes WHERE id = ?'),
     insertIncome: db.prepare(
-      `INSERT INTO money_incomes (id, member_id, label, amount_pence, frequency, pay_day, anchor_date, notes, archived, created_at)
-       VALUES (@id, @member_id, @label, @amount_pence, @frequency, @pay_day, @anchor_date, @notes, @archived, @created_at)`,
+      `INSERT INTO money_incomes (id, member_id, label, amount_pence, frequency, pay_day, anchor_date, notes, archived, created_at, starts_on, start_noted)
+       VALUES (@id, @member_id, @label, @amount_pence, @frequency, @pay_day, @anchor_date, @notes, @archived, @created_at, @starts_on, @start_noted)`,
     ),
     updateIncome: db.prepare(
       `UPDATE money_incomes SET member_id = @member_id, label = @label, amount_pence = @amount_pence, frequency = @frequency, pay_day = @pay_day,
-         anchor_date = @anchor_date, notes = @notes, archived = @archived WHERE id = @id`,
+         anchor_date = @anchor_date, notes = @notes, archived = @archived, starts_on = @starts_on, start_noted = @start_noted WHERE id = @id`,
     ),
     deleteIncome: db.prepare('DELETE FROM money_incomes WHERE id = ?'),
     spend: db.prepare('SELECT * FROM money_spends WHERE id = ?'),
@@ -311,7 +311,8 @@ export function registerBudget(engine: Engine): Budget {
       amount: toPounds(r.amount_pence),
       frequency,
       payDay: frequency === 'monthly' || frequency === 'quarterly' || frequency === 'yearly' ? r.pay_day : null,
-      nextDate: nextOccurrence({ frequency, anchor: r.anchor_date, anchorDay: r.pay_day }, engine.today()),
+      nextDate: nextOccurrence({ frequency, anchor: r.anchor_date, anchorDay: r.pay_day, start: r.starts_on }, engine.today()),
+      startsOn: waitingStart(frequency, r.starts_on, r.start_noted ?? r.created_at, engine.today()),
       monthly: toPounds(monthlyPence(r.amount_pence, frequency)),
       notes: r.notes,
       archived: r.archived === 1,
@@ -352,7 +353,9 @@ export function registerBudget(engine: Engine): Budget {
   app.services.trash?.handler('money.spend', {
     module: 'money',
     restore(snapshot) {
-      q.insertSpend.run(snapshot as SpendRow);
+      const row = snapshot as SpendRow;
+      // The family's own category may have been removed since: the spend then comes back under "Everything else".
+      q.insertSpend.run(q.category.get(row.category) ? row : { ...row, category: 'other' });
       engine.changed();
     },
   });
@@ -411,10 +414,12 @@ export function registerBudget(engine: Engine): Budget {
       cat.items.sort((a, b) => b.pence - a.pence || a.label.localeCompare(b.label));
     }
     return {
-      income: engine.incomes().map((r) => {
-        const v = incomeView(r);
-        return { id: r.id, memberId: v.memberId, label: r.label, pence: monthlyPence(r.amount_pence, v.frequency) };
-      }),
+      // Pay that starts after this month is not money in yet.
+      income: engine
+        .incomes()
+        .map((r) => ({ r, v: incomeView(r) }))
+        .filter(({ v }) => !(v.startsOn && v.startsOn > last))
+        .map(({ r, v }) => ({ id: r.id, memberId: v.memberId, label: r.label, pence: monthlyPence(r.amount_pence, v.frequency) })),
       categories: rows.map((r) => byId.get(r.id)!),
     };
   }
@@ -554,6 +559,8 @@ export function registerBudget(engine: Engine): Budget {
       notes: input.notes ?? '',
       archived: input.archived ? 1 : 0,
       created_at: nowIso(),
+      starts_on: startOf(frequency, anchor, day, engine.today(), addDays(engine.today(), 1)),
+      start_noted: engine.today(),
     };
     q.insertIncome.run(row);
     engine.changed();
@@ -564,19 +571,27 @@ export function registerBudget(engine: Engine): Budget {
     const current = getIncome((req.params as { id: string }).id);
     const patch = parse(incomePatchSchema, req.body);
     if (patch.memberId) checkMembers([patch.memberId], engine.knownMembers(), true, 'memberId');
+    const today = engine.today();
+    const freq = patch.frequency ?? current.frequency;
+    // The form has no date for monthly pay and sends none: that leaves the month it starts in alone.
+    const waiting = waitingStart(current.frequency, current.starts_on, current.start_noted ?? current.created_at, today);
+    const nextDate = waiting && freq === 'monthly' && patch.nextDate === null ? undefined : patch.nextDate;
     const { anchor, day } = rescheduleFrom(
-      { frequency: current.frequency, anchor: current.anchor_date, day: current.pay_day },
-      { frequency: patch.frequency, nextDate: patch.nextDate, day: patch.payDay },
-      engine.today(),
+      { frequency: current.frequency, anchor: current.anchor_date, day: current.pay_day, startsOn: waiting },
+      { frequency: patch.frequency, nextDate, day: patch.payDay },
+      today,
     );
+    const sameDates = anchor === current.anchor_date && freq === current.frequency;
     const next: IncomeRow = {
       ...current,
       member_id: patch.memberId === undefined ? current.member_id : patch.memberId,
       label: patch.label ?? current.label,
       amount_pence: patch.amount === undefined ? current.amount_pence : toPence(patch.amount),
-      frequency: patch.frequency ?? current.frequency,
+      frequency: freq,
       pay_day: day,
       anchor_date: anchor,
+      starts_on: sameDates ? current.starts_on : startOf(freq, anchor, day, today, addDays(today, 1)),
+      start_noted: sameDates || (waiting && nextDate === undefined) ? current.start_noted : today,
       notes: patch.notes ?? current.notes,
       archived: patch.archived === undefined ? current.archived : patch.archived ? 1 : 0,
     };
@@ -700,6 +715,8 @@ export function registerBudget(engine: Engine): Budget {
       private: isPrivate,
     };
     q.updateSpend.run(next);
+    // Made private: what was written about it before follows.
+    if (next.private === 1 && current.private !== 1) app.services.activity?.restrict?.({ module: 'money', recordIds: [next.id] }, { memberIds: onlyFor(next) });
     logSpend(req, 'updated', next, `${nameOf(app, req)} changed ${gbp(Math.abs(next.amount_pence))} on ${categoryName(next.category)}`, [
       moneyChange('Amount', current.amount_pence, next.amount_pence),
       textChange('Category', categoryName(current.category), categoryName(next.category)),

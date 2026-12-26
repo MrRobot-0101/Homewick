@@ -18,8 +18,11 @@ export function overlayList(list: ListWithItems, entries: OutboxEntry[]): ListWi
   let touched = false;
   for (const e of live(entries)) {
     const fx = e.effect;
-    if ((fx.type !== 'list.add' && fx.type !== 'list.patch') || fx.listId !== list.id) continue;
-    if (fx.type === 'list.add') {
+    if ((fx.type !== 'list.add' && fx.type !== 'list.patch' && fx.type !== 'list.remove') || fx.listId !== list.id || e.takenBack) continue;
+    if (fx.type === 'list.remove') {
+      if (!items.some((i) => i.id === fx.itemId)) continue;
+      items = items.filter((i) => i.id !== fx.itemId);
+    } else if (fx.type === 'list.add') {
       if (items.some((i) => i.id === fx.item.id)) continue;
       // On its way: the server may already have it (the answer is still in the air). Don't show it twice.
       if (e.state === 'sending' && items.some((i) => !isTempId(i.id) && !i.done && i.createdBy === fx.item.createdBy && sameText(i.text, fx.item.text))) continue;
@@ -41,7 +44,11 @@ export function overlayLists(lists: List[], entries: OutboxEntry[]): List[] {
     let { itemCount, openCount } = l;
     for (const e of pending) {
       const fx = e.effect;
-      if (fx.type === 'list.add' && fx.listId === l.id) {
+      if (e.takenBack) continue;
+      if (fx.type === 'list.remove' && fx.listId === l.id) {
+        itemCount = Math.max(0, itemCount - 1);
+        if (!fx.done) openCount--;
+      } else if (fx.type === 'list.add' && fx.listId === l.id) {
         itemCount++;
         if (!fx.item.done) openCount++;
       } else if (fx.type === 'list.patch' && fx.listId === l.id && fx.patch.done !== undefined && fx.prev.done !== undefined && fx.patch.done !== fx.prev.done) {

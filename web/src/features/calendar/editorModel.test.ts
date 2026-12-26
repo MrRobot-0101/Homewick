@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EventOccurrence, EventPlace, GroupBooking } from '@homewick/shared';
-import { draftFromOccurrence, draftToInput, editPayload, newDraft, validateDraft } from './editorModel';
+import { draftFromOccurrence, draftToInput, editPayload, newDraft, validateDraft, withAllDay, withStart } from './editorModel';
+import { homeWall } from './homeTime';
 import { addPerson, syncRows, type PersonRef } from '../costs/costModel';
 
 const place: EventPlace = { name: 'Center Parcs Longleat', address: 'Warminster, BA12 7PU', lat: 51.19, lon: -2.27, source: 'search', osmRef: 'way/1' };
@@ -111,5 +112,68 @@ describe('validation', () => {
   it('needs a total and people', () => {
     const d = newDraft({ date: '2027-04-01' }, now);
     expect(validateDraft({ ...d, title: 't', cost: syncRows({ ...d.cost, on: true }, []) }).cost).toBe('Add the total cost');
+  });
+});
+
+describe('this and following on a repeat that stops after a number of times', () => {
+  const lesson = occ({
+    allDay: false,
+    start: '2027-03-02T17:00:00.000Z',
+    end: '2027-03-02T18:00:00.000Z',
+    rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=10',
+    exdates: ['2027-03-09T17:00:00.000Z'],
+    occurrenceStart: '2027-04-13T16:00:00.000Z', // the seventh lesson, after the clocks have gone forward
+    occurrenceEnd: '2027-04-13T17:00:00.000Z',
+    isRecurring: true,
+    booking: null,
+  });
+
+  it('opens with the number that is left, and sends it when the day changes', () => {
+    const before = draftFromOccurrence(lesson, 'following', (ms) => homeWall(ms, 'Europe/London'));
+    expect(before.repeat.count).toBe('4');
+    expect(editPayload(before, before, 'following', true).rrule).toBeUndefined();
+    const after = withStart(before, '2027-04-14', before.startTime);
+    expect(editPayload(before, after, 'following', true).rrule).toBe('FREQ=WEEKLY;BYDAY=WE;COUNT=4');
+  });
+
+  it('keeps the whole number when every date is being edited', () => {
+    expect(draftFromOccurrence(lesson, 'all').repeat.count).toBe('10');
+  });
+});
+
+describe('retyping the start', () => {
+  it('keeps the length and the weekly day when the date box is cleared and typed again', () => {
+    const trip = { ...newDraft({ date: '2027-04-02', allDay: true }, now), endDate: '2027-04-04' };
+    expect(withStart(withStart(trip, '', trip.startTime), '2027-04-09', trip.startTime)).toMatchObject({ startDate: '2027-04-09', endDate: '2027-04-11' });
+
+    const club = newDraft({ date: '2027-04-02', time: '17:00' }, now);
+    const weekly = { ...club, endTime: '18:30', repeat: { ...club.repeat, freq: 'weekly' as const, weekdays: [4] } };
+    const moved = withStart(withStart(weekly, '', '17:00'), '2027-04-05', '17:00');
+    expect(moved).toMatchObject({ endDate: '2027-04-05', endTime: '18:30', repeat: { weekdays: [0] } });
+  });
+
+  it('keeps the length when the time box is cleared and typed again', () => {
+    const club = newDraft({ date: '2027-04-02', time: '17:00' }, now);
+    expect(withStart(withStart(club, club.startDate, ''), club.startDate, '19:00')).toMatchObject({ startTime: '19:00', endTime: '20:00' });
+    const both = withStart(withStart(withStart(club, '', ''), '2027-04-09', ''), '2027-04-09', '09:15');
+    expect(both).toMatchObject({ endDate: '2027-04-09', endTime: '10:15' });
+  });
+});
+
+describe('all day', () => {
+  it('leaves a timed event that ends at midnight on its one day', () => {
+    const late = newDraft({ date: '2027-04-02', time: '23:00' }, now);
+    expect(late.endDate).toBe('2027-04-03');
+    const allDay = withAllDay(late, true, now);
+    expect(allDay.endDate).toBe('2027-04-02');
+    expect(withStart(allDay, '2027-04-09', allDay.startTime).endDate).toBe('2027-04-09');
+    expect(withAllDay(allDay, false, now)).toMatchObject({ endDate: '2027-04-03', endTime: '00:00' });
+  });
+
+  it('switches several days ending at midnight back and forth without losing one', () => {
+    const long = { ...newDraft({ date: '2027-04-02', time: '10:00' }, now), endDate: '2027-04-05', endTime: '00:00' };
+    const allDay = withAllDay(long, true, now);
+    expect(allDay.endDate).toBe('2027-04-04');
+    expect(withAllDay(allDay, false, now)).toMatchObject({ endDate: '2027-04-05', endTime: '00:00' });
   });
 });

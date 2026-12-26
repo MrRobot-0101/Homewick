@@ -59,7 +59,7 @@ const TEMPLATES: { value: ChallengeTemplate; label: string }[] = [
   { value: 'custom', label: 'Something else' },
 ];
 
-function Challenges() {
+export function Challenges() {
   const { role } = useAuth();
   const challenges = useChallenges();
   const change = useChallengeChange();
@@ -112,12 +112,13 @@ function Challenges() {
                 className="pln-tick"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!tick[c.id]?.trim()) return;
+                  // One at a time, so that one tick counts once.
+                  if (!tick[c.id]?.trim() || change.tick.isPending) return;
                   change.tick.mutate({ id: c.id, title: tick[c.id]! }, { onSuccess: () => setTick({ ...tick, [c.id]: '' }) });
                 }}
               >
                 <TextInput aria-label={`Tick off something for ${c.title}`} placeholder="Tick something off" value={tick[c.id] ?? ''} onChange={(e) => setTick({ ...tick, [c.id]: e.target.value })} />
-                <Button type="submit" size="sm">Add</Button>
+                <Button type="submit" size="sm" disabled={change.tick.isPending}>Add</Button>
               </form>
             </Card>
           </li>

@@ -5,7 +5,7 @@ import { PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, Card, Field, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ApiRequestError } from '../../lib/api';
 import { calls, useAct, useDvlaStatus } from './api';
-import { ago, dateLabel, isDate, kindInfo, KINDS, money, num, parseNum, str, todayIso } from './format';
+import { ago, dateLabel, isDate, kindInfo, KINDS, money, NOT_LOGGED, num, parseNum, str, todayIso } from './format';
 import { useAuth } from '../../lib/auth';
 import { Basis, DuePill, NumField, whenLine } from './parts';
 import { safeHref } from '../../lib/safeLink';
@@ -208,7 +208,8 @@ export function KeyDateEditor({ v, target, onClose }: { v: VehicleDetail; target
                 <SegmentedControl
                   size="sm"
                   options={[
-                    { value: 'year', label: 'A year' },
+                    // Saved as 'year', but it is the price each time it comes round.
+                    { value: 'year', label: d.repeat === 'two-yearly' ? 'Each time' : 'A year' },
                     { value: 'month', label: 'A month' },
                   ]}
                   value={d.costPeriod}
@@ -252,6 +253,8 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
   if (!date) return null;
   const info = kindInfo(date.kind);
   const logged = date.kind === 'service' || date.kind === 'mot';
+  // A service that also falls due by miles is counted on from the odometer.
+  const byMiles = date.kind === 'service' && date.intervalMiles !== null;
   // Insurance and breakdown cover can move to someone new at renewal, as in Renewals' "Who it's with now".
   const withProvider = date.kind === 'insurance' || date.kind === 'breakdown';
   const costN = parseNum(cost);
@@ -269,38 +272,46 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
     e.preventDefault();
     setShowErrors(true);
     if (invalid) return;
-    done.mutate(
-      // The due date on screen goes too: if someone else has marked it done meanwhile, the server says so (409) rather than rolling it on twice.
-      {
-        id: v.id,
-        dateId: date.id,
-        input: {
-          dueDate: date.dueDate,
-          doneOn,
-          cost: costN,
-          miles: logged ? milesN : undefined,
-          garage: logged ? garage : undefined,
-          work: logged ? work : undefined,
-          provider: withProvider ? garage : undefined,
-          nextDate: nextDate || undefined,
+    const send = (confirmed: boolean) =>
+      done.mutate(
+        // The due date on screen goes too: if someone else has marked it done meanwhile, the server says so (409) rather than rolling it on twice.
+        {
+          id: v.id,
+          dateId: date.id,
+          input: {
+            dueDate: date.dueDate,
+            doneOn,
+            cost: costN,
+            miles: logged ? milesN : undefined,
+            garage: logged ? garage : undefined,
+            work: logged ? work : undefined,
+            provider: withProvider ? garage : undefined,
+            nextDate: nextDate || undefined,
+            ...(confirmed ? { confirmed } : {}),
+          },
         },
-      },
-      {
-        onSuccess: (next) => {
-          toast(next.dueDate ? `Saved. Next due ${dateLabel(next.dueDate)}.` : 'Saved.', 'success');
-          onClose();
-        },
-        onError: (e) => {
-          if (e instanceof ApiRequestError && e.status === 409) {
-            // The list is fetched again (useAct does that whatever happens); close so the fresh date shows.
-            toast('Someone already marked this as done.', 'info');
+        {
+          onSuccess: (next) => {
+            const saved = next.dueDate ? `Saved. Next due ${dateLabel(next.dueDate)}.` : 'Saved.';
+            toast(next.readingNotLogged ? `${saved} ${NOT_LOGGED}` : saved, next.readingNotLogged ? 'info' : 'success');
             onClose();
-            return;
-          }
-          toastError(e);
+          },
+          onError: async (e) => {
+            if (e instanceof ApiRequestError && e.code === 'check_reading') {
+              if (await confirmDialog({ title: 'Is this right?', body: e.message, confirmLabel: 'The number is right', cancelLabel: 'Check it' })) send(true);
+              return;
+            }
+            if (e instanceof ApiRequestError && e.status === 409) {
+              // The list is fetched again (useAct does that whatever happens); close so the fresh date shows.
+              toast('Someone already marked this as done.', 'info');
+              onClose();
+              return;
+            }
+            toastError(e);
+          },
         },
-      },
-    );
+      );
+    send(false);
   };
 
   return (
@@ -334,7 +345,7 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
         {logged && (
           <>
             <div className="veh-form__row">
-              <NumField label="Odometer" value={milesText} onChange={setMilesText} after="miles" decimal={false} error={err('miles')} hint="Optional. Goes into the mileage log too." />
+              <NumField label="Odometer" value={milesText} onChange={setMilesText} after="miles" decimal={false} error={err('miles')} hint={byMiles ? 'Optional. Left blank, Homewick estimates it from the mileage log.' : 'Optional. Goes into the mileage log too.'} />
               <Field label="Garage">
                 <TextInput value={garage} onChange={(e) => setGarage(e.target.value)} maxLength={80} />
               </Field>
@@ -393,7 +404,7 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
   const have = new Set(v.keyDates.map((d) => d.kind));
   const starters = KINDS.filter((k) => ['mot', 'tax', 'insurance', 'service', 'breakdown'].includes(k.kind) && !have.has(k.kind));
 
-  const check = () => refresh.mutate(v.id, { onSuccess: () => toast('Checked with DVLA', 'success'), onError: toastError });
+  const check = () => refresh.mutate(v.id, { onSuccess: (checked) => toast(checked.dvlaCleared ?? 'Checked with DVLA', checked.dvlaCleared ? 'info' : 'success'), onError: toastError });
 
   return (
     <section className="veh-section" aria-label="Key dates">

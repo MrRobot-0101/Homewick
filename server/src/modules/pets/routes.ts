@@ -26,7 +26,7 @@ import type {
   PetsToday,
 } from '@homewick/shared';
 import { addDays, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
-import { SPECIES, SPECIES_EMOJI, TIME_RE, isRealDate, limitProblem, money, nextAllowedAt, quantityText, shortDay, stepBack, stepDate, waitText, walksByDefault } from './logic.js';
+import { CHILD_BACKDATE_DAYS, SPECIES, SPECIES_EMOJI, TIME_RE, isRealDate, limitProblem, money, movedSlots, nextAllowedAt, quantityText, shortDay, stepDate, waitText, walksByDefault } from './logic.js';
 import { requireStepUp } from '../../core/auth.js';
 import { endOfDay, stockAbout, walkAbout } from './subjects.js';
 import { TRASH, recordActivity, whoIs, type PetsPlatform } from './platform.js';
@@ -34,6 +34,8 @@ import {
   doseCounts,
   isAdultViewer,
   limitsOf,
+  mayChangeWalk,
+  mayTakeBackDose,
   mayTick,
   mayUndo,
   medicateIds,
@@ -238,8 +240,10 @@ const NOT_ALLOWED: Record<TickKind, string> = {
 
 /** How far back a grown-up can still tick something off. */
 const MAX_BACKDATE_DAYS = 14;
-/** Children and the wall display: today and yesterday only. */
-const CHILD_BACKDATE_DAYS = 1;
+/** An extra walk sent again this soon, just the same, is the same walk. */
+const EXTRA_WALK_REPEAT_MS = 60_000;
+/** Extra walks one pet can have in a day before a grown-up has to add any more. */
+const MAX_EXTRA_WALKS = 10;
 /** A second dose of the same medicine within this many minutes, with no slot of its own, is taken for a double tap. */
 const DOUBLE_TAP_MINUTES = 10;
 /** A phone's clock a little ahead of the server's is not "in the future". */
@@ -616,7 +620,15 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     };
     next.max_per_day = next.max_doses_hours === 24 ? next.max_doses : null;
     checkMedication({ ...next, times });
-    update('pets_meds', row.id, next);
+    db.transaction(() => {
+      update('pets_meds', row.id, next);
+      // A dose already given today moves with its time, so it is not asked for again.
+      const date = store.today();
+      const given = (store.q.countingDoses.all(row.id) as DoseRow[]).filter((d) => d.date === date && d.slot_time);
+      for (const [from, to] of movedSlots(JSON.parse(row.times) as string[], times, given.map((d) => d.slot_time!))) {
+        db.prepare(`UPDATE pets_doses SET slot = CASE WHEN slot = slot_time THEN @to ELSE slot END, slot_time = @to WHERE med_id = @id AND date = @date AND slot_time = @from AND status = 'given'`).run({ id: row.id, date, from, to });
+      }
+    }).immediate();
     changed(true);
     const pet = store.petRow(row.pet_id);
     const describe = (m: Pick<MedRow, 'min_hours_between' | 'max_doses' | 'max_doses_hours' | 'max_per_dose' | 'unit'>): string =>
@@ -781,7 +793,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       if (med.schedule === 'daily') taken = counting.find((d) => d.date === date && d.slot_time === slotTime);
       else if (med.schedule === 'every-n-days' || med.schedule === 'monthly') {
         const timing = { schedule: med.schedule as PetMedSchedule, intervalDays: med.interval_days, intervalMonths: med.interval_months };
-        taken = counting.find((d) => d.date > stepBack(timing, date) && d.date < stepDate(timing, date));
+        // The same round while the later of the two comes before the earlier one's next date. Counted forwards, as the
+        // next due date is: 31 January plus a month is 28 February, so a dose on the 28th is the next one.
+        taken = counting.find((d) => (d.date <= date ? stepDate(timing, d.date) > date : d.date < stepDate(timing, date)));
       }
       if (taken && !input.override) {
         throw httpError(409, 'already_given', `${givenText(taken)} — ${pet.name} has already had this dose of ${med.name}.${isAdultViewer(viewer) ? '' : ' Ask a grown-up if you are not sure.'}`);
@@ -804,9 +818,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       const takes = med.stock !== null && med.stock > 0;
       try {
         db.prepare(
-          `INSERT INTO pets_doses (id, med_id, pet_id, date, slot, slot_time, given_by, given_by_member, given_at, recorded_at, quantity, note, took_stock, status, override)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'given', ?)`,
-        ).run(id, med.id, med.pet_id, date, slot, slotTime, who.memberId, who.memberId, givenAt, store.clock.now().toISOString(), amount, input.note ?? '', takes ? 1 : 0, taken ? 1 : 0);
+          `INSERT INTO pets_doses (id, med_id, pet_id, date, slot, slot_time, given_by, given_by_member, recorded_by, given_at, recorded_at, quantity, note, took_stock, status, override)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'given', ?)`,
+        ).run(id, med.id, med.pet_id, date, slot, slotTime, who.memberId, who.memberId, viewer.memberId, givenAt, store.clock.now().toISOString(), amount, input.note ?? '', takes ? 1 : 0, taken ? 1 : 0);
       } catch (err) {
         if ((err as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT')) throw httpError(409, 'already_given', `${pet.name} has already had this dose of ${med.name}.`);
         throw err;
@@ -870,10 +884,10 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     const viewer = viewerOf(req);
     const result = db.transaction(() => {
       const dose = countingDose(idOf(req, 'doseId'));
-      if (!isAdultViewer(viewer) && !(viewer.role === 'child' && dose.given_by !== null && dose.given_by === viewer.memberId)) {
-        throw forbidden('Only the person who ticked it, or a grown-up, can undo this');
-      }
       const med = store.medRow(dose.med_id);
+      if (!mayTakeBackDose(viewer, store.petRow(med.pet_id), dose, store.today())) {
+        throw forbidden('Ask a grown-up to undo this one');
+      }
       strikeOff(dose, 'voided', viewer.memberId, 'Taken back', null);
       takeBackStock(med, dose);
       return { dose, med };
@@ -942,9 +956,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       strikeOff(dose, 'corrected', viewer.memberId, input.reason, id);
       const slot = dose.slot_time && date === dose.date && !dose.slot.startsWith('+') ? dose.slot : `c:${id}`;
       db.prepare(
-        `INSERT INTO pets_doses (id, med_id, pet_id, date, slot, slot_time, given_by, given_by_member, given_at, recorded_at, quantity, note, took_stock, status, override, corrects)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'given', ?, ?)`,
-      ).run(id, med.id, med.pet_id, date, slot, dose.slot_time, by, by ?? dose.given_by_member, givenAt, store.clock.now().toISOString(), amount, input.note ?? dose.note, dose.took_stock, dose.override, dose.id);
+        `INSERT INTO pets_doses (id, med_id, pet_id, date, slot, slot_time, given_by, given_by_member, recorded_by, given_at, recorded_at, quantity, note, took_stock, status, override, corrects)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'given', ?, ?)`,
+      ).run(id, med.id, med.pet_id, date, slot, dose.slot_time, by, by ?? dose.given_by_member, viewer.memberId, givenAt, store.clock.now().toISOString(), amount, input.note ?? dose.note, dose.took_stock, dose.override, dose.id);
       return { dose, med, pet, givenAt, amount, by };
     }).immediate();
     changed(true);
@@ -1448,13 +1462,19 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     const usual = (store.q.rotaFor.all(pet.id) as { weekday: number; slot_id: string; member_id: string }[]).find(
       (r) => r.slot_id === input.slotId && r.weekday === weekday(input.date),
     );
+    if (!isAdultViewer(viewer) && input.memberId !== viewer.memberId && input.memberId !== usual?.member_id) {
+      const held = db.prepare('SELECT member_id, taken_on FROM pets_walk_swaps WHERE pet_id = ? AND date = ? AND slot_id = ?').get(pet.id, input.date, input.slotId) as { member_id: ID | null; taken_on: number } | undefined;
+      if (held?.taken_on === 1 && held.member_id === viewer.memberId) throw forbidden('You took this walk on yourself — ask a grown-up to pass it to someone else');
+    }
     if (usual?.member_id === input.memberId) {
       db.prepare('DELETE FROM pets_walk_swaps WHERE pet_id = ? AND date = ? AND slot_id = ?').run(pet.id, input.date, input.slotId);
     } else {
+      const takenOn = !isAdultViewer(viewer) && input.memberId === viewer.memberId ? 1 : 0;
       db.prepare(
-        `INSERT INTO pets_walk_swaps (pet_id, date, slot_id, member_id) VALUES (?, ?, ?, ?)
-         ON CONFLICT(pet_id, date, slot_id) DO UPDATE SET member_id = excluded.member_id`,
-      ).run(pet.id, input.date, input.slotId, input.memberId);
+        `INSERT INTO pets_walk_swaps (pet_id, date, slot_id, member_id, taken_on) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(pet_id, date, slot_id) DO UPDATE SET member_id = excluded.member_id,
+           taken_on = CASE WHEN member_id = excluded.member_id THEN taken_on ELSE excluded.taken_on END`,
+      ).run(pet.id, input.date, input.slotId, input.memberId, takenOn);
     }
     changed();
     const after = store.walkDue(pet.id, input.date, input.slotId, null, viewer);
@@ -1487,6 +1507,15 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     const who = actor(req, pet, 'walk', input.memberId);
     const slotId = input.slotId ?? null;
     if (slotId && !slotExists(slotId)) throw badRequest('slotId: no such walk time');
+    if (slotId === null) {
+      const extras = db.prepare('SELECT * FROM pets_walks WHERE pet_id = ? AND date = ? AND slot_id IS NULL').all(pet.id, date) as WalkRow[];
+      const now = store.clock.now().getTime();
+      const same = extras.find((w) => w.walked_by === who.memberId && w.minutes === (input.minutes ?? null) && w.note === (input.note ?? '') && Math.abs(now - Date.parse(w.walked_at)) < EXTRA_WALK_REPEAT_MS);
+      if (same) return store.walkDue(pet.id, date, null, same.id, viewerOf(req));
+      if (!isAdultViewer(viewerOf(req)) && extras.length >= MAX_EXTRA_WALKS) {
+        throw httpError(409, 'too_many_walks', 'That is a lot of walks for one day — ask a grown-up to add any more');
+      }
+    }
     const id = newId();
     const done = db
       .prepare('INSERT OR IGNORE INTO pets_walks (id, pet_id, date, slot_id, walked_by, walked_at, minutes, note, via_display) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -1495,10 +1524,16 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     return store.walkDue(pet.id, date, slotId, done.changes ? id : null, viewerOf(req));
   });
 
+  /** Who may change or undo a walk, and for how long: children and the wall display, today's and yesterday's only. */
+  function needWalkChange(viewer: Viewer, walk: WalkRow, refusal: string): void {
+    if (!mayUndo(viewer, walk.walked_by, walk.via_display === 1)) throw forbidden(refusal);
+    if (!mayChangeWalk(viewer, walk, store.today())) throw forbidden('Only today’s and yesterday’s walks can be changed here — ask a grown-up');
+  }
+
   app.patch('/api/pets/walks/:walkId', async (req): Promise<PetWalkDue> => {
     const walk = store.walkRow(idOf(req, 'walkId')) as WalkRow;
     const viewer = viewerOf(req);
-    if (!mayUndo(viewer, walk.walked_by, walk.via_display === 1)) throw forbidden('Only the person who walked, or a grown-up, can change this');
+    needWalkChange(viewer, walk, 'Only the person who walked, or a grown-up, can change this');
     const p = parse(walkPatch, req.body);
     update('pets_walks', walk.id, defined({ minutes: p.minutes, note: p.note }));
     changed();
@@ -1507,7 +1542,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
 
   app.delete('/api/pets/walks/:walkId', { config: { displayWritable: true } }, async (req): Promise<{ ok: true }> => {
     const walk = store.walkRow(idOf(req, 'walkId')) as WalkRow;
-    if (!mayUndo(viewerOf(req), walk.walked_by, walk.via_display === 1)) throw forbidden('Only the person who ticked it, or a grown-up, can undo this');
+    needWalkChange(viewerOf(req), walk, 'Only the person who ticked it, or a grown-up, can undo this');
     remove('pets_walks', walk.id);
     changed();
     return { ok: true };

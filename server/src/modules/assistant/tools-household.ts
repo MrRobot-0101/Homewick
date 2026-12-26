@@ -86,11 +86,11 @@ import type {
   VehicleSummary,
   Wishlist,
 } from '@homewick/shared';
-import { addDays, weekday } from '../../core/util.js';
+import { addDays, localTime, weekday } from '../../core/util.js';
 import { MODULE_KEYS } from '../../core/modules.js';
 import { AREA_GROUPS, groupOpen, policyRefusal } from './tool-policy.js';
 import { daysBetween, isoLocal, oneLine, plural, shortDate } from './format.js';
-import { DIETARY_NOT_SHARED, dietaryPartlyShared, plainDislike } from './minimise.js';
+import { DIETARY_NOT_SHARED, dietaryPartlyShared, plainDislike, plainLine } from './minimise.js';
 import { dietarySharers } from './consent.js';
 import { assistantState } from './state.js';
 import {
@@ -178,6 +178,22 @@ const link = (label: string, url: string, kind: AssistantAction['kind'] = 'link'
 /** How Occasions words an age ("Turning 9"). With the birthday's day it would give away the year of birth. */
 const TURNING = /^Turning \d+$/;
 
+interface PetCareInput {
+  what: 'fed' | 'walked' | 'medicine';
+  pet?: string;
+  which?: string;
+  time?: string;
+  member?: string;
+  minutes?: number;
+}
+
+/**
+ * The meal, walk or dose meant when no time is named, from those still to do in time order: what is due now, else the
+ * latest that is late (not this morning's breakfast at tea time), else the next one coming.
+ */
+const dueSlot = <T extends { state: string }>(open: T[]): T | undefined =>
+  open.find((s) => s.state === 'due') ?? [...open].reverse().find((s) => s.state === 'late') ?? open[0];
+
 /** May this area's records go with another area's answer to this person? Ember's switches hold for every tool. */
 const areaOpen = (ctx: ToolContext, group: EmberToolGroup): boolean => !ctx.policy || groupOpen(group, ctx.policy);
 
@@ -195,7 +211,7 @@ const withoutReference = (detail: string): string => detail.split(' · ').filter
  * dietary-consent.ts). Read afresh for every tool call, so a withdrawal applies from the next request.
  *  - `has(id)`: this person's own allergies, diets, health-like dislikes and the warnings about them may be sent;
  *  - `everyone`: every member of the family has agreed, so free text nobody can attribute (a meal's note, a
- *    request's note, the planner's notes) may be sent even when it reads like a health note;
+ *    request's note) may be sent at all, and the planner's notes even when they read like a health note;
  *  - `covers(eaterIds)`: everyone eating a meal (everyone, when nobody is named) has agreed, for what is about the
  *    eaters as a group (the allergy check, why a meal was left out).
  */
@@ -206,6 +222,9 @@ interface Dietary {
   covers: (eaterIds: ID[]) => boolean;
   names: string[];
 }
+
+/** The tools whose results can hold allergies and diets (dietaryOf). */
+export const DIETARY_TOOLS: ReadonlySet<string> = new Set(['get_meals', 'get_meal_planning_context', 'plan_meals']);
 
 function dietaryOf(ctx: ToolContext): Dietary {
   const ids = dietarySharers(ctx.app, assistantState(ctx.app).ember);
@@ -239,8 +258,8 @@ const ALLERGY_WORDS = {
 const NEVER_SAFE = 'Never tell anyone a meal is safe or allergy-free: say what is known (allergen found, labels checked by a grown-up, or ingredients not known) and to check the labels before serving.';
 
 /**
- * Warnings only about people who agreed to share; the allergy check only when everyone eating agreed; a note that
- * reads like a health note ("no nuts for Sam") only when the whole family agreed, as nobody can tell whom it is about.
+ * Warnings only about people who agreed to share; the allergy check only when everyone eating agreed; a note only
+ * when the whole family agreed, as nobody can tell whom it is about ("no nuts for Sam").
  */
 function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: Dietary): Record<string, unknown> {
   const warnings = m.warnings.filter((w) => dietary.has(w.memberId));
@@ -253,7 +272,7 @@ function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: Dietary): Rec
     ...(m.eaterIds.length ? { for: m.eaterIds.map((id) => names.get(id) ?? 'someone') } : m.unassigned ? { for: 'nobody yet — the person it was for has left; a grown-up can choose who is eating' } : {}),
     ...(m.recipe?.totalMinutes ? { minutes: m.recipe.totalMinutes } : {}),
     ...(m.estimatedCost !== null ? { roughCost: gbp(m.estimatedCost) } : {}),
-    ...(m.note && (dietary.everyone || plainDislike(m.note)) ? { note: oneLine(m.note, 100) } : {}),
+    ...(m.note && dietary.everyone ? { note: oneLine(m.note, 100) } : {}),
     ...(warnings.length ? { warnings: warnings.map((w) => oneLine(w.message, 120)) } : {}),
     ...(m.safetyNote && m.allergyInfo && dietary.covers(m.unassigned ? [] : m.eaterIds) ? { allergyCheck: ALLERGY_WORDS[m.allergyInfo] } : {}),
   };
@@ -272,7 +291,7 @@ function foodLite(i: Pick<InventoryItem, 'name' | 'place' | 'quantity' | 'unit' 
 const requestLite = (r: MealRequest, names: Map<ID, string>, dietary: Dietary) => ({
   meal: oneLine(r.title, 100),
   askedBy: whoIs(names, r.memberId) ?? 'someone',
-  ...(r.note && (dietary.everyone || plainDislike(r.note)) ? { note: oneLine(r.note, 100) } : {}),
+  ...(r.note && dietary.everyone ? { note: oneLine(r.note, 100) } : {}),
 });
 
 /** Dislikes Ember may see: all of them for someone who agreed to share, else only the ones that are plainly not health notes. */
@@ -445,6 +464,12 @@ function planWithout(plan: Record<string, unknown>, charging: boolean): Record<s
   if (charging) delete plan.headline;
   return plan;
 }
+
+/** A car's dates of one kind, the soonest first. */
+const firstDue = (detail: VehicleDetail, kind: VehicleKeyDate['kind']): VehicleKeyDate[] =>
+  arr(detail.keyDates)
+    .filter((d) => d.kind === kind)
+    .sort((a, b) => (a.effectiveDate ?? '9999').localeCompare(b.effectiveDate ?? '9999'));
 
 const keyDateLite = (ctx: ToolContext, d: VehicleKeyDate) => ({
   what: oneLine(d.title, 60),
@@ -735,6 +760,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       },
       additionalProperties: false,
     },
+    // The week the card names is the one planned, however long the card waits. The same goes for the other dates below.
+    async pin(input: { weekStart?: string; meals?: unknown[] }, ctx) {
+      return input.weekStart || input.meals?.length ? input : { ...input, weekStart: weekStartOf(ctx, ctx.today) };
+    },
     async run(
       input: { weekStart?: string; meals?: { date: string; slot?: MealSlot; recipe?: string; title?: string; cook?: string; eaters?: string[]; note?: string }[]; replace?: boolean },
       ctx,
@@ -742,7 +771,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const replace = input.replace === true;
       const dietary = dietaryOf(ctx);
       // The planner's lines name no one Ember can check: passed on only when they say nothing about allergies or diets, or everyone agreed.
-      const sayable = (line: string): boolean => dietary.everyone || plainDislike(line);
+      const sayable = (line: string): boolean => dietary.everyone || plainLine(line);
       const reasons = new Map<string, string>();
       let drafts: ProposedMealInput[];
       let plannerNotes: string[] = [];
@@ -919,6 +948,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const buyLite = (l: (typeof toBuy)[number]) => ({ item: oneLine(l.name, 60), ...(l.buyText ? { amount: l.buyText } : {}), for: l.usedIn.slice(0, 3) });
       if (input.preview) return { data: { ...summary, toBuy: toBuy.slice(0, 60).map(buyLite), added: 'nothing — this was a preview' } };
       if (toBuy.length === 0) return { data: { ok: true, ...summary, note: 'Nothing needs buying — it is all in the house already (or the meals have no recipes).' } };
+      // The area is Meals, but this writes to a list: Ember's Lists switch holds here too.
+      if (!areaOpen(ctx, 'lists')) {
+        return { data: { ok: false, ...summary, toBuy: toBuy.slice(0, 60).map(buyLite), added: 'nothing', note: 'Lists are not switched on for this person in Ember, so nothing was added. They can add these on the Lists page.' } };
+      }
 
       let listRef = input.list;
       if (!listRef) {
@@ -1042,13 +1075,33 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         what: { type: 'string', enum: ['fed', 'walked', 'medicine'], description: 'What was done.' },
         pet: PET_REF,
         which: { type: 'string', description: 'Which meal ("Breakfast"), walk time ("Morning") or medicine ("Flea treatment"), by name.', maxLength: 80 },
+        time: { type: 'string', description: 'For a medicine given more than once a day: the time of the dose (HH:mm, as get_pets gives it), only when the person says which dose.', maxLength: 5 },
         member: { ...MEMBER_REF, description: 'Who did it, by name. Defaults to the person you are talking to.' },
         minutes: { type: 'integer', minimum: 1, maximum: 600, description: 'For a walk: how long it was, in minutes.' },
       },
       required: ['what'],
       additionalProperties: false,
     },
-    async run(input: { what: 'fed' | 'walked' | 'medicine'; pet?: string; which?: string; member?: string; minutes?: number }, ctx) {
+    // The card names the dose by its time, and that is the one ticked, however long the card waits.
+    async pin(input: PetCareInput, ctx) {
+      if (input.what !== 'medicine' || input.time) return input;
+      const t = need(await call<PetsToday>(ctx, 'GET', '/api/pets/today'), 'pets');
+      const pets = arr(t.pets);
+      const pet = input.pet ? pick(pets, input.pet, (p) => p.name, 'pet') : pets.length === 1 ? pets[0] : null;
+      if (!pet) return input;
+      const open = arr(t.doses).filter((d) => d.petId === pet.id && d.state !== 'given');
+      const named = [...new Map(open.map((d) => [d.medicationId, { id: d.medicationId, name: d.name }])).values()];
+      if (!input.which && named.length !== 1) return input;
+      const medicine = input.which ? pick(named, input.which, (m) => m.name, 'medicine') : named[0];
+      const time = dueSlot(open.filter((d) => d.medicationId === medicine.id))?.time;
+      // The medicine is named too, so that the card ticks that medicine at that time.
+      return time ? { ...input, which: input.which ?? medicine.name, time } : input;
+    },
+    // The day the card was made, for a dose that is confirmed after midnight.
+    async basis(input: PetCareInput, ctx) {
+      return input.what === 'medicine' ? { id: '', date: ctx.today } : null;
+    },
+    async run(input: PetCareInput, ctx) {
       const t = need(await call<PetsToday>(ctx, 'GET', '/api/pets/today'), 'pets');
       const pets = arr(t.pets);
       if (pets.length === 0) throw new ToolError('No pets have been added to Homewick yet.');
@@ -1070,7 +1123,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
               (f) => f.name,
               `meal for ${pet.name}`,
             )
-          : (open.find((f) => f.state === 'due' || f.state === 'late') ?? open[0]);
+          : dueSlot(open);
         if (!feed) return { data: { ok: true, note: `${pet.name} has already had every meal for today.` } };
         if (feed.state === 'fed') return { data: { ok: true, note: `${pet.name}'s ${feed.name.toLowerCase()} was already ticked off${feed.fedBy ? ` by ${whoIs(names, feed.fedBy)}` : ''}.` } };
         const done = need(await call<PetFeed>(ctx, 'POST', `/api/pets/meals/${enc(feed.mealId)}/fed`, { body: credit }), 'pets');
@@ -1090,7 +1143,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
               (w) => w.slotName,
               `walk time for ${pet.name}`,
             )
-          : (open.find((w) => w.state === 'due' || w.state === 'late') ?? open[0]);
+          : dueSlot(open);
         if (slot && slot.state === 'walked') return { data: { ok: true, note: `${pet.name}'s ${slot.slotName.toLowerCase()} walk was already ticked off.` } };
         const body = { slotId: slot ? slot.slotId : null, ...(input.minutes ? { minutes: input.minutes } : {}), ...credit };
         need(await call<PetWalkDue>(ctx, 'POST', `/api/pets/${enc(pet.id)}/walks`, { body }), 'pets');
@@ -1104,10 +1157,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const open = arr(t.doses).filter((d) => d.petId === pet.id && d.state !== 'given');
       let target: { medicationId: ID; name: string; time: string | null } | null = null;
       if (input.which) {
-        const dueNow = [...new Map(open.map((d) => [d.medicationId, { id: d.medicationId, name: d.name, time: d.time }])).values()];
+        const dueNow = [...new Map(open.map((d) => [d.medicationId, { id: d.medicationId, name: d.name }])).values()];
         try {
           const hit = pick(dueNow, input.which, (m) => m.name, `medicine due for ${pet.name}`);
-          target = { medicationId: hit.id, name: hit.name, time: hit.time };
+          target = { medicationId: hit.id, name: hit.name, time: dueSlot(open.filter((d) => d.medicationId === hit.id))?.time ?? null };
         } catch (err) {
           // Not due today: it may be an as-needed medicine, or one being given early.
           const profile = need(await call<PetProfile>(ctx, 'GET', `/api/pets/${enc(pet.id)}`), 'pets');
@@ -1120,9 +1173,16 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         const distinct = [...new Set(open.map((d) => d.name))];
         if (distinct.length === 0) throw new ToolError(`${pet.name} has no medicine due today. If it was an as-needed medicine, say which one.`);
         if (distinct.length > 1) throw new ToolError(`${pet.name} has more than one medicine due: ${distinct.join(', ')}. Ask which one was given.`);
-        target = { medicationId: open[0].medicationId, name: open[0].name, time: open[0].time };
+        const dose = dueSlot(open)!;
+        target = { medicationId: dose.medicationId, name: dose.name, time: dose.time };
       }
-      const body = { ...(target.time ? { time: target.time } : {}), ...credit };
+      const times = arr(t.doses).flatMap((d) => (d.medicationId === target.medicationId && d.time ? [d.time] : []));
+      if (input.time && times.length && !times.includes(input.time)) throw new ToolError(`${target.name} is given at ${times.join(' and ')}, not at ${input.time}.`);
+      const time = input.time ?? target.time;
+      // Confirmed on a later day: the dose the card named, or one due by date, is still ticked for the card's day.
+      const day = ctx.basis?.date;
+      const dated = day && day !== ctx.today && (input.time || (!time && open.some((d) => d.medicationId === target.medicationId)));
+      const body = { ...(time ? { time } : {}), ...(dated ? { date: day } : {}), ...credit };
       const med = need(await call<PetMedication>(ctx, 'POST', `/api/pets/medications/${enc(target.medicationId)}/given`, { body }), 'pets');
       return {
         data: {
@@ -1466,7 +1526,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     adultOnly: true,
     label: 'Looking for a free evening…',
     description:
-      "For grown-ups: evenings (and weekend daytimes) in the coming weeks when the people named have nothing in the calendar, each with a few suggestions from the couple's own list of date ideas and anything on nearby. By default it is for all the grown-ups in the household.",
+      "For grown-ups: evenings (and weekend daytimes) in the coming weeks when the people named have nothing in the calendar, each with a few suggestions from the couple's own list of date ideas, and anything on nearby that may be passed on to you. By default it is for all the grown-ups in the household.",
     schema: {
       type: 'object',
       properties: {
@@ -1490,6 +1550,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         return { data: { note: 'Finding a free evening needs at least two people — say who it is with. Here are the saved ideas.', ideas: ideas.slice(0, 20).map(ideaLite) } };
       }
       const plan = need(await call<DateNightPlan>(ctx, 'GET', '/api/occasions/date-nights', { query: { memberIds: ids.join(','), days: input.days } }), 'date nights');
+      // What is on nearby is Ticketmaster's: only where Ember may look for events, and the listings' terms allow AI use.
+      const listings = (!ctx.policy || policyRefusal('find_nearby_events', ctx.policy) === null) && ctx.app.providers.sourceAllowsAi('ticketmaster');
       return {
         data: {
           for: plan.memberIds.map((id) => names.get(id) ?? 'someone'),
@@ -1504,7 +1566,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
               start: isoLocal(ctx.tz, s.start),
               end: isoLocal(ctx.tz, s.end),
               ...(s.alsoThatDay.length && calendarOpen(ctx) ? { alsoThatDay: s.alsoThatDay.slice(0, 4).map((x) => oneLine(x, 60)) } : {}),
-              suggestions: s.suggestions.slice(0, 4).map((x) =>
+              suggestions: s.suggestions.filter((x) => x.kind === 'idea' || listings).slice(0, 4).map((x) =>
                 x.kind === 'idea'
                   ? ideaLite(x.idea)
                   : { onNearby: oneLine(x.event.title, 100), venue: oneLine(x.event.venue, 60), time: x.event.time, ...(x.event.priceFrom !== null ? { priceFrom: gbp(x.event.priceFrom) } : {}), url: x.event.url },
@@ -1620,6 +1682,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       required: ['job'],
       additionalProperties: false,
     },
+    async pin(input: { date?: string }, ctx) {
+      return input.date ? input : { ...input, date: ctx.today };
+    },
     async run(input: { job: string; date?: string; cost?: number; who?: string; notes?: string }, ctx) {
       const jobs = arr(need(await call<HouseJob[]>(ctx, 'GET', '/api/house/jobs'), 'Our home')).filter((j) => !j.archived);
       if (jobs.length === 0) throw new ToolError('There are no maintenance jobs set up yet (Our home → Maintenance).');
@@ -1719,8 +1784,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       properties: {
         meter: { type: 'string', description: 'Which meter: "electricity", "gas" or "water" (add its name if there are two of a kind, e.g. "electricity night rate").', minLength: 1, maxLength: 60 },
         value: { type: 'number', minimum: 0, maximum: 100000000, description: 'The number on the meter.' },
-        date: { ...DAY, description: 'When it was read (YYYY-MM-DD). Default: today. Not in the future.' },
-        time: { type: 'string', minLength: 5, maxLength: 5, description: 'Time it was read, 24-hour HH:MM, if the person said. Default: now (or midday for an earlier day).' },
+        date: { ...DAY, description: 'When it was read (YYYY-MM-DD). Default: today. Not in the future. For a correction, leave it out to keep the day of the reading being corrected.' },
+        time: { type: 'string', minLength: 5, maxLength: 5, description: 'Time it was read, 24-hour HH:MM, if the person said. Default: now (or midday for an earlier day). A correction keeps the time of the reading being corrected.' },
         source: { type: 'string', enum: ['manual', 'photo', 'smart-meter', 'supplier', 'estimate'], description: 'Where the number came from. Default "manual" (read off the meter).' },
         kind: {
           type: 'string',
@@ -1732,6 +1797,12 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       },
       required: ['meter', 'value'],
       additionalProperties: false,
+    },
+    // Read today, now: kept with the card, so confirming it later does not move the reading. A correction is left
+    // without them: it keeps the day and time of the reading it corrects.
+    async pin(input: { date?: string; time?: string; kind?: HouseReadingKind }, ctx) {
+      if (input.date || input.kind === 'correction') return input;
+      return { ...input, date: ctx.today, time: input.time ?? localTime(ctx.tz, assistantState(ctx.app).now()) };
     },
     async run(
       input: { meter: string; value: number; date?: string; time?: string; source?: HouseReadingSource; kind?: HouseReadingKind; newSerial?: string; note?: string },
@@ -2087,6 +2158,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       required: ['amount', 'category'],
       additionalProperties: false,
     },
+    async pin(input: { date?: string }, ctx) {
+      return input.date ? input : { ...input, date: ctx.today };
+    },
     async run(input: { amount: number; category: string; note?: string; date?: string; by?: string }, ctx) {
       const categories = arr(need(await call<MoneyCategory[]>(ctx, 'GET', '/api/money/categories'), 'Money')).filter((c) => !c.archived);
       const category = pick(categories, input.category, (c) => c.name, 'budget category');
@@ -2208,6 +2282,15 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       },
       additionalProperties: false,
     },
+    async pin(input: { done?: string; miles?: number; doneOn?: string }, ctx) {
+      return input.doneOn || (!input.done && input.miles === undefined) ? input : { ...input, doneOn: ctx.today };
+    },
+    async basis(input: { vehicle?: string; done?: keyof typeof KEY_DATE_WORDS }, ctx) {
+      if (!input.done) return null;
+      const v = await findVehicle(ctx, input.vehicle);
+      const date = firstDue(need(await call<VehicleDetail>(ctx, 'GET', `/api/vehicles/${enc(v.id)}`), 'vehicles'), input.done)[0];
+      return date ? { id: date.id, date: date.dueDate } : null;
+    },
     async run(
       input: {
         vehicle?: string;
@@ -2257,15 +2340,17 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         const kind = input.done;
         await attempt(problems, async () => {
           const detail = need(await call<VehicleDetail>(ctx, 'GET', path), 'vehicles');
-          const matches = arr(detail.keyDates)
-            .filter((d) => d.kind === kind)
-            .sort((a, b) => (a.effectiveDate ?? '9999').localeCompare(b.effectiveDate ?? '9999'));
+          const matches = firstDue(detail, kind);
           if (matches.length === 0) {
             const known = arr(detail.keyDates).map((d) => d.title);
             throw new ToolError(`${v.nickname} has no ${KEY_DATE_WORDS[kind]} date saved in Homewick${known.length ? ` (it has: ${known.join(', ')})` : ''}. A grown-up can add it on the vehicle's page.`);
           }
+          const date = ctx.basis ? matches.find((d) => d.id === ctx.basis!.id) : matches[0];
+          if (!date || (ctx.basis && ctx.basis.date !== date.dueDate)) {
+            throw new ToolError(`${v.nickname}'s ${KEY_DATE_WORDS[kind]} date has changed since this was asked, so it may already be marked as done. It was not marked again.`);
+          }
           // The due date Ember just read: if someone else marked it done meanwhile, Vehicles refuses rather than rolling on twice.
-          const body: Record<string, unknown> = { dueDate: matches[0].dueDate };
+          const body: Record<string, unknown> = { dueDate: date.dueDate };
           if (doneOn) body.doneOn = doneOn;
           if (input.cost !== undefined) body.cost = input.cost;
           if (nextDate) body.nextDate = nextDate;
@@ -2274,7 +2359,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             if (input.garage) body.garage = input.garage.trim();
             if (input.work) body.work = input.work.trim();
           }
-          const updated = need(await call<VehicleKeyDate>(ctx, 'POST', `${path}/dates/${enc(matches[0].id)}/done`, { body }), 'vehicles');
+          const updated = need(await call<VehicleKeyDate>(ctx, 'POST', `${path}/dates/${enc(date.id)}/done`, { body }), 'vehicles');
           const next = updated.effectiveDate ?? updated.dueDate;
           recorded.done = {
             what: updated.title,

@@ -59,18 +59,34 @@ describe('notes a wall display is never sent', () => {
     await keptFromTheWall(`/api/lists/${list.id}`, 'Hide the parcel');
   });
 
-  it('when it ticks, tops up or clashes over a list’s item, and the note is kept', async () => {
+  it('when it ticks, tops up or tries to change the note of a list’s item, and the note is kept', async () => {
     const list = await make('POST', '/api/lists', { name: 'Shopping', type: 'shopping' });
     const item = await make('POST', `/api/lists/${list.id}/items`, { text: 'Cake', notes: NOTE });
     const url = `/api/lists/${list.id}/items/${item.id}`;
     const answers = [
       await send('POST', `/api/lists/${list.id}/items`, { text: 'Cake' }), // already on the list: topped up
-      await send('PATCH', url, { notes: 'Mine', base: { notes: 'An older note' } }), // someone else's note is in the way
+      await send('PATCH', url, { notes: 'Mine', base: { notes: 'An older note' } }), // a note is there already
       await send('PATCH', url, { done: true }),
     ];
-    expect(answers.map((r) => r.statusCode)).toEqual([200, 409, 200]);
+    expect(answers.map((r) => r.statusCode)).toEqual([200, 403, 200]);
     for (const res of answers) expect(res.body).not.toContain(NOTE);
     expect((await t.api('GET', `/api/lists/${list.id}`)).body.items[0]).toMatchObject({ notes: NOTE, done: true });
+  });
+
+  it('and an edit from the wall answers the same whatever the note says', async () => {
+    const list = await make('POST', '/api/lists', { name: 'Jobs' });
+    const item = await make('POST', `/api/lists/${list.id}/items`, { text: 'Hide the parcel', notes: NOTE });
+    const url = `/api/lists/${list.id}/items/${item.id}`;
+    const edits = [
+      { notes: NOTE, base: { notes: 'Not what it says' } },
+      { notes: 'Not what it says', base: { notes: NOTE } },
+      { notes: 'Something else', base: { notes: '' } },
+    ];
+    const answers = [];
+    for (const edit of edits) answers.push(await send('PATCH', url, edit));
+    expect(answers.map((r) => r.statusCode)).toEqual([403, 403, 403]);
+    expect(new Set(answers.map((r) => r.body)).size).toBe(1);
+    expect((await t.api('GET', `/api/lists/${list.id}`)).body.items[0]).toMatchObject({ notes: NOTE });
   });
 
   it('on the bins', async () => {

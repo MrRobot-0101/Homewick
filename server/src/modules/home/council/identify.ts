@@ -8,6 +8,7 @@
  */
 import type { CouncilIdentifyOutcome, CouncilIdentifyResult } from '@homewick/shared';
 import fs from 'node:fs';
+import { readJson } from '../common.js';
 import type { FetchFn } from './types.js';
 
 const POSTCODES_URL = 'https://api.postcodes.io';
@@ -73,7 +74,7 @@ export async function identifyCouncil(postcode: string, ctx: IdentifyContext): P
     });
     if (res.status === 404) return done('not_found');
     if (!res.ok) return done('unavailable');
-    body = await res.json();
+    body = await readJson(res);
   } catch {
     return done('unavailable');
   }

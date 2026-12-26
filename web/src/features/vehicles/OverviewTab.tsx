@@ -5,9 +5,10 @@ import type { VehicleDetail, VehicleServiceEntry } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { ApiRequestError } from '../../lib/api';
 import { calls, useAct, useRemoveVehicle } from './api';
 import { BatteryCard } from './BatteryCard';
-import { isDate, longDate, money, num, parseNum, str, todayIso } from './format';
+import { isDate, longDate, money, NOT_LOGGED, num, parseNum, str, todayIso } from './format';
 import { KeyDates } from './KeyDates';
 import { NumField } from './parts';
 
@@ -49,10 +50,25 @@ function ServiceEditor({ v, target, onClose }: { v: VehicleDetail; target: Servi
     e.preventDefault();
     setShowErrors(true);
     if (Object.values(errors).some(Boolean)) return;
-    const input = { date, miles: milesN, garage, work, cost: costN };
-    const done = { onSuccess: () => (toast('Saved', 'success'), onClose()), onError: toastError };
-    if (entry) update.mutate({ id: v.id, serviceId: entry.id, patch: input }, done);
-    else add.mutate({ id: v.id, input }, done);
+    const send = (confirmed: boolean) => {
+      const input = { date, miles: milesN, garage, work, cost: costN, ...(confirmed ? { confirmed } : {}) };
+      const done = {
+        onSuccess: (saved: VehicleServiceEntry) => {
+          toast(saved.readingNotLogged ? `Saved. ${NOT_LOGGED}` : 'Saved', saved.readingNotLogged ? 'info' : 'success');
+          onClose();
+        },
+        onError: async (e: unknown) => {
+          if (e instanceof ApiRequestError && e.code === 'check_reading') {
+            if (await confirmDialog({ title: 'Is this right?', body: e.message, confirmLabel: 'The number is right', cancelLabel: 'Check it' })) send(true);
+            return;
+          }
+          toastError(e);
+        },
+      };
+      if (entry) update.mutate({ id: v.id, serviceId: entry.id, patch: input }, done);
+      else add.mutate({ id: v.id, input }, done);
+    };
+    send(false);
   };
   const del = async () => {
     if (!entry) return;

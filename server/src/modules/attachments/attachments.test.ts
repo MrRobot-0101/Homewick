@@ -200,6 +200,26 @@ describe('attachments: file names', () => {
 
 /* ───────────────────────────── Upload, list, serve ───────────────────────────── */
 
+describe('attachments: sending the same upload again', () => {
+  it('adds the file once', async () => {
+    const t = await createTestApp();
+    const { payload, headers } = multipart(
+      [
+        ['ownerType', 'demo.record'],
+        ['ownerId', 'repeat'],
+      ],
+      [{ name: 'ticket.pdf', data: PDF }],
+    );
+    const send = () => t.app.inject({ method: 'POST', url: '/api/attachments', payload, headers: { ...headers, cookie: t.cookie, 'x-homewick-request-id': 'req-dddddddddddddddd' } });
+    const first = await send();
+    const again = await send();
+    expect(again.statusCode).toBe(first.statusCode);
+    expect(again.json()).toEqual(first.json());
+    expect(await list(t, 'demo.record', 'repeat')).toHaveLength(1);
+    await t.close();
+  });
+});
+
 describe('attachments: upload, list, rename, delete', () => {
   let t: TestApp;
   beforeAll(async () => {

@@ -76,14 +76,17 @@ export function forDisplays(rt: Runtime, t: Thing): boolean {
   return t.kind === 'scene' && !rt.sceneScope(t).grownUpsOnly;
 }
 
-/** The temperatures a heating zone may be set to: the device's limits, narrowed by the family's safe range. */
-export function heatingRange(rt: Runtime, thing: Thing, device: { min: number; max: number }): { min: number; max: number; safe: { min: number; max: number } | null } {
+/**
+ * The temperatures a heating zone may be set to: the device's limits, narrowed by the family's safe range.
+ * `unmet`: the device's limits no longer reach that range, so children may only turn the zone off.
+ */
+export function heatingRange(rt: Runtime, thing: Thing, device: { min: number; max: number }): { min: number; max: number; safe: { min: number; max: number } | null; unmet?: true } {
   const limit = rt.store.heatingLimits()[thing.id];
   if (!limit || (limit.min === null && limit.max === null)) return { min: device.min, max: device.max, safe: null };
   const min = Math.max(device.min, limit.min ?? device.min);
   const max = Math.min(device.max, limit.max ?? device.max);
-  // A range the device has since narrowed past: fall back to the device's own.
-  if (min > max) return { min: device.min, max: device.max, safe: null };
+  // A range the device has since narrowed past: grown-ups get the device's own.
+  if (min > max) return { min: device.min, max: device.max, safe: null, unmet: true };
   return { min, max, safe: { min, max } };
 }
 

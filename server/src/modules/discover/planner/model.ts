@@ -70,9 +70,11 @@ export interface PlannerPlace {
   lastCheckedAt: string | null;
   freshness: 'fresh' | 'stale' | 'unknown';
   /** Timed events: UTC instants. */
-  event: { start: string; end: string | null; allDay: boolean; placeId: string | null; priceIncluded: boolean; performances?: string[] } | null;
+  event: { start: string; end: string | null; allDay: boolean; placeId: string | null; priceIncluded: boolean; performances?: string[]; /** A listing that runs for a few days, open the same hours on each. */ daily?: boolean } | null;
   /** Seasonal opportunities: local dates. */
   season: { from: string; to: string } | null;
+  /** The part of every year an idea is for, as "MM-DD" to "MM-DD" (may wrap the new year). */
+  yearly?: { from: string; to: string } | null;
   /** For at-home ideas and leads. */
   description: string | null;
   /** Hygiene rating, family facilities, notability (regional catalogue places only). */

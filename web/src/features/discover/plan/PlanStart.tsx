@@ -6,6 +6,7 @@ import { useAuth } from '../../../lib/auth';
 import { Button, Checkbox, Chip, Field, MemberPicker, Modal, Select, TextArea, TextInput } from '../../../ui';
 import { usePlannerInfo, useStartPlan } from './data';
 import { AreaPicker } from './AreaPicker';
+import { parseTypedNumber } from '../../../lib/typedNumber';
 
 const GROUP_LABEL: Record<PlanModeInfo['group'], string> = {
   discovery: 'Find something new', company: 'Who is going', time: 'When', money: 'Money', weather: 'Weather and energy', further: 'Going further', memories: 'Memories',
@@ -50,6 +51,29 @@ export function ModePicker({ modes, value, onChange }: { modes: PlanModeInfo[]; 
   );
 }
 
+/** Pounds as typed, kept as text while typing ("12." on the way to "12.50"); the plan holds pence. */
+export function BudgetField({ value, onChange }: { value: number | null | undefined; onChange: (pence: number | null) => void }) {
+  const [text, setText] = useState(value === undefined || value === null ? '' : String(value / 100));
+  const typed = parseTypedNumber(text);
+  const bad = typed !== null && !(typed >= 0);
+  return (
+    <Field label="Budget, all in (£)" error={bad ? 'Type an amount, such as 12.50' : undefined}>
+      <TextInput
+        inputMode="decimal"
+        value={text}
+        aria-invalid={bad || undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = parseTypedNumber(e.target.value);
+          // Something that is not a number leaves the last amount as it was.
+          if (n === null) onChange(null);
+          else if (n >= 0) onChange(Math.round(n * 100));
+        }}
+      />
+    </Field>
+  );
+}
+
 /** The short form: everything the sentence can say, for people who would rather pick. */
 export function ShortForm({ value, onChange }: { value: PlanRequestPatch; onChange: (v: PlanRequestPatch) => void }) {
   const set = (p: PlanRequestPatch) => onChange({ ...value, ...p });
@@ -66,14 +90,12 @@ export function ShortForm({ value, onChange }: { value: PlanRequestPatch; onChan
       <Field label="Home by">
         <TextInput type="time" value={value.window?.end ?? ''} onChange={(e) => set({ window: { start: value.window?.start ?? '09:30', end: e.target.value || '18:00' } })} />
       </Field>
-      <Field label="Budget, all in (£)">
-        <TextInput inputMode="decimal" value={value.budgetMinor === undefined || value.budgetMinor === null ? '' : String(value.budgetMinor / 100)} onChange={(e) => set({ budgetMinor: e.target.value.trim() === '' ? null : Math.round(Number(e.target.value) * 100) || 0 })} />
-      </Field>
+      <BudgetField value={value.budgetMinor} onChange={(budgetMinor) => set({ budgetMinor })} />
       <Field label="Longest journey each way (minutes)">
         <TextInput inputMode="numeric" value={value.maxTravelMinutes ?? ''} onChange={(e) => set({ maxTravelMinutes: e.target.value ? Number(e.target.value) : null })} />
       </Field>
       <Field label="Getting there">
-        <Select value={value.transport ?? ''} onChange={(e) => set({ transport: (e.target.value || undefined) as PlanTravelMode | undefined })}>
+        <Select value={value.transport ?? ''} onChange={(e) => set({ transport: (e.target.value || null) as PlanTravelMode | null })}>
           <option value="">Usual way</option>
           <option value="car">By car</option>
           <option value="public-transport">By bus or train</option>
@@ -90,7 +112,7 @@ export function ShortForm({ value, onChange }: { value: PlanRequestPatch; onChan
           <TextInput aria-label="Other children" inputMode="numeric" value={value.guests?.children ?? 0} onChange={(e) => set({ guests: { adults: value.guests?.adults ?? 0, children: Number(e.target.value) || 0, childAges: value.guests?.childAges ?? [] } })} />
         </span>
       </Field>
-      <AreaPicker label="Starting from (if not home)" value={value.origin} allowTrips onChange={(o) => set({ origin: o ?? undefined })} />
+      <AreaPicker label="Starting from (if not home)" value={value.origin} allowTrips onChange={(o) => set({ origin: o })} />
       <AreaPicker label="Meet halfway with someone from" value={value.meetArea} onChange={(o) => set({ meetArea: o })} />
       <div className="pln-needs" role="group" aria-label="Needs">
         <Checkbox checked={!!req.dog} onChange={(v) => setReq('dog', v)} label="Bringing the dog" />

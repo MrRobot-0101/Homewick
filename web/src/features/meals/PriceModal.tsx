@@ -42,6 +42,7 @@ export function PriceModal({ target, onClose }: { target: PriceTarget | null; on
   const q = Number(quantity);
   const ok = price.trim() !== '' && Number.isFinite(p) && p >= 0 && Number.isFinite(q) && q > 0;
   const needsAmount = unit === 'g' || unit === 'ml';
+  const container = unit === 'pack' ? 'packs' : unit === 'bunch' ? 'bunches' : null;
 
   const submit = () => {
     if (!ok) return;
@@ -80,7 +81,7 @@ export function PriceModal({ target, onClose }: { target: PriceTarget | null; on
           <TextInput inputMode="decimal" value={price} placeholder="0.00" onChange={(e) => setPrice(e.target.value)} autoFocus />
         </div>
       </Field>
-      <Field label="For">
+      <Field label="For" hint={container ? `Used where a recipe or list asks for ${container}. For other amounts, such as grams, Homewick uses its rough guide if it has one.` : undefined}>
         <div className="meals-pricefor">
           {needsAmount && <TextInput inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} aria-label="Amount" />}
           <Select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit">

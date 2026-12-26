@@ -125,6 +125,8 @@ export function WeatherStrip({ now }: { now: Date }) {
   const days = Array.isArray(forecast.daily) ? forecast.daily : [];
   const day = days.find((d) => d.date === today) ?? days[0];
   const tomorrow = day ? days[days.indexOf(day) + 1] : undefined;
+  // Late at night the forecast may start at tomorrow: its figures are never shown as today's.
+  const todays = day?.date === today ? day : undefined;
 
   // Fall back to the first hour when the provider gave no "current" block.
   const head = current
@@ -169,9 +171,9 @@ export function WeatherStrip({ now }: { now: Date }) {
               <SimulatedTag title="A made-up forecast for the demo." />
             </span>
             {staleNote && <span className="home-weather__stale">{staleNote}</span>}
-            {day && (
+            {todays && (
               <span className="home-weather__brief tabular">
-                High {deg(day.tempMax)} · Low {deg(day.tempMin)} · Rain {Math.round(day.precipitationChance)}%
+                High {deg(todays.tempMax)} · Low {deg(todays.tempMin)} · Rain {Math.round(todays.precipitationChance)}%
               </span>
             )}
           </div>
@@ -187,26 +189,26 @@ export function WeatherStrip({ now }: { now: Date }) {
         </div>
 
         <div className="home-weather__more" id={`${moreId}-now`}>
-          {(day || sun) && (
+          {(todays || sun) && (
             <ul className="home-weather__stats">
-              {day && (
+              {todays && (
                 <li title="Today’s high and low">
                   <ArrowUp size={14} aria-hidden />
                   <span className="tabular">
                     <span className="sr-only">High </span>
-                    {deg(day.tempMax)}
+                    {deg(todays.tempMax)}
                   </span>
                   <ArrowDown size={14} aria-hidden />
                   <span className="tabular">
                     <span className="sr-only">Low </span>
-                    {deg(day.tempMin)}
+                    {deg(todays.tempMin)}
                   </span>
                 </li>
               )}
-              {day && (
+              {todays && (
                 <li title="Chance of rain today">
                   <Umbrella size={14} aria-hidden />
-                  <span className="tabular">{Math.round(day.precipitationChance)}%</span>
+                  <span className="tabular">{Math.round(todays.precipitationChance)}%</span>
                   <span className="sr-only"> chance of rain</span>
                 </li>
               )}

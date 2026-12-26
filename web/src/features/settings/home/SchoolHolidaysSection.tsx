@@ -1,55 +1,83 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { addMonths } from 'date-fns';
 import clsx from 'clsx';
 import { ChevronRight, GraduationCap, Landmark, Plus, Trash2 } from 'lucide-react';
-import type { Holiday, SchoolHoliday } from '@homewick/shared';
+import type { Holiday, HouseholdSettings, SchoolHoliday } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, EmptyState, Field, LoadingBlock, Modal, TextInput, confirmDialog, toast } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { REGION_LABELS, useHolidays, useOptimisticSettings, useSettingsQuery } from './data';
 import { DateBadge, Meta, Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
 import { daysInRange, fmtLongDay, fmtRange, isIsoDate, plural, relativeDay, toIso, todayIso } from './util';
+import { isRefusal, readFailed } from '../../../lib/api';
 
 const NAME_PRESETS = ['October half term', 'Christmas holidays', 'February half term', 'Easter holidays', 'May half term', 'Summer holidays'];
 
 const byStart = (a: SchoolHoliday, b: SchoolHoliday) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.name.localeCompare(b.name);
 const overlaps = (a: SchoolHoliday, b: SchoolHoliday) => a.start <= b.end && b.start <= a.end;
 
+/** The holiday's place in a list, by what it says: the list can be re-sorted or changed by someone else at any time. */
+const placeOf = (list: SchoolHoliday[], h: SchoolHoliday) => list.findIndex((o) => o.name === h.name && o.start === h.start && o.end === h.end);
+
 interface Editing {
-  /** Position in the sorted list; null when adding. */
-  index: number | null;
+  /** The holiday as it was when the dialog opened; null when adding. */
+  original: SchoolHoliday | null;
 }
 
 /** Settings → School holidays: the household's term breaks, plus bank holidays for context. */
 export function SchoolHolidaysSection() {
   const { isAdmin } = useAuth();
   const settingsQ = useSettingsQuery();
-  const { patch } = useOptimisticSettings();
+  const { patch, isPending } = useOptimisticSettings();
+  const qc = useQueryClient();
   const today = useMemo(todayIso, []);
   const [editing, setEditing] = useState<Editing | null>(null);
 
   const settings = settingsQ.data;
   const holidays = useMemo(() => [...(settings?.schoolHolidays ?? [])].sort(byStart), [settings?.schoolHolidays]);
-  const current = holidays.map((h, index) => ({ h, index })).filter(({ h }) => h.end >= today);
-  const finished = holidays.map((h, index) => ({ h, index })).filter(({ h }) => h.end < today);
+  const current = holidays.filter((h) => h.end >= today);
+  const finished = holidays.filter((h) => h.end < today);
 
-  const save = (next: SchoolHoliday[], message: string) => patch({ schoolHolidays: [...next].sort(byStart) }, { onSuccess: () => toast(message, 'success') });
+  /** The list as it is now, not as it was when a dialog or question opened. */
+  const newest = () => [...(qc.getQueryData<HouseholdSettings>(['settings'])?.schoolHolidays ?? [])].sort(byStart);
 
-  const upsert = (value: SchoolHoliday, index: number | null) => {
-    const next = index === null ? [...holidays, value] : holidays.map((h, i) => (i === index ? value : h));
-    save(next, index === null ? `${value.name} added` : `${value.name} updated`);
-    setEditing(null);
+  const save = (next: SchoolHoliday[], message: string, done?: () => void) =>
+    patch(
+      { schoolHolidays: [...next].sort(byStart) },
+      {
+        onSuccess: () => {
+          toast(message, 'success');
+          done?.();
+        },
+      },
+    );
+
+  // The dialog stays until the save is through, so nothing typed is lost if it fails.
+  const upsert = (value: SchoolHoliday, mine: Editing) => {
+    const list = newest();
+    const at = mine.original ? placeOf(list, mine.original) : -1;
+    if (mine.original && at < 0) {
+      toast('Someone else has changed or removed this holiday. Nothing was saved.', 'error');
+      return;
+    }
+    const next = mine.original ? list.map((h, i) => (i === at ? value : h)) : [...list, value];
+    save(next, mine.original ? `${value.name} updated` : `${value.name} added`, () => setEditing((open) => (open === mine ? null : open)));
   };
 
-  const removeAt = async (index: number) => {
-    const target = holidays[index];
-    if (!target) return;
+  const remove = async (target: SchoolHoliday) => {
     const ok = await confirmDialog({ title: `Delete ${target.name}?`, body: `${fmtRange(target.start, target.end)} will no longer count as a school holiday.`, confirmLabel: 'Delete', danger: true });
     if (!ok) return;
     setEditing(null);
+    const list = newest();
+    const at = placeOf(list, target);
+    if (at < 0) {
+      toast('Someone else has already changed or removed this holiday.', 'error');
+      return;
+    }
     save(
-      holidays.filter((_, i) => i !== index),
+      list.filter((_, i) => i !== at),
       `${target.name} deleted`,
     );
   };
@@ -58,12 +86,12 @@ export function SchoolHolidaysSection() {
     const ok = await confirmDialog({ title: 'Clear finished holidays?', body: `${plural(finished.length, 'holiday')} that ${finished.length === 1 ? 'has' : 'have'} already ended will be removed.`, confirmLabel: 'Clear', danger: true });
     if (ok)
       save(
-        holidays.filter((h) => h.end >= today),
+        newest().filter((h) => h.end >= today),
         'Finished holidays cleared',
       );
   };
 
-  const row = ({ h, index }: { h: SchoolHoliday; index: number }) => <HolidayRow key={`${h.start}-${h.end}-${h.name}-${index}`} holiday={h} today={today} onEdit={isAdmin ? () => setEditing({ index }) : undefined} />;
+  const row = (h: SchoolHoliday, i: number) => <HolidayRow key={`${h.start}-${h.end}-${h.name}-${i}`} holiday={h} today={today} onEdit={isAdmin ? () => setEditing({ original: h }) : undefined} />;
 
   return (
     <SectionStack>
@@ -72,7 +100,7 @@ export function SchoolHolidaysSection() {
         actions={
           isAdmin &&
           holidays.length > 0 && (
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ index: null })}>
+            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ original: null })}>
               Add holiday
             </Button>
           )
@@ -84,7 +112,7 @@ export function SchoolHolidaysSection() {
           <Panel>
             <LoadingBlock label="Loading school holidays…" />
           </Panel>
-        ) : settingsQ.isError || !settings ? (
+        ) : !settings || isRefusal(settingsQ.error) ? (
           <QueryError error={settingsQ.error} onRetry={() => settingsQ.refetch()} what="school holidays" />
         ) : holidays.length === 0 ? (
           <Panel>
@@ -93,7 +121,7 @@ export function SchoolHolidaysSection() {
               title="No school holidays yet"
               action={
                 isAdmin && (
-                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ index: null })}>
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ original: null })}>
                     Add a holiday
                   </Button>
                 )
@@ -132,7 +160,16 @@ export function SchoolHolidaysSection() {
 
       <BankHolidays region={settings?.bankHolidayRegion} today={today} />
 
-      {editing && settings && <HolidayModal key={editing.index ?? 'new'} initial={editing.index === null ? null : (holidays[editing.index] ?? null)} others={holidays.filter((_, i) => i !== editing.index)} onClose={() => setEditing(null)} onSave={(v) => upsert(v, editing.index)} onDelete={editing.index === null ? undefined : () => removeAt(editing.index as number)} />}
+      {editing && settings && (
+        <HolidayModal
+          initial={editing.original}
+          others={holidays.filter((h) => !editing.original || placeOf([h], editing.original) < 0)}
+          saving={isPending}
+          onClose={() => setEditing(null)}
+          onSave={(v) => upsert(v, editing)}
+          onDelete={editing.original ? () => remove(editing.original!) : undefined}
+        />
+      )}
     </SectionStack>
   );
 }
@@ -172,7 +209,7 @@ function HolidayRow({ holiday, today, onEdit }: { holiday: SchoolHoliday; today:
   );
 }
 
-function HolidayModal({ initial, others, onClose, onSave, onDelete }: { initial: SchoolHoliday | null; others: SchoolHoliday[]; onClose: () => void; onSave: (h: SchoolHoliday) => void; onDelete?: () => void }) {
+function HolidayModal({ initial, others, saving, onClose, onSave, onDelete }: { initial: SchoolHoliday | null; others: SchoolHoliday[]; saving: boolean; onClose: () => void; onSave: (h: SchoolHoliday) => void; onDelete?: () => void }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [start, setStart] = useState(initial?.start ?? '');
   const [end, setEnd] = useState(initial?.end ?? '');
@@ -188,10 +225,12 @@ function HolidayModal({ initial, others, onClose, onSave, onDelete }: { initial:
   const startError = !isIsoDate(start) ? 'Choose the first day off' : null;
   const endError = !isIsoDate(end) ? 'Choose the last day off' : isIsoDate(start) && end < start ? "The last day can't be before the first day" : null;
   const valid = !nameError && !startError && !endError;
-  const clash = valid ? others.find((o) => overlaps(o, { name, start, end })) : undefined;
+  // While it is saving, the list on the page already holds this holiday: no overlap with itself.
+  const clash = valid && !saving ? others.find((o) => overlaps(o, { name, start, end })) : undefined;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!valid) {
       setShowErrors(true);
       return;
@@ -208,14 +247,14 @@ function HolidayModal({ initial, others, onClose, onSave, onDelete }: { initial:
       footer={
         <>
           {onDelete && (
-            <Button variant="ghost" className="hs-footer-start hs-danger-text" icon={<Trash2 size={18} />} onClick={onDelete}>
+            <Button variant="ghost" className="hs-footer-start hs-danger-text" icon={<Trash2 size={18} />} onClick={onDelete} disabled={saving}>
               Delete
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form={formId}>
+          <Button variant="primary" type="submit" form={formId} loading={saving}>
             {initial ? 'Save' : 'Add holiday'}
           </Button>
         </>
@@ -275,7 +314,7 @@ function BankHolidays({ region, today }: { region: keyof typeof REGION_LABELS | 
         <Panel>
           <LoadingBlock label="Loading bank holidays…" />
         </Panel>
-      ) : q.isError ? (
+      ) : readFailed(q) ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} what="bank holidays" />
       ) : bank.length === 0 ? (
         <Panel>

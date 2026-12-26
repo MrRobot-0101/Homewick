@@ -24,7 +24,8 @@ import { guessSection, ROUGH_PRICES, STARTER_RECIPES, storageLife } from './data
 import { clashes, detectFlags, inspectRecipe, inspectTitle, unsuitable, withCorrections, type Dish } from './flags.js';
 import { assertPublicUrl, durationMinutes, extractRecipe, importRecipe, isPrivateAddress } from './importer.js';
 import { runMealNudges } from './index.js';
-import { expiryReminders, expiryState } from './inventory.js';
+import { expiryReminders, expiryState, MAX_ITEMS } from './inventory.js';
+import { MAX_OPEN_REQUESTS, REQUEST_NOTICES_AN_HOUR } from './plan.js';
 import { proposeWeek, runsOut, seeded, type PlannerInput } from './planner.js';
 import { createPriceBook } from './prices.js';
 import { inTermsOf, roundToBuy, weekStartOf } from './shopping.js';
@@ -123,6 +124,15 @@ describe('quantities and ingredient lines', () => {
     expect(parseIngredientLine('2 cans of kidney beans (drained)')).toMatchObject({ quantity: 2, unit: 'tin', name: 'kidney beans', note: 'drained' });
     expect(parseIngredientLine('2 cloves of garlic, crushed')).toMatchObject({ quantity: 2, unit: 'clove', name: 'garlic', note: 'crushed' });
     expect(parseIngredientLine('a pinch of salt')).toMatchObject({ quantity: 1, unit: 'pinch', name: 'salt' });
+    expect(parseIngredientLine('450g/1lb potatoes')).toMatchObject({ quantity: 450, unit: 'g', name: 'potatoes', note: '1lb' });
+    expect(parseIngredientLine('450 g / 1 lb potatoes')).toMatchObject({ quantity: 450, unit: 'g', name: 'potatoes', note: '1 lb' });
+    expect(parseIngredientLine('150ml/5fl oz double cream')).toMatchObject({ quantity: 150, unit: 'ml', name: 'double cream', note: '5fl oz' });
+    expect(parseIngredientLine('400g/14oz tin chopped tomatoes')).toMatchObject({ quantity: 1, unit: 'tin', name: 'chopped tomatoes' });
+    expect(parseIngredientLine('1,000g flour')).toMatchObject({ quantity: 1000, unit: 'g', name: 'flour' });
+    expect(parseIngredientLine('1,5kg potatoes')).toMatchObject({ quantity: 1.5, unit: 'kg', name: 'potatoes' });
+    expect(parseIngredientLine('5cm piece ginger')).toMatchObject({ quantity: 1, unit: 'piece', name: 'ginger', note: '5cm' });
+    expect(parseIngredientLine('5cm/2in piece of ginger')).toMatchObject({ quantity: 1, unit: 'piece', name: 'ginger' });
+    expect(parseIngredientLine('3cm cinnamon stick')).toMatchObject({ quantity: 1, unit: '', name: 'cinnamon stick', note: '3cm' });
     expect(parseIngredientLine('half a cucumber')).toMatchObject({ quantity: 0.5, unit: '', name: 'cucumber' });
     expect(parseIngredientLine('Juice of 1 lime')).toMatchObject({ quantity: 1, unit: '', name: 'lime', note: 'juice only' });
     expect(parseIngredientLine('200 ml milk')).toMatchObject({ quantity: 200, unit: 'ml', name: 'milk' });
@@ -401,6 +411,16 @@ describe('dietary preferences', () => {
     expect((await t.api('PUT', '/api/meals/preferences/nobody', { diets: [] })).status).toBe(404);
   });
 
+  it('keeps every allergy and diet a child has when their list repeats one', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child', birthday: '2018-03-01' });
+    await t.api('PUT', `/api/meals/preferences/${finn.member.id}`, { allergies: ['nuts', 'milk'], diets: ['vegetarian', 'gluten-free'] });
+    for (const change of [{ allergies: ['milk', 'milk'] }, { diets: ['vegetarian', 'vegetarian'] }]) {
+      expect((await as(t, finn.cookie, 'PUT', `/api/meals/preferences/${finn.member.id}`, change)).status, JSON.stringify(change)).toBe(403);
+    }
+    // The same list in another order, or with a repeat, is no change.
+    expect((await as(t, finn.cookie, 'PUT', `/api/meals/preferences/${finn.member.id}`, { allergies: ['milk', 'nuts', 'milk'] })).status).toBe(200);
+  });
+
   it('lets a child of 12 or over choose their own diet, but never change an allergy', async () => {
     // Today is 7 December 2026: Jas is 14, Finn is 8.
     const jas = await t.addMember({ name: 'Jas', role: 'child', birthday: '2012-05-01' });
@@ -577,6 +597,13 @@ describe('recipe library', () => {
     expect((await t.api<RecipeSummary[]>('GET', '/api/meals/recipes')).body[0]).toMatchObject({ timesCooked: 3, lastCooked: MON });
     expect((await t.api('POST', `/api/meals/recipes/${r.id}/cooked`, { date: day(1) })).status).toBe(400);
     for (const date of ['2025-99-99', '2026-11-31']) expect((await t.api('POST', `/api/meals/recipes/${r.id}/cooked`, { date })).status).toBe(400);
+  });
+
+  it('searches on as much of the query as a name could be', async () => {
+    const title = `Stew ${'x'.repeat(95)}`;
+    await addRecipe({ title: title.slice(0, 100), ingredients: [ing(1, '', 'onion')] });
+    const found = await t.api<RecipeSummary[]>('GET', `/api/meals/recipes?q=${encodeURIComponent(`${title.slice(0, 100)} ${'onion '.repeat(500)}`)}`);
+    expect(found.body.map((r) => r.title)).toEqual([title.slice(0, 100)]);
   });
 
   it('keeps favourites per person (children included) and tidies up when a recipe is deleted', async () => {
@@ -958,6 +985,38 @@ describe('weekly plan', () => {
     expect((await t.api('POST', '/api/meals/plan/apply', { meals: [] })).status).toBe(400);
   });
 
+  it('keeps a leftovers night linked to its recipe when it is saved again under the same name', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    await t.api('PUT', `/api/meals/preferences/${sam.member.id}`, { allergies: ['milk'] });
+    const pie = await addRecipe({ title: 'Cottage pie', ingredients: [ing(200, 'ml', 'milk'), ing(500, 'g', 'potatoes')] });
+    const left = await plan({ date: day(3), title: 'Leftovers: Cottage pie', leftoverOf: pie.id });
+
+    // What the meal sheet sends when someone adds a note: no word about the link.
+    const saved = await plan({ date: day(3), title: 'Leftovers: Cottage pie', note: 'Heat it right through' });
+    expect(saved).toMatchObject({ id: left.id, leftoverOf: pie.id, note: 'Heat it right through' });
+    expect(saved.warnings.map((w) => w.kind)).toContain('allergy');
+    // A different name, or saying there is no link, drops it.
+    expect((await plan({ date: day(3), title: 'Takeaway' })).leftoverOf).toBeNull();
+    await plan({ date: day(4), title: 'Leftovers: Cottage pie', leftoverOf: pie.id });
+    expect((await plan({ date: day(4), title: 'Leftovers: Cottage pie', leftoverOf: null })).leftoverOf).toBeNull();
+  });
+
+  it('holds a limited number of ideas from one child, and only the first few each hour notify', async () => {
+    const send = stubNotify(t);
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const ask = (n: number) => as<{ id: string }>(t, sam.cookie, 'POST', '/api/meals/requests', { title: `Idea ${n}` });
+    let last = '';
+    for (let n = 0; n < MAX_OPEN_REQUESTS; n++) last = (await ask(n)).body.id;
+    expect((await ask(99)).status).toBe(409);
+    expect(send).toHaveBeenCalledTimes(REQUEST_NOTICES_AN_HOUR);
+    // Grown-ups are not limited; taking one back makes room, and an hour later the grown-ups hear again.
+    expect((await t.api('POST', '/api/meals/requests', { title: 'Roast' })).status).toBe(200);
+    await as(t, sam.cookie, 'DELETE', `/api/meals/requests/${last}`);
+    setClock(t, '2026-12-07T11:01:00.000Z');
+    expect((await ask(100)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(REQUEST_NOTICES_AN_HOUR + 1);
+  });
+
   it('lets children ask for a meal; an adult drops it into the plan', async () => {
     const send = stubNotify(t);
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
@@ -1091,6 +1150,17 @@ describe('freezer, fridge and cupboard', () => {
     await t.api('POST', `/api/meals/inventory/${eggs.id}/use`, { amount: 2 });
     const noted = await t.api<InventoryItem>('PATCH', `/api/meals/inventory/${eggs.id}`, { notes: 'Free range' });
     expect(noted.body).toMatchObject({ quantity: 4, notes: 'Free range' });
+  });
+
+  it('takes no more once the kitchen list is full', async () => {
+    const add = t.app.db.prepare(`INSERT INTO meals_inventory (id, name, place, added_on, created_at, updated_at) VALUES (?, 'Tin', 'cupboard', ?, ?, ?)`);
+    t.app.db.transaction(() => {
+      for (let i = 0; i < MAX_ITEMS - 1; i++) add.run(`bulk-${i}`, MON, NOW, NOW);
+    })();
+    await stock({ name: 'The last one' });
+    expect((await t.api('POST', '/api/meals/inventory', { name: 'One more' })).status).toBe(409);
+    expect((await t.api('DELETE', '/api/meals/inventory/bulk-0')).status).toBe(200);
+    await stock({ name: 'Room again' });
   });
 
   it('lets children keep the inventory up to date, but not a wall display', async () => {
@@ -1367,6 +1437,31 @@ describe('shopping list from the plan', () => {
     expect((await t.api('GET', `/api/meals/shopping?from=${MON}&to=${day(60)}`)).status).toBe(400);
   });
 
+  it('never takes a price for a pack or a bunch as the price of one item', () => {
+    const own = (key: string, price: number, unit: string, quantity = 1) => ({ key, name: key, price, quantity, unit, updated_at: NOW });
+    const packs = createPriceBook([own('bacon', 2.5, 'pack'), own('mushroom', 1, 'pack'), own('sausage', 2, 'pack'), own('garlic', 1, 'pack'), own('spring onion', 0.6, 'bunch')]);
+    // Where the pack price cannot be used, the rough guide stands in, marked as rough.
+    expect(packs.cost('bacon', 200, 'g')).toEqual({ amount: expect.closeTo(1.6, 5), rough: true });
+    expect(packs.cost('mushrooms', 250, 'g')).toEqual({ amount: expect.closeTo(0.9, 5), rough: true });
+    expect(packs.cost('sausages', 8, '')).toEqual({ amount: expect.closeTo(2.508, 5), rough: true });
+    expect(packs.cost('garlic', 2, 'clove')).toEqual({ amount: expect.closeTo(0.05, 5), rough: true });
+    expect(packs.cost('spring onions', 30, 'g')).toEqual({ amount: expect.closeTo(0.16, 5), rough: true });
+    expect(packs.cost('bacon', 2, 'pack')).toEqual({ amount: 5, rough: false });
+    // With no rough guide either, there is still no price.
+    expect(createPriceBook([own('saffron', 4, 'pack')]).cost('saffron', 1, 'g')).toBeNull();
+    // Without their own price, one pack is not one rasher either; single items and tins still work.
+    const none = createPriceBook([]);
+    expect(none.cost('bacon', 1, 'pack')).toBeNull();
+    expect(none.cost('bacon', 4, 'rasher')?.amount).toBeCloseTo(0.96, 5);
+    expect(none.cost('chopped tomatoes', 2, 'tin')?.amount).toBeCloseTo(1, 5);
+    // A price for one item, or per kilo, still converts.
+    const each = createPriceBook([own('bacon', 0.3, ''), own('garlic', 5, 'kg'), own('chopped tomato', 0.8, 'tin'), own('egg', 1.5, '', 6)]);
+    expect(each.cost('bacon', 90, 'g')?.amount).toBeCloseTo(0.9, 5);
+    expect(each.cost('garlic', 2, 'clove')?.amount).toBeCloseTo(0.04, 5); // 4 g a clove
+    expect(each.cost('chopped tomatoes', 200, 'g')?.amount).toBeCloseTo(0.4, 5);
+    expect(each.cost('eggs', 3, '')?.amount).toBeCloseTo(0.75, 5);
+  });
+
   it('works out prices across units', () => {
     const book = createPriceBook([{ key: 'saffron', name: 'saffron', price: 5, quantity: 1, unit: 'g', updated_at: NOW }]);
     expect(book.cost('garlic', 3, 'clove')).toEqual({ amount: expect.closeTo(0.075, 5), rough: true });
@@ -1537,6 +1632,12 @@ describe('the built-in planner', () => {
     expect(meals).toEqual([]);
     expect(notes[0]).toContain('suit everyone');
     expect(proposeWeek(baseInput({})).notes[0]).toContain('no recipes in the library');
+  });
+
+  it('says that a week is over, rather than proposing nothing without a word', () => {
+    const { meals, notes } = proposeWeek(baseInput({ recipes: library, today: day(30) }));
+    expect(meals).toEqual([]);
+    expect(notes).toEqual(['This week is over. Choose this week or a later one.']);
   });
 
   it('uses up expiring food first, on or before the day it runs out', () => {
@@ -1965,6 +2066,19 @@ describe('use it up and suggestions', () => {
       ['Egg fried rice with peas', ['Spring onions']],
     ]);
     expect(u.recipes[4].warnings[0]).toMatchObject({ kind: 'allergy', message: 'Contains egg — Sam is allergic' });
+  });
+
+  it('keeps recipes for what needs using to Plus, and favourites not had lately for everyone', async () => {
+    const starters = await addStarters(['chicken-fajitas']);
+    await t.api('PATCH', `/api/meals/recipes/${starters.get('chicken-fajitas')!.id}`, { favourite: true });
+    await stock({ name: 'Peppers', place: 'fridge', expiresOn: day(1), dateKind: 'use-by' });
+    const suggestions = async () => (await t.api<{ notLately: unknown[]; useItUp: unknown[] }>('GET', '/api/meals/suggestions')).body;
+    expect((await suggestions()).useItUp).toHaveLength(1);
+    t.app.entitlements.removeLicences();
+    expect((await t.api('GET', '/api/meals/use-it-up')).status).toBe(403);
+    const free = await suggestions();
+    expect(free.useItUp).toEqual([]);
+    expect(free.notLately).toHaveLength(1);
   });
 
   it('suggests favourites nobody has had in a while', async () => {

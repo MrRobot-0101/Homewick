@@ -261,6 +261,31 @@ describe('important admin changes', () => {
       expect(await rooms()).toBe(0);
       expect(await log('home-assistant-disconnected', 'home-assistant-forgotten')).toMatchObject([{ summary: 'Disconnected Home Assistant and deleted its set-up' }]);
     });
+
+    it('has its set-up started again only with the admin’s PIN, and that is recorded', async () => {
+      const RESET = '/api/smarthome/setup/reset';
+      await waitForRooms();
+      const bare = await t.api('POST', RESET);
+      expect([bare.status, bare.body.error]).toEqual([403, 'parent_pin_required']);
+      expect((await t.api('POST', RESET, { parentPin: WRONG })).status).toBe(401);
+      expect(await log('home-assistant-setup-reset')).toEqual([]);
+      expect((await t.api('POST', RESET, { parentPin: TEST_PIN })).status).toBe(200);
+      expect(await log('home-assistant-setup-reset')).toMatchObject([{ memberId: t.admin.id, summary: 'Deleted the Home Assistant set-up and started it again' }]);
+    });
+
+    it('leaves a line when new details for it are typed into the household settings, without the token', async () => {
+      await t.api('PATCH', '/api/settings', { searchRadiusKm: 30 });
+      expect(await log('home-assistant-settings')).toEqual([]);
+      expect((await t.api('PATCH', '/api/settings', { integrations: { homeAssistantUrl: ha.url, homeAssistantToken: TOKEN } })).status).toBe(200);
+      const entries = await log('home-assistant-settings');
+      expect(entries).toMatchObject([{ memberId: t.admin.id, summary: 'Entered new Home Assistant details in Settings' }]);
+      expect(JSON.stringify(entries)).not.toContain(TOKEN);
+    });
+
+    /** The house is read shortly after the connection is made. */
+    const waitForRooms = async () => {
+      for (let i = 0; i < 200 && !(await rooms()); i++) await new Promise((r) => setTimeout(r, 20));
+    };
   });
 
   it('changes to the AI service are recorded for admins, without a PIN and never with a key', async () => {

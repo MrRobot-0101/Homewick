@@ -99,6 +99,13 @@ async function restart(h: House): Promise<House> {
   return { ...h, app };
 }
 
+/** The admin's new sign-in: a restore signs everyone out. */
+async function signedIn(h: House): Promise<string> {
+  const res = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: h.adminId, pin: TEST_PIN } });
+  expect(res.statusCode).toBe(200);
+  return `${deviceOnly(h.cookie)}; ${cookieFrom(res)}`;
+}
+
 async function signIn(h: House, pin = TEST_PIN, memberId = h.adminId): Promise<number> {
   return (await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId, pin } })).statusCode;
 }
@@ -295,6 +302,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     // Also at the time of the backup: a grown-up who has been made a child since.
     const teen = await api(h, 'POST', '/api/members', { name: 'Teen', role: 'adult', color: '#336699', avatar: '🙂', pin: pinFor('adult')!, parentPin: TEST_PIN });
     const teenId = (teen.body as Member).id;
+    const pipId = (await api(h, 'POST', '/api/members', { name: 'Pip', role: 'child', color: '#336699', avatar: '🙂', pin: '583014', parentPin: TEST_PIN })).body.id as string;
     const setToken = h.app.db.prepare(`INSERT INTO calendar_meta (key, value) VALUES ('ical_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
     setToken.run('address-at-backup-time');
     const ctl = backupControl(h.app);
@@ -302,6 +310,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     const [backup] = await scanBackups(ctl.dir);
     // Since then: Ex was removed, and the address was replaced.
     expect((await api(h, 'DELETE', `/api/members/${exId}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await api(h, 'DELETE', `/api/members/${pipId}`, { parentPin: TEST_PIN })).status).toBe(200);
     setToken.run('address-now');
     expect((await api(h, 'PATCH', `/api/members/${teenId}`, { role: 'child', parentPin: TEST_PIN })).status).toBe(200);
     // And somebody had been guessing a PIN.
@@ -316,11 +325,23 @@ describe('Homewick Cloud: restoring a local backup', () => {
     expect(h.app.db.prepare('SELECT role, pin_hash FROM members WHERE id = ?').get(exId)).toEqual({ role: 'adult', pin_hash: null });
     const login = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: exId, pin: pinFor('admin')! } });
     expect(login.statusCode).not.toBe(200);
-    expect(readHistory(h.dataDir)[0]!.message).toMatch(/Ex had been removed since this backup/);
+    expect(readHistory(h.dataDir)[0]!.message).toMatch(/(Ex, Pip|Pip, Ex) had been removed since this backup and are back, but can't sign in until you send a PIN reset link/);
     // Still marked as someone who was a grown-up, so their PIN stays their own.
     expect(h.app.getMember(teenId)).toMatchObject({ role: 'child', wasGrownUp: true });
     // Wrong-PIN counts are as they were just before the restore.
     expect((h.app.db.prepare("SELECT day_fails FROM auth_pin_limits WHERE key = 'm:someone|d:tablet'").get() as { day_fails: number }).day_fails).toBe(12);
+    // Children may sign in without a PIN here, but not one who had been removed: a PIN reset link lets them back.
+    for (const pin of [undefined, '583014']) {
+      const child = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: pipId, ...(pin && { pin }) } });
+      expect([400, 401, 403]).toContain(child.statusCode);
+    }
+    // A PIN reset link lets them back.
+    const again = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: h.adminId, pin: TEST_PIN } });
+    const link = await api(h, 'POST', `/api/members/${pipId}/reset-pin`, { parentPin: TEST_PIN }, `${deviceOnly(h.cookie)}; ${cookieFrom(again)}`);
+    expect(link.status).toBe(200);
+    const code = new URL((link.body as { url: string }).url).searchParams.get('code');
+    const joined = await h.app.inject({ method: 'POST', url: '/api/auth/join', headers: { cookie: deviceOnly(h.cookie) }, payload: { code, pin: '739164' } });
+    expect(joined.statusCode, joined.body).toBe(200);
   });
 
   it('keeps what a change between grown-up and child closed', async () => {
@@ -465,6 +486,181 @@ describe('Homewick Cloud: restoring a local backup', () => {
     expect(at).toBe('2026-12-02T00:00:00Z');
     // A carer taken off since does not come back; one who is still chosen stays.
     expect(JSON.parse((h.app.db.prepare('SELECT carer_ids AS ids FROM medicines_people WHERE member_id = ?').get(jo) as { ids: string }).ids)).toEqual([people[0]]);
+  }, 30_000);
+
+  it('does not widen again what a child, a wall display, Ember or a shared file may use', async () => {
+    let h = await household();
+    const person = async (name: string, role: 'adult' | 'child') =>
+      (await api(h, 'POST', '/api/members', { name, role, color: '#336699', avatar: '🙂', ...(role === 'adult' && { pin: pinFor('adult')! }), parentPin: TEST_PIN })).body.id as string;
+    const jo = await person('Jo', 'adult');
+    const kit = await person('Kit', 'child');
+    await pairDisplayOn(h.app, h.cookie, 'Kitchen');
+    const display = (h.app.db.prepare('SELECT id FROM display_links').get() as { id: string }).id;
+    const at = '2026-12-01T00:00:00Z';
+    const run = (sql: string, ...args: unknown[]) => h.app.db.prepare(sql).run(...args);
+    const setting = (table: string, key: string, v: unknown) => run(`INSERT OR REPLACE INTO ${table} (key, value${table === 'smarthome_kv' ? ', updated_at' : ''}) VALUES (?, ?${table === 'smarthome_kv' ? `, '${at}'` : ''})`, key, JSON.stringify(v));
+    const one = <T>(sql: string, ...args: unknown[]) => h.app.db.prepare(sql).get(...args) as T;
+
+    // At the time of the backup: all of it allowed.
+    for (const id of ['lamp', 'light']) run("INSERT INTO smarthome_things (id, entity_id, kind, name, original_name, icon, created_at) VALUES (?, ?, 'light', ?, ?, 'x', ?)", id, `light.${id}`, id, id, at);
+    for (const subject of [`member:${kit}`, `display:${display}`]) for (const id of ['lamp', 'light']) run('INSERT INTO smarthome_access (subject, thing_id, created_at) VALUES (?, ?, ?)', subject, id, at);
+    setting('smarthome_kv', 'permissions', { children: 'lights_heating', display: 'lights_scenes' });
+    run('INSERT INTO ember_member_access (member_id, enabled, updated_at) VALUES (?, 1, ?)', jo, at);
+    const provider = (id: string) => run("INSERT INTO ember_providers (id, kind, label, location, base_url, api_key, created_at, updated_at) VALUES (?, 'openai', 'x', 'cloud', '', 'made-up', ?, ?)", id, at, at);
+    provider('kept');
+    provider('removed');
+    setting('ember_settings', 'config', { enabled: true, tools: { money: true, smarthome: false, disabled: [] }, privacy: { allowCloud: true } });
+    run('INSERT INTO medicines_people (member_id, child_may_log, show_names, updated_at) VALUES (?, 1, 1, ?)', kit, at);
+    run("INSERT INTO attachments (id, owner_type, owner_id, name, mime, size, has_thumb, created_at, children_can_see) VALUES ('f1', 'trips.booking', 'b1', 'ticket.pdf', 'application/pdf', 1, 0, ?, 1)", at);
+    fs.mkdirSync(path.join(h.dataDir, 'attachments'), { recursive: true });
+    fs.writeFileSync(path.join(h.dataDir, 'attachments', 'f1.file'), 'x');
+    // 'home' and 'nearby' are of areas a kitchen screen reads only while a panel of theirs is on it.
+    await api(h, 'PATCH', '/api/settings', { display: { panels: ['clock', 'photos', 'home'] } });
+    const layout = (await api(h, 'POST', '/api/display/layouts', { name: 'Evening', panels: ['clock', 'dinner', 'nearby'] })).body.id as string;
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+
+    // Since then, each has been taken back.
+    run("DELETE FROM smarthome_access WHERE thing_id = 'light'");
+    setting('smarthome_kv', 'permissions', { children: 'lights', display: 'view' });
+    run('UPDATE ember_member_access SET enabled = 0 WHERE member_id = ?', jo);
+    run("DELETE FROM ember_providers WHERE id = 'removed'");
+    setting('ember_settings', 'config', { enabled: false, tools: { money: false, smarthome: false, disabled: ['money.summary'] }, privacy: { allowCloud: false } });
+    setting('ember_settings', 'safety', { childRestricted: ['violence'] });
+    run('UPDATE medicines_people SET child_may_log = 0, show_names = 0 WHERE member_id = ?', kit);
+    run("UPDATE attachments SET children_can_see = 0 WHERE id = 'f1'");
+    await api(h, 'PATCH', '/api/settings', { display: { panels: ['clock'] } });
+    await api(h, 'PATCH', `/api/display/layouts/${layout}`, { panels: ['clock'] });
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(h.app.db.prepare('SELECT subject, thing_id FROM smarthome_access ORDER BY subject').all()).toEqual([
+      { subject: `display:${display}`, thing_id: 'lamp' },
+      { subject: `member:${kit}`, thing_id: 'lamp' },
+    ]);
+    const json = <T>(sql: string) => JSON.parse(one<{ value: string }>(sql).value) as T;
+    expect(json("SELECT value FROM smarthome_kv WHERE key = 'permissions'")).toEqual({ children: 'lights', display: 'view' });
+    expect(one('SELECT enabled FROM ember_member_access WHERE member_id = ?', jo)).toEqual({ enabled: 0 });
+    expect(h.app.db.prepare('SELECT id, enabled FROM ember_providers ORDER BY id').all()).toEqual([
+      { id: 'kept', enabled: 1 },
+      { id: 'removed', enabled: 0 },
+    ]);
+    expect(json("SELECT value FROM ember_settings WHERE key = 'config'")).toMatchObject({ enabled: false, tools: { money: false, disabled: ['money.summary'] }, privacy: { allowCloud: false } });
+    expect(json("SELECT value FROM ember_settings WHERE key = 'safety'")).toMatchObject({ childRestricted: ['violence'] });
+    expect(one('SELECT child_may_log, show_names FROM medicines_people WHERE member_id = ?', kit)).toEqual({ child_may_log: 0, show_names: 0 });
+    expect(one("SELECT children_can_see FROM attachments WHERE id = 'f1'")).toEqual({ children_can_see: 0 });
+    // Panels are those of the backup, without the areas no wall display may read now.
+    expect(json<{ display: { panels: string[] } }>("SELECT value FROM settings WHERE key = 'household'").display.panels).toEqual(['clock', 'photos']);
+    expect(JSON.parse(one<{ panels: string }>('SELECT panels FROM display_layouts WHERE id = ?', layout).panels)).toEqual(['clock', 'dinner']);
+    const [screen] = (await api(h, 'GET', '/api/auth/display-links', undefined, (await signedIn(h)))).body as { areas: string[] }[];
+    expect(screen!.areas).not.toContain('smarthome');
+    expect(screen!.areas).not.toContain('discover');
+  }, 30_000);
+
+  it.each([
+    ['with no wall display', false, ['clock', 'photos', 'home']],
+    ['with a kitchen screen that still reads those areas', true, ['clock', 'photos', 'dinner']],
+  ])('brings back display layouts, panels, sizes and times as they were in the backup, %s', async (_what, screen, panels) => {
+    let h = await household();
+    if (screen) await pairDisplayOn(h.app, h.cookie, 'Kitchen');
+    const layout = (await api(h, 'POST', '/api/display/layouts', { name: 'Evening', panels: ['clock', 'dinner'], panelSizes: { dinner: 'large' } })).body.id as string;
+    const times = { schedule: [{ from: '18:00', to: '21:00', layoutId: layout }], dayLayouts: { weekend: layout } };
+    expect((await api(h, 'PATCH', '/api/settings', { display: { panels, panelSizes: { photos: 'large' }, ...times } })).status).toBe(200);
+    const shown = () => {
+      const { display } = JSON.parse((h.app.db.prepare("SELECT value FROM settings WHERE key = 'household'").get() as { value: string }).value) as { display: Record<string, unknown> };
+      return { panels: display.panels, panelSizes: display.panelSizes, schedule: display.schedule, dayLayouts: display.dayLayouts, layouts: h.app.db.prepare('SELECT * FROM display_layouts ORDER BY id').all() };
+    };
+    const then = shown();
+    expect(then).toMatchObject({ panels, panelSizes: { photos: 'large' }, ...times });
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+
+    // Since then the layout has been removed and the panels changed.
+    expect((await api(h, 'DELETE', `/api/display/layouts/${layout}`)).status).toBe(200);
+    await api(h, 'PATCH', '/api/settings', { display: { panels: ['clock'], panelSizes: {} } });
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(shown()).toEqual(then);
+  }, 30_000);
+
+  it.each([
+    ['made since the backup', false],
+    ['that showed more in the backup', true],
+  ])('keeps a screen on the layout %s where it would otherwise read more, and names one that has none to keep', async (_what, inBackup) => {
+    let h = await household();
+    for (const name of ['Kitchen', 'Stairs', 'Porch']) await pairDisplayOn(h.app, h.cookie, name);
+    const id = (name: string) => (h.app.db.prepare('SELECT id FROM display_links WHERE name = ?').get(name) as { id: string }).id;
+    const screen = async (name: string, config: object) => expect((await api(h, 'PATCH', `/api/auth/display-links/${id(name)}`, { config, parentPin: TEST_PIN })).status).toBe(200);
+    for (const name of ['Stairs', 'Porch']) await screen(name, { place: 'hallway' });
+    await api(h, 'PATCH', '/api/settings', { display: { panels: ['clock', 'chores', 'dinner'] } });
+    const hall = async (panels: string[]) => (await api(h, 'POST', '/api/display/layouts', { name: 'Hall', panels })).body.id as string;
+    let layout = inBackup ? await hall(['clock', 'dinner']) : '';
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+
+    // Since then one hallway screen has been given a layout of its own, and everything else shows less.
+    if (inBackup) await api(h, 'PATCH', `/api/display/layouts/${layout}`, { panels: ['clock', 'bins'] });
+    else layout = await hall(['clock', 'bins']);
+    await screen('Stairs', { layoutId: layout });
+    await api(h, 'PATCH', '/api/settings', { display: { panels: ['clock'] } });
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    const areas = async () => Object.fromEntries(((await api(h, 'GET', '/api/auth/display-links', undefined, await signedIn(h))).body as { name: string; areas: string[] }[]).map((d) => [d.name, d.areas]));
+    expect((await areas()).Stairs).toEqual(['lists']);
+    expect(JSON.parse((h.app.db.prepare('SELECT panels FROM display_layouts WHERE id = ?').get(layout) as { panels: string }).panels)).toEqual(['clock', 'bins']);
+    const [restored] = readHistory(h.dataDir);
+    expect(restored!.message).toContain('The wall display "Porch" can now show more than it could before the restore.');
+    expect(restored!.message).not.toContain('Stairs');
+  }, 30_000);
+
+  it('keeps a Google Calendar connection no wider than it is now', async () => {
+    let h = await household();
+    const person = async (name: string) => (await api(h, 'POST', '/api/members', { name, role: 'adult', color: '#336699', avatar: '🙂', pin: pinFor('adult')!, parentPin: TEST_PIN })).body.id as string;
+    const [jo, kim, lee] = [await person('Jo'), await person('Kim'), await person('Lee')];
+    const at = '2026-12-01T00:00:00Z';
+    const run = (sql: string, ...args: unknown[]) => h.app.db.prepare(sql).run(...args);
+    const account = (id: string, member: string, email: string, token: string, send: number) =>
+      run("INSERT INTO gcal_accounts (id, member_id, email, refresh_token, created_at, send_to_google) VALUES (?, ?, ?, ?, ?, ?)", id, member, email, token, at, send);
+    const link = (id: string, accountId: string) => run("INSERT INTO gcal_links (id, account_id, google_calendar_id, created_at, push_target) VALUES (?, ?, ?, ?, 1)", id, accountId, `${id}@example.com`, at);
+    account('a-jo', jo, 'jo@example.com', 'old-token', 1);
+    account('a-kim', kim, 'kim@example.com', 'kim-token', 1);
+    account('a-lee', lee, 'lee@example.com', 'lee-token', 0);
+    link('home', 'a-jo');
+    link('work', 'a-jo');
+    run("INSERT INTO calendar_events (id, title, start_at, end_at, start_ms, end_ms, source, created_at, updated_at) VALUES ('e1', 'Meeting', '2026-12-10T09:00:00Z', '2026-12-10T10:00:00Z', 0, 1, 'feed', ?, ?)", at, at);
+    run("INSERT INTO gcal_event_links (id, event_id, link_id, account_id, google_calendar_id, google_event_id, origin, created_at) VALUES ('t1', 'e1', 'work', 'a-jo', 'work@example.com', 'g1', 'google', ?)", at);
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+
+    // Since then: Jo connected the same account afresh, stopped sending and unticked a calendar; Kim disconnected; Lee moved account.
+    run("UPDATE gcal_accounts SET refresh_token = 'new-token', send_to_google = 0 WHERE id = 'a-jo'");
+    run("DELETE FROM gcal_links WHERE id = 'work'");
+    run("DELETE FROM gcal_accounts WHERE id = 'a-kim'");
+    run("UPDATE gcal_accounts SET email = 'other@example.com', refresh_token = 'other-token' WHERE id = 'a-lee'");
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(h.app.db.prepare('SELECT id, refresh_token AS token, send_to_google AS send, needs_reconnect AS reconnect FROM gcal_accounts ORDER BY id').all()).toEqual([
+      { id: 'a-jo', token: 'new-token', send: 0, reconnect: 0 },
+      { id: 'a-kim', token: '', send: 0, reconnect: 1 },
+      { id: 'a-lee', token: '', send: 0, reconnect: 1 },
+    ]);
+    expect(h.app.db.prepare('SELECT id, push_target AS push FROM gcal_links').all()).toEqual([{ id: 'home', push: 1 }]);
+    // The unticked calendar's events stay, as ordinary events that can be changed.
+    expect(h.app.db.prepare("SELECT source FROM calendar_events WHERE id = 'e1'").get()).toEqual({ source: 'local' });
   }, 30_000);
 
   /** Puts a trigger into the copy of the database in a backup, with the checksums to match. */

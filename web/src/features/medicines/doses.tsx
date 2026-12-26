@@ -5,13 +5,13 @@
  * a limit, with a reason that stays on the record.
  */
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
-import { format } from 'date-fns';
-import type { ID, MedicineLog, MedicineLogInput, MedicineSchedule } from '@homewick/shared';
+import type { ID, IsoDate, Medicine, MedicineLog, MedicineLogInput, MedicineSchedule } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
-import { useTimeFormatter } from '../../lib/hooks';
+import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Check, Undo2 } from 'lucide-react';
-import { Button, Field, Modal, SegmentedControl, TextArea, TextInput, toast } from '../../ui';
-import { todayIso } from '../pets/format';
+import { Button, Field, Modal, SegmentedControl, Select, TextArea, TextInput, toast } from '../../ui';
+import { homeInstant, homeWall } from '../calendar/homeTime';
+import { timeLabel } from '../pets/format';
 import { medicinesApi, useMedicinesAction } from './api';
 
 /** What the "Taken" button needs to know about the dose. */
@@ -23,8 +23,32 @@ export interface LogTarget {
   schedule: MedicineSchedule;
   /** The scheduled "HH:mm" of a daily dose. */
   time?: string | null;
+  /** The day of the list it was tapped on. */
+  date?: IsoDate;
   /** The viewer may log past the as-needed limits (with a reason). */
   canOverride: boolean;
+  /** For a daily medicine with no `time` given: its times and logs, so the sheet can ask which dose. */
+  doses?: Pick<Medicine, 'times' | 'recentLogs'>;
+}
+
+/** The times still to be ticked off today, and the one to start on: the first that is due with nothing logged. */
+export function doseChoices(med: Pick<Medicine, 'times' | 'recentLogs'>, today: string, now: string): { times: string[]; first: string } {
+  const logs = med.recentLogs.filter((l) => l.date === today && l.status !== 'undone');
+  const open = med.times.filter((t) => !logs.some((l) => l.time === t && l.status === 'taken'));
+  const times = open.length ? open : med.times;
+  const untouched = times.filter((t) => !logs.some((l) => l.time === t));
+  return { times, first: untouched.find((t) => t <= now) ?? untouched[0] ?? times[0] ?? '' };
+}
+
+/** What is sent to log a dose. A scheduled one says which day's list it was on, and is logged while that is still today. */
+export function logBody(target: Pick<LogTarget, 'schedule' | 'time' | 'date'>, extra: MedicineLogInput = {}): MedicineLogInput {
+  return { ...(target.time ? { time: target.time } : {}), ...(target.schedule === 'daily' && target.date ? { date: target.date } : {}), ...extra };
+}
+
+/** "HH:mm" today on the clock at home, as an instant. When the clocks go back and it has passed twice, the later one. */
+export function takenInstant(time: string, now: number, zone?: string): Date {
+  const { ms, change } = homeInstant({ day: homeWall(now, zone).day, time }, zone);
+  return new Date(change === 'twice' && ms + 3_600_000 <= now ? ms + 3_600_000 : ms);
 }
 
 const LIMIT_CODES = new Set(['too_soon', 'too_many', 'double_tap']);
@@ -42,9 +66,10 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
 
   const log = useCallback(
     (target: LogTarget, extra: MedicineLogInput = {}) => {
-      const body: MedicineLogInput = { ...(target.time ? { time: target.time } : {}), ...extra };
+      const body = logBody(target, extra);
       act.mutate(() => medicinesApi.log(target.medicineId, body), {
         onSuccess: (med) => {
+          setSheet(null);
           setOver(null);
           const text = body.status === 'skipped' ? `${target.name}: skipped` : `${target.name}: taken`;
           if (!opts.inline) return toast(text, 'success');
@@ -54,6 +79,7 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
         onError: (err) => {
           if (!(err instanceof ApiRequestError)) return false;
           if (LIMIT_CODES.has(err.code) && target.canOverride && !extra.override) {
+            setSheet(null);
             setOver({ target, message: err.message, extra: body });
             return true;
           }
@@ -95,11 +121,8 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
           target={sheet}
           busy={act.isPending}
           onClose={() => setSheet(null)}
-          onLog={(extra) => {
-            const t = sheet;
-            setSheet(null);
-            log(t, extra);
-          }}
+          // The sheet stays until the dose is logged, so a note is not lost when it cannot be.
+          onLog={(extra) => log(sheet, extra)}
         />
       )}
       {over && (
@@ -119,17 +142,27 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
 /** "Taken earlier today", "Skipped", and a note. */
 function LogSheet({ target, busy, onClose, onLog }: { target: LogTarget; busy: boolean; onClose: () => void; onLog: (extra: MedicineLogInput) => void }) {
   const [status, setStatus] = useState<'taken' | 'skipped'>('taken');
-  const [time, setTime] = useState(format(new Date(), 'HH:mm'));
+  const settings = useSettings();
+  const zone = settings?.timezone;
+  // Times here are the clock at home, whatever this phone's is set to.
+  const [time, setTime] = useState(() => homeWall(Date.now(), zone).time);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
-  const at = /^\d\d:\d\d$/.test(time) ? new Date(`${todayIso()}T${time}:00`) : null;
+  const [choices] = useState(() => {
+    if (target.schedule !== 'daily' || target.time || !target.doses || target.doses.times.length <= 1) return null;
+    const home = homeWall(Date.now(), zone);
+    return doseChoices(target.doses, home.day, home.time);
+  });
+  const [dose, setDose] = useState(choices?.first ?? '');
+  const timeFormat = settings?.timeFormat;
+  const at = /^\d\d:\d\d$/.test(time) ? takenInstant(time, Date.now(), zone) : null;
   const error = !at || Number.isNaN(at.getTime()) ? 'Pick a time today' : at.getTime() > Date.now() + 60_000 ? 'That time has not happened yet' : null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (status === 'taken' && error) return;
-    onLog({ status, ...(status === 'taken' && at ? { at: at.toISOString() } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
+    onLog({ ...(choices ? { time: dose } : {}), status, ...(status === 'taken' && at ? { at: at.toISOString() } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
   };
   const formId = 'meds-log-form';
   return (
@@ -150,6 +183,17 @@ function LogSheet({ target, busy, onClose, onLog }: { target: LogTarget; busy: b
       }
     >
       <form id={formId} className="pets-form" onSubmit={submit} noValidate>
+        {choices && (
+          <Field label="Which dose?">
+            <Select value={dose} onChange={(e) => setDose(e.target.value)}>
+              {choices.times.map((t) => (
+                <option key={t} value={t}>
+                  {timeLabel(t, timeFormat)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         {target.schedule === 'daily' && (
           <SegmentedControl
             options={[
@@ -161,7 +205,7 @@ function LogSheet({ target, busy, onClose, onLog }: { target: LogTarget; busy: b
           />
         )}
         {status === 'taken' && (
-          <Field label="When was it taken?" hint="Now, or earlier today" error={tried ? error : undefined}>
+          <Field label="When was it taken?" hint={homeWall(Date.now(), zone).time === homeWall(Date.now()).time ? 'Now, or earlier today' : 'Now, or earlier today, by the time at home'} error={tried ? error : undefined}>
             <TextInput type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </Field>
         )}

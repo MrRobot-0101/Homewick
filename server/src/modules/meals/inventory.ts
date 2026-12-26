@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { AgendaItem, DateKind, ExpiryState, ID, InventoryItem, IsoDate, StorageSuggestion, StorePlace } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
-import { addDays, badRequest, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, httpError, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { storageLife } from './data.js';
 import { isDisplay, quietStock } from './prefs.js';
 import type { MealsState } from './state.js';
@@ -101,6 +101,9 @@ export function byUrgency(a: InventoryItem, b: InventoryItem): number {
   );
 }
 
+/** Far more than a kitchen holds; the whole list is read for the kitchen page, shopping and reminders. */
+export const MAX_ITEMS = 2000;
+
 const date = z.string().refine(isRealDate, 'expected a date like 2026-12-06');
 const fields = {
   name: z.string().trim().min(1, 'say what it is').max(80),
@@ -140,6 +143,7 @@ export function registerInventory(app: FastifyInstance, state: MealsState): Inve
        WHERE id = @id`,
     ),
     remove: db.prepare('DELETE FROM meals_inventory WHERE id = ?'),
+    count: db.prepare('SELECT COUNT(*) AS n FROM meals_inventory'),
   };
 
   const toItem = (r: ItemRow, today: IsoDate): InventoryItem => {
@@ -206,7 +210,9 @@ export function registerInventory(app: FastifyInstance, state: MealsState): Inve
       const byDay = new Map<IsoDate, InventoryItem[]>();
       for (const row of q.dated.all(from, to) as ItemRow[]) {
         const item = toItem(row, today);
-        byDay.set(item.expiresOn!, [...(byDay.get(item.expiresOn!) ?? []), item]);
+        const day = byDay.get(item.expiresOn!);
+        if (day) day.push(item);
+        else byDay.set(item.expiresOn!, [item]);
       }
       const out: AgendaItem[] = [];
       for (const [date, items] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) {
@@ -264,6 +270,7 @@ export function registerInventory(app: FastifyInstance, state: MealsState): Inve
 
   app.post('/api/meals/inventory', async (req): Promise<InventoryItem> => {
     const body = parse(createSchema, req.body);
+    if ((q.count.get() as { n: number }).n >= MAX_ITEMS) throw httpError(409, 'inventory_full', `The kitchen list is full (${MAX_ITEMS} things). Remove some you no longer have first.`);
     const today = state.today();
     const now = nowIso();
     const place = body.place ?? 'cupboard';

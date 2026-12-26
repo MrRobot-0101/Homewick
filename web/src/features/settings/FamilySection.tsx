@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { Cake, ChevronRight, KeyRound, Pencil, QrCode as QrIcon, KeySquare, Smartphone, Trash2, UserPlus } from 'lucide-react';
 import type { HouseholdSettings, ID, Invite, Member, MemberInput, PinResetLink, Role } from '@homewick/shared';
-import { api, apiRequest } from '../../lib/api';
+import { api, apiRequest, readFailed } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import {
@@ -27,6 +27,7 @@ import {
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from './SettingsSection';
+import { changedFields } from './draft';
 import { ErrorNote, FormGroup, LinkHandover, Notice, Panel, Pill, PinField, formatList, pinProblem } from './components';
 import { AddGrownUpDialog, PhoneLinkDialog, unusedLook } from './JoinDialogs';
 import { ROLE_LABEL, withCurrent } from './ProfileSection';
@@ -95,8 +96,8 @@ export function FamilySection() {
         <Panel>
           {members.isLoading ? (
             <LoadingBlock />
-          ) : members.isError ? (
-            <ErrorNote message={members.error.message} onRetry={() => members.refetch()} />
+          ) : readFailed(members) ? (
+            <ErrorNote message={members.error?.message} onRetry={() => members.refetch()} />
           ) : (
             <ul className="set-rows">
               {list.map((m) => {
@@ -141,7 +142,7 @@ export function FamilySection() {
             </ul>
           )}
         </Panel>
-        {!isAdmin && !members.isLoading && !members.isError && (
+        {!isAdmin && !members.isLoading && !readFailed(members) && (
           <Notice tone="neutral">
             Only {admins.length ? formatList(admins.map((a) => a.name)) : 'a family admin'} can add or change people.
           </Notice>
@@ -254,8 +255,10 @@ export function MemberDialog({
 
   const save = useMutation({
     mutationFn: () => {
-      const body: MemberInput = { name: name.trim(), avatar, color, birthday: birthday || null };
-      if (!onlyAdmin) body.role = role;
+      const typed = { name: name.trim(), avatar, color, birthday: birthday || null };
+      // For someone already here, only what differs from when the dialog opened: a colour they chose meanwhile stays.
+      const body: Partial<MemberInput> = member ? changedFields({ name: member.name, avatar: member.avatar, color: member.color, birthday: member.birthday ?? null }, typed) : typed;
+      if (!onlyAdmin && role !== member?.role) body.role = role;
       if (adminSetsPin && (!editing || pinAction === 'set') && pin) body.pin = pin;
       if (adminSetsPin && editing && pinAction === 'remove') body.pin = null;
       // Adding someone, changing a role or setting a child's PIN is a parent's decision: confirmed with their PIN.
@@ -273,7 +276,7 @@ export function MemberDialog({
         : [];
       return withParentPin(
         {
-          title: member ? `Save changes to ${member.name}?` : `Add ${body.name} to the family?`,
+          title: member ? `Save changes to ${member.name}?` : `Add ${typed.name} to the family?`,
           body: !member ? 'Their phones are approved separately.' : roleNotes.join(' ') || undefined,
           confirmLabel: member ? 'Save' : 'Add',
         },

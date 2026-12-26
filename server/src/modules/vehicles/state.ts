@@ -60,6 +60,8 @@ export const stateKeys = {
   dvlaAsked: (vehicleId: string): string => `dvla.asked.${vehicleId}`,
   /** A DVLA answer kept for a day, by registration and key fingerprint. */
   dvlaCache: (registration: string): string => `dvla.cache.${registration}`,
+  /** What had been looked up when the registration changed, until a look-up says whether it is the same car. */
+  dvlaFormer: (vehicleId: string): string => `dvla.former.${vehicleId}`,
   /** Which reminders have gone out for a key date that falls due by mileage. */
   reminded: (dateId: string): string => `remind.${dateId}`,
 };

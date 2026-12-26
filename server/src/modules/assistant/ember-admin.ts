@@ -129,8 +129,8 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     let apiKey = existing?.apiKey ?? '';
     if (input.apiKey !== undefined && !isMaskedSecret(input.apiKey)) apiKey = input.apiKey;
     // A saved key never follows a changed address or location: the key has to be entered again with it.
-    else if (existing && existing.kind === 'custom' && (input.location ?? existing.location) !== existing.location) apiKey = '';
-    else if (existing && existing.kind === 'custom' && input.baseUrl !== undefined && sameAddress(input.baseUrl, existing.baseUrl) === false) apiKey = '';
+    else if (existing && info.baseUrlEditable && location !== existing.location) apiKey = '';
+    else if (existing && info.baseUrlEditable && input.baseUrl !== undefined && sameAddress(input.baseUrl, existing.baseUrl) === false) apiKey = '';
     const legacyAnthropic = kind === 'anthropic' && existing !== null && existing.apiKey === '';
     if (info.needsKey && !apiKey && !legacyAnthropic) throw badRequest(`${info.label} needs an API key.`);
     let baseUrl: string;
@@ -452,19 +452,22 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const cur = ember.access(member.id);
     // Left out: the person's own setting stays, whether or not Ember is on for the household just now.
     const enabled = input.enabled ?? cur?.enabled ?? (isGrownUp(member.role) && ember.config().access.adultsByDefault);
-    if (member.role === 'child' && enabled && !(cur?.enabled ?? false)) app.homewickAuth.confirmParent(req, input.parentPin);
+    // A child's access counts only with an admin's approval of them as a child (access.ts).
+    const child = !isGrownUp(member.role);
+    const approved = child && Boolean(cur?.enabled && cur.approvedBy);
+    const approving = child && input.enabled === true && !approved;
+    if (approving) app.homewickAuth.confirmParent(req, input.parentPin);
     const knownGroups = new Set(Object.values(TOOL_POLICY).map((p) => p.group));
     const groups = input.groups === undefined ? (cur?.groups ?? null) : input.groups === null ? null : (input.groups.filter((g) => knownGroups.has(g as never)) as EmberMemberAccess['groups']);
-    const turningOn = enabled && !(cur?.enabled ?? false);
     ember.setAccess({
       memberId: member.id,
       enabled,
       dailyMessages: input.dailyMessages === undefined ? (cur?.dailyMessages ?? null) : input.dailyMessages,
       groups,
       localOnly: input.localOnly ?? cur?.localOnly ?? false,
-      // A child's access is an admin's explicit approval, recorded.
-      approvedBy: enabled ? (turningOn ? (req.auth?.memberId ?? null) : (cur?.approvedBy ?? req.auth?.memberId ?? null)) : null,
-      approvedAt: enabled ? (turningOn ? new Date().toISOString() : (cur?.approvedAt ?? new Date().toISOString())) : null,
+      // A child's access is an admin's explicit approval, recorded. A grown-up's row holds none.
+      approvedBy: approving ? (req.auth?.memberId ?? null) : child && enabled ? (cur?.approvedBy ?? null) : null,
+      approvedAt: approving ? new Date().toISOString() : child && enabled ? (cur?.approvedAt ?? null) : null,
     });
     markAdminChanged(ember);
     ember.log('access', req.auth?.memberId ?? null, `${input.enabled === undefined ? 'Changed limits on' : input.enabled ? 'Allowed' : 'Switched off'} Ember for ${member.name}${member.role === 'child' ? ' (child)' : ''}`);

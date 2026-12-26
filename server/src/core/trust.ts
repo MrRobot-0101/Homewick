@@ -389,6 +389,19 @@ export function clientKey(ip: string): string {
   return `${full.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
+/**
+ * The hard ceiling on a map of limits: the oldest entries go first. The counts for the whole household and for each
+ * person are kept when others are dropped.
+ */
+export function trimLimits<V>(map: Map<string, V>, max: number): void {
+  if (map.size <= max) return;
+  for (const k of map.keys()) {
+    if (k === 'all' || k.endsWith(':all') || k.includes('member:')) continue;
+    map.delete(k);
+    if (map.size <= max) break;
+  }
+}
+
 export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   const db = app.db;
   const { store } = deps;
@@ -443,6 +456,20 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (r.requested_via !== 'code') app.bus.publish('members');
   };
 
+  /**
+   * They joined with a "someone new" link, and since then nobody has approved a device for them and they have not
+   * signed in anywhere: turning their next request down still undoes the join.
+   */
+  const joinStillWaiting = (memberId: ID): boolean =>
+    db
+      .prepare(
+        `SELECT 1 FROM devices j WHERE j.joined_member_id = ?
+         AND NOT EXISTS (SELECT 1 FROM devices a WHERE a.requested_by = j.joined_member_id AND a.approved_at IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM auth_device_members u WHERE u.member_id = j.joined_member_id)
+         LIMIT 1`,
+      )
+      .get(memberId) !== undefined;
+
   const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string; joinedMember?: boolean }): DeviceRow => {
     // A browser has one request at a time: a new one replaces the last.
     const old = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
@@ -469,7 +496,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       last_active_at: null,
       display_link_id: opts.displayLinkId ?? null,
       display_place: null,
-      joined_member_id: opts.joinedMember ? opts.requestedBy : null,
+      joined_member_id: opts.joinedMember || (opts.via === 'sign-in' && opts.requestedBy && joinStillWaiting(opts.requestedBy)) ? opts.requestedBy : null,
     };
     db.prepare(
       `INSERT INTO devices (id, kind, name, user_agent, status, token_hash, request_hash, pair_code_hash, requested_by, requested_via, network, requested_at, expires_at, display_link_id, joined_member_id)
@@ -537,7 +564,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     }
     list.push(now);
     asks.set(key, list);
-    if (asks.size > MAX_TRACKED * 1.5) trim(asks);
+    if (asks.size > MAX_TRACKED * 1.5) trimLimits(asks, MAX_TRACKED);
     return false;
   };
   /**
@@ -557,6 +584,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   // have a ceiling of their own, so a flood of them can never use up the room for requests a parent has to answer.
   const pendingCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via NOT IN ('migrated', 'code')`).get() as { n: number }).n;
   const MAX_PENDING_CODES = 200;
+  /** Places over that ceiling kept for devices on the home network. */
+  const HOME_CODES = 20;
   const pendingCodes = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via = 'code'`).get() as { n: number }).n;
 
   /* ───────────── Asking with a name and PIN (from a device nobody has approved) ───────────── */
@@ -580,27 +609,20 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       b.fails = [];
     }
     untrusted.set(key, b);
-    if (untrusted.size > MAX_TRACKED * 1.5) trim(untrusted);
+    if (untrusted.size > MAX_TRACKED * 1.5) trimLimits(untrusted, MAX_TRACKED);
   };
 
-  // Tidied on a timer, not on each request: entries whose windows have passed go, and a hard ceiling keeps a flood
-  // from many addresses from growing memory (the oldest entries go first; the household-wide limits still apply).
+  // Tidied on a timer, not on each request: entries whose windows have passed go, and a hard ceiling limits the
+  // memory used (`trimLimits`).
   const MAX_TRACKED = 20_000;
-  const trim = <V>(map: Map<string, V>) => {
-    if (map.size <= MAX_TRACKED) return;
-    for (const k of map.keys()) {
-      map.delete(k);
-      if (map.size <= MAX_TRACKED) break;
-    }
-  };
   const sweep = () => {
     const now = Date.now();
     for (const [k, v] of asks) if (!v.some((t) => now - t < 3_600_000)) asks.delete(k);
     for (const [k, v] of untrusted) if (v.lockUntil < now && now - v.lastAt > DAY) untrusted.delete(k);
     for (const [k, v] of codeMisses) if (v.until < now) codeMisses.delete(k);
-    trim(asks);
-    trim(untrusted);
-    trim(codeMisses);
+    trimLimits(asks, MAX_TRACKED);
+    trimLimits(untrusted, MAX_TRACKED);
+    trimLimits(codeMisses, MAX_TRACKED);
   };
   const sweeper = setInterval(sweep, 5 * 60_000);
   sweeper.unref();
@@ -624,7 +646,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (body.via === 'code') {
       const networkFull = tooMany(`code:${ip}`, 10, 3_600_000);
       if (networkFull) throw networkLimit(`code:${ip}`, 10, 3_600_000);
-      if (tooMany('code:all', 600, 3_600_000) || pendingCodes() >= MAX_PENDING_CODES) {
+      const atHome = networkOf(String(req.ip ?? '')) === 'home';
+      if (tooMany(atHome ? 'code:home:all' : 'code:all', 600, 3_600_000) || pendingCodes() >= MAX_PENDING_CODES + (atHome ? HOME_CODES : 0)) {
         throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
       }
       const pairCode = newPairCode();
@@ -658,10 +681,17 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       // Across every address: a brake on a flood of guesses, short and never growing, so that people who only
       // know the household's address cannot keep the name-and-PIN way in shut for everyone.
       failUntrusted('all', 120, 5 * 60_000, false);
-      for (const m of matches) failUntrusted(`member:${m.id}`, 5, 15 * 60_000);
+      // Not while that person is paused: their PIN was not looked at, so the pause does not get longer.
+      for (const m of matches) if (lockedFor(`member:${m.id}`) === 0) failUntrusted(`member:${m.id}`, 5, 15 * 60_000);
       deps.activity(req, { action: 'device-request-refused', recordType: 'device', recordId: null, summary: `A device that is not trusted tried to sign in and was refused (${describeDevice(String(req.headers['user-agent'] ?? '')).device})`, memberId: null });
       throw httpError(401, 'not_recognised', 'That name and PIN were not recognised.');
     }
+    // Each request tells every admin, so a right PIN has a limit too: per network and per person.
+    const netKey = `pin-req:${ip}`;
+    const memberKey = `pin-req:member:${who.id}`;
+    if (atLimit(netKey, 10, 3_600_000)) throw networkLimit(netKey, 10, 3_600_000);
+    if (tooMany(memberKey, 10, 3_600_000)) throw httpError(429, 'too_many_requests', `Too many new devices have asked for approval for ${who.name} in the last hour. Wait a little, then try again.`);
+    tooMany(netKey, 10, 3_600_000);
     const row = insertPending(req, reply, { via: 'sign-in', kind: 'member', requestedBy: who.id, minutes: REQUEST_MINUTES });
     deps.activity(req, { action: 'device-requested', recordType: 'device', recordId: row.id, summary: `${who.name} asked for ${describeDevice(row.user_agent).device} to be trusted`, memberId: who.id });
     notifyAdmins(row);
@@ -675,15 +705,20 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
    */
   app.post('/api/auth/device/start-ticket', { config: { public: true } }, async (req, reply): Promise<DeviceTrust> => {
     const ip = clientKey(String(req.ip ?? ''));
-    if (tooMany(`ticket:${ip}`, 20, 3_600_000) || tooMany('ticket:all', 600, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
-    const { ticket, replaceSession } = parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/), replaceSession: z.boolean().optional() }), req.body);
+    const body = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/), replaceSession: z.boolean().optional() });
+    const waiting = (ticket: string) =>
+      db.prepare(`SELECT * FROM devices WHERE request_hash = ? AND requested_via = 'start' AND status = 'approved' AND token_hash IS NULL AND expires_at >= ?`).get(sha256(ticket), nowIso()) as DeviceRow | undefined;
+    // A ticket that is waiting is always taken: only other asks are counted, for each network by itself.
+    const sent = body.safeParse(req.body);
+    if (!(sent.success && waiting(sent.data.ticket)) && tooMany(`ticket:${ip}`, 20, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
+    const { ticket, replaceSession } = parse(body, req.body);
     // As with an invite link: a phone or computer somebody uses is only turned into a display when they agree.
     if ((req.auth?.memberId || req.homewickDevice?.kind === 'member') && replaceSession !== true) {
       throw httpError(409, 'session_in_use', 'This device is already in use. Open the set-up link again and choose Continue.');
     }
     expireOld();
     const hash = sha256(ticket);
-    const r = db.prepare(`SELECT * FROM devices WHERE request_hash = ? AND requested_via = 'start' AND status = 'approved' AND token_hash IS NULL AND expires_at >= ?`).get(hash, nowIso()) as DeviceRow | undefined;
+    const r = waiting(ticket);
     if (!r) throw httpError(404, 'bad_ticket', 'This set-up link has expired or was already used. Get a new code on the display.');
     // Spent in the same statement that checks it, so two tabs racing with one ticket cannot both collect.
     const spent = db.prepare('UPDATE devices SET request_hash = NULL, user_agent = ?, network = ? WHERE id = ? AND request_hash = ? AND token_hash IS NULL').run(String(req.headers['user-agent'] ?? '').slice(0, 300), networkOf(String(req.ip ?? '')), r.id, hash);

@@ -21,6 +21,8 @@ export const pence2 = (amount: number): string =>
 export const rate = (pence: number): string => `${Number(pence.toFixed(2))}p`;
 export const num = (n: number): string => Math.round(n).toLocaleString('en-GB');
 export const miles = (n: number): string => `${num(n)} miles`;
+/** Said after saving work whose mileage is below an earlier reading, or above a later one. */
+export const NOT_LOGGED = 'The mileage did not fit the mileage log, so it was not added there. Check the Mileage tab.';
 
 /** "14 Jun 2027" (the year is dropped for dates this year). */
 export function dateLabel(date: IsoDate): string {

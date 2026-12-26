@@ -173,11 +173,11 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   const suggestions = useDisplaySuggestions(on('suggestions'));
   const nearby = useDisplayNearby(today, on('nearby'));
   const agenda = useDisplayAgenda(today, on('upcoming'));
-  const dinner = useDisplayDinner(on('dinner'));
+  const dinner = useDisplayDinner(today, on('dinner'));
   // Home Assistant is part of Plus: on Free there is nothing to ask for.
   const homeAssistant = useEntitled('integrations.homeAssistant');
   const smartHome = useDisplaySmartHome(on('home') && homeAssistant);
-  const pets = useDisplayPets(on('pets'));
+  const pets = useDisplayPets(today, on('pets'));
 
   const forecast = displayableForecast(weather.data);
   const eventList = events.data ?? NO_EVENTS;

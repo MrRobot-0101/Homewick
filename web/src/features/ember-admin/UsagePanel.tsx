@@ -6,6 +6,7 @@ import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel } from '../settings/components';
 import { money, useEmberUsage } from './data';
 import { Advanced } from './parts';
+import { isRefusal } from '../../lib/api';
 
 const RANGES = [
   { value: '7', label: '7 days' },
@@ -29,7 +30,7 @@ export function UsagePanel() {
       description="Costs are estimates."
       actions={<SegmentedControl size="sm" options={RANGES} value={days} onChange={setDays} />}
     >
-      {q.isLoading ? <LoadingBlock /> : q.isError || !q.data ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : <Usage u={q.data} />}
+      {q.isLoading ? <LoadingBlock /> : !q.data || isRefusal(q.error) ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : <Usage u={q.data} />}
     </SettingsSection>
   );
 }

@@ -1,6 +1,6 @@
 import { RRule } from 'rrule';
 import { addDays, parseISO } from 'date-fns';
-import type { Bin, IsoDate } from '@homewick/shared';
+import type { Bin, BinCollection, ID, IsoDate } from '@homewick/shared';
 import { toIso } from './util';
 import { datesBetween } from '../../../lib/repeats';
 
@@ -147,3 +147,6 @@ export const BIN_PRESETS: BinPreset[] = [
 /** Lid colours councils actually use. */
 export const BIN_COLORS = ['#2B2F36', '#6B7280', '#2F6FB5', '#3E8E5A', '#7A5230', '#8A5CB8', '#C23B3B', '#E0A21A', '#D9603B', '#C74B7A'];
 export const BIN_ICONS = ['🗑️', '♻️', '🍎', '🌿', '🍾', '📦', '📰', '🥫', '🧴', '👕', '🔋', '🎄'];
+
+/** Was this bin moved to this day? A server from before bins said so themselves marks only the whole day. */
+export const binMoved = (c: BinCollection, id: ID): boolean => (c.bins.some((b) => b.moved) ? c.bins.some((b) => b.id === id && b.moved) : c.moved);

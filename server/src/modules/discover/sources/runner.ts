@@ -34,6 +34,8 @@ const MINUTE = 60_000;
 export const TICK_MINUTES = 15;
 const BACKOFF_BASE_MINUTES = 15;
 const RATE_LIMIT_BACKOFF_MINUTES = 6 * 60;
+/** The longest a source is left alone after a failure, whatever its answer asks. */
+const MAX_BACKOFF_MINUTES = 24 * 60;
 const DEFAULT_MAX_BYTES = 3 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_GAP_MS = 1_000;
@@ -87,6 +89,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   const state = new SourceStateStore(app.db);
   const ingests = new Map<DiscoverSourceKind, Ingest>();
   const storedCounters = new Map<DiscoverSourceKind, (sourceId: string) => number>();
+  const removers = new Map<DiscoverSourceKind, (sourceId: string, keep: (sourceEventId: string) => boolean) => void>();
   const running = new Set<string>();
   const request = opts.request ?? safeRequest;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -176,6 +179,11 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     };
   }
 
+  /** Takes away what came from addresses that are no longer listed. */
+  function removeUnlisted(a: SourceAdapter): void {
+    if (a.stillListed) removers.get(a.kind)?.(a.id, a.stillListed(state.get(a.id).config));
+  }
+
   async function runOne(a: SourceAdapter, trigger: RunTrigger): Promise<RunOutcome> {
     const row = state.get(a.id);
     // Licence first: a provider that is not active here makes no request at all, whatever its switch says.
@@ -190,6 +198,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       return { sourceId: a.id, ok: false, skipped: 'no-key' };
     }
     if (a.configSpec?.required && !row.config.length) {
+      removeUnlisted(a);
       health(a, row, { ok: false, message: `Needs ${a.configSpec.label.toLowerCase()}` });
       return { sourceId: a.id, ok: false, skipped: 'no-key' };
     }
@@ -197,7 +206,12 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     const now = new Date();
     // A manual sync, a retry after a failure (its back-off already decided when) or a run cut short by a
     // restart may go sooner than the source's interval; a few minutes apart at least, whatever happens.
-    const retrying = trigger === 'manual' || row.consecutiveFailures > 0 || wasInterrupted(row);
+    // Not so for a source on the server operator's own account: "Sync now" keeps its interval and back-off.
+    const manual = trigger === 'manual';
+    if (manual && a.operator && row.backoffUntil && new Date(row.backoffUntil).getTime() > now.getTime()) {
+      return { sourceId: a.id, ok: false, skipped: 'too-soon' };
+    }
+    const retrying = (manual && !a.operator) || row.consecutiveFailures > 0 || wasInterrupted(row);
     const minGap = Math.max(retrying ? MANUAL_MIN_MINUTES : a.minIntervalMinutes, MANUAL_MIN_MINUTES) * MINUTE;
     if (row.lastAttemptAt && now.getTime() - new Date(row.lastAttemptAt).getTime() < minGap) {
       return { sourceId: a.id, ok: false, skipped: 'too-soon' };
@@ -236,6 +250,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       const calls = res.apiCalls ?? counter.calls;
       state.addCalls(a.id, today(), calls);
       const ingest = ingests.get(a.kind);
+      // Before, so that a removed address is not counted as listings gone missing; after, in case one was removed meanwhile.
+      removeUnlisted(a);
       const result: IngestResult = ingest
         ? await ingest(res.notModified ? [] : res.items, {
             sourceId: a.id,
@@ -245,8 +261,10 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
             notModified: Boolean(res.notModified),
             at: now,
             window,
+            area: res.area,
           })
         : { found: res.items.length, added: 0, updated: 0, unchanged: 0, cancelled: 0, duplicatesRemoved: 0 };
+      removeUnlisted(a);
       const finishedAt = nowIso();
       const nextRunAt = new Date(Date.now() + intervalMinutes(a) * MINUTE).toISOString();
       state.recordSuccess(a.id, {
@@ -287,7 +305,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
         waitMinutes = Number.isFinite(ra) && ra > 0 ? Math.max(ra / 60, BACKOFF_BASE_MINUTES) : RATE_LIMIT_BACKOFF_MINUTES;
       }
       if (err instanceof SourceError && err.retryAfterMinutes) waitMinutes = Math.max(waitMinutes, err.retryAfterMinutes);
-      const backoffUntil = new Date(Date.now() + waitMinutes * MINUTE).toISOString();
+      const backoffUntil = new Date(Date.now() + Math.min(waitMinutes, MAX_BACKOFF_MINUTES) * MINUTE).toISOString();
       state.recordFailure(a.id, { at: nowIso(), error: message, backoffUntil });
       state.addRun(a.id, {
         startedAt,
@@ -315,6 +333,13 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   function wasInterrupted(row: SourceStateRow): boolean {
     return Boolean(row.lastAttemptAt) && row.lastAttemptAt! > (row.lastSuccessAt ?? '') && row.lastAttemptAt! > (row.lastErrorAt ?? '');
   }
+
+  /** One source in its turn. A fault in one does not stop the ones after it. */
+  const runNext = (a: SourceAdapter, trigger: RunTrigger): Promise<RunOutcome> =>
+    enqueue(() => runOne(a, trigger)).catch((err: unknown) => {
+      app.log.warn({ source: a.id, reason: errorText(err) }, 'discover: source could not be run');
+      return { sourceId: a.id, ok: false, error: errorText(err) };
+    });
 
   /** Sources run one at a time (politeness, and SQLite writes stay simple). */
   function enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -353,6 +378,9 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       ingests.set(kind, ingest);
       if (storedCount) storedCounters.set(kind, storedCount);
     },
+    setRemover(kind: DiscoverSourceKind, remove: (sourceId: string, keep: (sourceEventId: string) => boolean) => void) {
+      removers.set(kind, remove);
+    },
     /** Called after each scheduled tick or manual sync (e.g. expired-event clean-up and a bus publish). Several may listen. */
     afterRuns(fn: (outcomes: RunOutcome[]) => void) {
       afterListeners.push(fn);
@@ -362,7 +390,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       const now = Date.now();
       const due = opts.adapters().filter((a) => isDue(a, now));
       const out: RunOutcome[] = [];
-      for (const a of due) out.push(await enqueue(() => runOne(a, trigger)));
+      for (const a of due) out.push(await runNext(a, trigger));
       // Keep health honest for sources that are off or waiting for a key, even when nothing ran.
       for (const a of opts.adapters()) {
         const row = state.get(a.id);
@@ -377,7 +405,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     async syncNow(id?: string): Promise<RunOutcome[]> {
       const list = id ? opts.adapters().filter((a) => a.id === id) : opts.adapters();
       const out: RunOutcome[] = [];
-      for (const a of list) out.push(await enqueue(() => runOne(a, 'manual')));
+      for (const a of list) out.push(await runNext(a, 'manual'));
       notifyAfter(out);
       return out;
     },
@@ -397,6 +425,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     },
     setConfig(id: string, lines: string[]) {
       state.setConfig(id, lines);
+      const a = adapter(id);
+      if (a) removeUnlisted(a);
     },
     status(a: SourceAdapter): DiscoverSourceStatus {
       const row = state.get(a.id);

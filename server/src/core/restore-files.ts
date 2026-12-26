@@ -44,7 +44,7 @@ import { authMigrations } from './auth.js';
 import { approvingDevices } from './trust.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { runMigrations } from './db.js';
-import { ACCESS_TABLES, BACKUP_NAME, keepAccess, keepSinceSetAside, keepSwitchedOff, NOT_ONLY_DATA, restoreRoot, undoInterruptedRestore, unknownSchema } from './restore.js';
+import { ACCESS_TABLES, BACKUP_NAME, keepAccess, keepSinceSetAside, keepSwitchedOff, NOT_ONLY_DATA, restoreRoot, undoInterruptedRestore, unknownSchema, widerScreens } from './restore.js';
 import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote } from './restore-undo.js';
 import { compareVersions, readVersionRecord } from './upgrade.js';
 
@@ -135,13 +135,16 @@ async function unpack(source: string, isDir: boolean, staging: string): Promise<
   }
   // Reading the list reads the whole file, so a file that is cut short is found before anything is unpacked.
   // Each line is the kind of entry and its permissions, owner, size, date, name and (for a hard link) target.
+  // Owners are listed as numbers, as an owner's name can hold spaces and the size is found by its place in the line.
   let bytes = 0;
-  for (const line of tar(['-tvf', source]).split('\n').filter(Boolean)) {
+  for (const line of tar(['--numeric-owner', '-tvf', source]).split('\n').filter(Boolean)) {
     const entry = line.slice(-120);
     if (!/^[-dh]/.test(line)) throw new RestoreRefused(`${LINK}: ${entry}`);
     if (/ \/|[ /]\.\.(\/|$)/.test(line)) throw new RestoreRefused(`That file has an entry that points outside the backup, so it isn't safe to restore: ${entry}`);
-    // GNU tar: "-rw-r--r-- owner/group 1234 …". Others: "-rw-r--r--  0 owner group 1234 …".
-    bytes += Number(/^\S+\s+(?:\S+\/\S+|\d+\s+\S+\s+\S+)\s+(\d+)\s/.exec(line)?.[1] ?? 0);
+    // GNU tar: "-rw-r--r-- 1000/1000 1234 …". Others: "-rw-r--r--  0 1000 1000 1234 …".
+    const size = /^\S+\s+(?:\d+\/\d+|\d+\s+\d+\s+\d+)\s+(\d+)\s/.exec(line)?.[1];
+    if (size === undefined) throw new RestoreRefused(`That file's list of what is in it can't be read, so it isn't safe to unpack: ${entry}`);
+    bytes += Number(size);
   }
   refuseIfNoRoom(staging, bytes);
   tar(['-xf', source, '-C', staging]);
@@ -196,10 +199,14 @@ async function decryptAll(staging: string, key: BackupKey, ignoreDamaged: boolea
   return warnings;
 }
 
-/** Which key this database protects its backups with; null for none, undefined when that can't be told. */
+/**
+ * Which key this database protects its backups with; null for none, undefined when that can't be told. The key itself
+ * counts, by its checksum: its id is written in every protected.json, so two settings can share an id and not a key.
+ */
 function protectionOf(db: Database.Database): string | null | undefined {
   try {
-    return readProtection(db)?.id ?? null;
+    const p = readProtection(db);
+    return p ? `${p.id}:${crypto.createHash('sha256').update(p.key).digest('hex')}` : null;
   } catch {
     return undefined; // a setting that can't be read, which backups report
   }
@@ -324,13 +331,16 @@ function chooseAccess(db: Database.Database, dataDir: string, staging: string, g
     const inBackup = db.prepare('SELECT 1 FROM members WHERE id = ?');
     if (!admins.some((a) => inBackup.get(a.id))) return unchecked('None of the admins here now are in this backup.');
     if (update) runMigrations(db, NOTE_MIGRATIONS);
-    const returned = keepAccess(db, was, ACCESS_TABLES);
+    const { returned, wider } = keepAccess(db, was, ACCESS_TABLES);
     const one = returned.length === 1;
     return {
       accessKept: true,
-      warnings: returned.length
-        ? [`${returned.join(', ')} ${one ? 'is' : 'are'} in this backup but not in the household just before it, so ${one ? 'has' : 'have'} no PIN now and ${one ? 'is not an admin' : 'are not admins'}: send a PIN reset link from Settings → Family, or remove them again.`]
-        : [],
+      warnings: [
+        ...(returned.length
+          ? [`${returned.join(', ')} ${one ? 'is' : 'are'} in this backup but not in the household just before it, so ${one ? 'is not an admin' : 'are not admins'} and can't sign in until you send a PIN reset link from Settings → Family. You can also remove them again.`]
+          : []),
+        ...(wider.length ? [widerScreens(wider)] : []),
+      ],
     };
   } catch (err) {
     if (err instanceof RestoreRefused) throw err;
@@ -435,7 +445,8 @@ export function carriedByRestore(dataDir: string, log: Pick<FastifyBaseLogger, '
 
 /** Once the restored database is up to date: take in what the restore kept beside it. */
 export function takeInCarried(db: Database.Database, carried: string): void {
-  keepAccess(db, carried, ACCESS_TABLES);
+  // The restore by hand has already left out of the database what no display may read.
+  keepAccess(db, carried, ACCESS_TABLES, { panelsChecked: true });
   db.pragma('wal_checkpoint(TRUNCATE)');
   fs.rmSync(carried, { force: true });
 }

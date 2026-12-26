@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { ID } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Checkbox, Select, SegmentedControl, Switch, TextInput } from '../../ui';
-import { useGuests } from '../guests/data';
+import { useGuests, useGuestsLoaded } from '../guests/data';
 import { addPerson, checkCost, guestRef, memberRef, removePerson, rowAmounts, syncRows, type CostDraft, type PersonRef } from './costModel';
 import { gapText, paidSummary, poundsText } from './split';
 import './costs.css';
@@ -25,19 +25,22 @@ interface Props {
 export function CostSplitEditor({ value, onChange, going, kind, totalText, showErrors }: Props) {
   const members = useMembers();
   const guests = useGuests();
+  const guestsLoaded = useGuestsLoaded();
   const addId = useId();
   const total = kind === 'event' ? value.total : (totalText ?? '');
   const check = checkCost(value, total);
   const amounts = useMemo(() => (check.totalPence === null ? value.rows.map(() => 0) : rowAmounts(value, check.totalPence)), [value, check.totalPence]);
 
-  // Keep the people in step with who is going (only while it is switched on).
+  // Keep the people in step with who is going (only while it is switched on). A saved split is first matched once
+  // the family (and, for an event, the guests) have arrived: until then `going` can be short of people.
   const goingSig = going.map((p) => p.key).join('|');
+  const waiting = value.asSaved === true && (members.length === 0 || (kind === 'event' && !guestsLoaded));
   useEffect(() => {
-    if (!value.on) return;
+    if (!value.on || waiting) return;
     const next = syncRows(value, going);
     if (next !== value) onChange(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goingSig, value.on]);
+  }, [goingSig, value.on, waiting]);
 
   const label = kind === 'event' ? 'Group booking' : 'Split the cost';
   const description = kind === 'event' ? 'Share a cost between everyone going, and tick who has paid.' : 'Share this cost between the people going, and tick who has paid.';

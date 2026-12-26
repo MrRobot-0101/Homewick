@@ -143,6 +143,15 @@ export const emberMigrations: Migration[] = [
       );
     `,
   },
+  {
+    // An approval saved while a child was a grown-up here does not stand for the child: an admin approves again.
+    id: 'assistant-008-child-approvals',
+    sql: `
+      UPDATE ember_member_access SET approved_by = NULL, approved_at = NULL
+      WHERE member_id IN (SELECT id FROM members WHERE role = 'child')
+        AND EXISTS (SELECT 1 FROM member_grown_up_times t WHERE t.member_id = ember_member_access.member_id AND approved_at >= t.since AND approved_at < t.until);
+    `,
+  },
 ];
 
 export const DEFAULT_CONFIG: EmberConfig = {

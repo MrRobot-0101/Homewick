@@ -2,6 +2,7 @@
  * The family bucket list: things to do together, with hearts from whoever fancies them.
  * Everyone can add and vote, children included; wall displays can read it, without its notes.
  * Adults can change, tick off or remove anything; a child only what they suggested themselves.
+ * A removed item waits in Recently deleted, with its hearts and photos.
  * A date a child picks reminds the grown-ups only, until one of them agrees it.
  */
 import { z } from 'zod';
@@ -9,10 +10,14 @@ import type { FastifyInstance } from 'fastify';
 import type { BucketCategory, BucketListItem, BucketSeason, ID } from '@homewick/shared';
 import { badRequest, forbidden, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { isRealDate } from './dates.js';
-import { memberViewer, todayFor, viewerOf, type Viewer } from './state.js';
+import { nameOf } from './notes.js';
+import { activity, toTrash, type TrashRegistration } from './platform.js';
+import { memberViewer, todayFor, toViewer, viewerOf, type Viewer } from './state.js';
 
 /** Owner type for photos of the day. Guarded in index.ts: a grown-up, or the child who suggested it, can change them. */
 export const BUCKET_FILES = 'occasions.bucket';
+/** Recently deleted: a bucket-list item. */
+export const BUCKET_TRASH = 'occasions.bucket';
 export const BUCKET_CATEGORIES = ['adventure', 'days-out', 'travel', 'outdoors', 'food', 'make', 'learn', 'at-home', 'other'] as const;
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
 
@@ -59,6 +64,10 @@ export interface BucketStore {
   list(viewer: Viewer): BucketListItem[];
   /** May the viewer add, rename or remove photos on this item: an adult, or the child who suggested it. */
   canChangeFiles(id: ID, viewer: { role: Viewer['role']; memberId: ID | null }): boolean;
+  /** Whether the item is on the list (one in Recently deleted is not). */
+  exists(id: ID): boolean;
+  /** Recently-deleted handlers for bucket-list items. */
+  trashHandlers(): TrashRegistration[];
 }
 
 export function registerBucket(app: FastifyInstance): BucketStore {
@@ -206,8 +215,19 @@ export function registerBucket(app: FastifyInstance): BucketStore {
     const viewer = memberViewer(req);
     const current = getRow((req.params as { id: string }).id);
     requireOwnOrAdult(current, viewer);
+    const votes = (q.votesFor.all(current.id) as { member_id: string }[]).map((v) => v.member_id);
     q.remove.run(current.id); // hearts go with it (ON DELETE CASCADE)
-    app.services.attachments?.removeFor(BUCKET_FILES, current.id);
+    // Its photos stay until it is gone for good (purged from Recently deleted). A child may put back what they took off.
+    const kept = toTrash(app, { recordType: BUCKET_TRASH, recordId: current.id, title: current.title, snapshot: { item: current, votes }, actor: req, childrenMayRestore: viewer.isChild });
+    if (!kept) app.services.attachments?.removeFor(BUCKET_FILES, current.id);
+    activity(app, {
+      action: 'deleted',
+      recordType: BUCKET_TRASH,
+      recordId: current.id,
+      summary: `${nameOf(app, viewer.memberId)} removed “${current.title}” from the bucket list`,
+      url: '/occasions/bucket',
+      actor: req,
+    });
     changed(current.target_date !== null);
     return { ok: true };
   });
@@ -251,5 +271,32 @@ export function registerBucket(app: FastifyInstance): BucketStore {
     return who.role === 'admin' || who.role === 'adult' || (who.role === 'child' && row.suggested_by === who.memberId);
   }
 
-  return { list, canChangeFiles };
+  const exists = (id: ID): boolean => q.get.get(id) !== undefined;
+
+  function trashHandlers(): TrashRegistration[] {
+    return [
+      {
+        recordType: BUCKET_TRASH,
+        handler: {
+          restore(snapshot, by) {
+            const s = (snapshot ?? {}) as { item?: BucketRow; votes?: unknown };
+            const item = s.item;
+            if (!item || typeof item.id !== 'string') throw badRequest('This can’t be put back');
+            requireOwnOrAdult(item, toViewer(by));
+            const known = new Set(app.listMembers().map((m) => m.id));
+            // Same id: putting it back twice is refused by the database, never doubled.
+            q.insert.run({ ...item, suggested_by: item.suggested_by && known.has(item.suggested_by) ? item.suggested_by : null });
+            for (const id of Array.isArray(s.votes) ? s.votes : []) if (typeof id === 'string' && known.has(id)) q.vote.run(item.id, id);
+            changed(item.target_date !== null);
+          },
+          purge(snapshot) {
+            const id = (snapshot as { item?: BucketRow } | null)?.item?.id;
+            if (typeof id === 'string' && !exists(id)) app.services.attachments?.removeFor(BUCKET_FILES, id);
+          },
+        },
+      },
+    ];
+  }
+
+  return { list, canChangeFiles, exists, trashHandlers };
 }

@@ -4,7 +4,7 @@ import type { EventInput, EventOccurrence, EventPlace, GroupBookingInput, ID } f
 import { checkCost, costDraftFrom, emptyCost, groupBookingInput, type CostDraft } from '../costs/costModel';
 import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type Scope, type TimeFormatter } from './dates';
 import type { QuickAddResult, QuickRepeat } from './quickAdd';
-import { buildRRule, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';
+import { buildRRule, datesBeforeOccurrence, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';
 
 export interface Draft {
   title: string;
@@ -25,6 +25,8 @@ export interface Draft {
   cost: CostDraft;
   reminders: number[];
   description: string;
+  /** The start as last known in full, kept while the date or time box is empty. */
+  lastStart?: { date: string; time: string };
 }
 
 export interface NewEventInit {
@@ -110,11 +112,28 @@ export function newDraft(init: NewEventInit, now: Date): Draft {
   };
 }
 
+/** An instant as a day and time on the household's clock (without one, this device's). */
+type ToHome = (ms: number) => { day: string; time: string };
+const deviceClock: ToHome = (ms) => ({ day: dayKey(new Date(ms)), time: timeKey(new Date(ms)) });
+
+/** For "this and following", a repeat that stops after a number of times starts from the number that is left. */
+function repeatLeft(repeat: RepeatState, occ: EventOccurrence, toHome: ToHome): RepeatState {
+  if (repeat.ends !== 'count' || !occ.rrule) return repeat;
+  const wall = (value: string): Date => {
+    if (occ.allDay) return new Date(`${value.slice(0, 10)}T00:00:00Z`);
+    const { day, time } = toHome(Date.parse(value));
+    return new Date(`${day}T${time}:00Z`);
+  };
+  const left = Number(repeat.count) - datesBeforeOccurrence(occ.rrule, wall(occ.start), wall(occ.occurrenceStart));
+  return { ...repeat, count: String(Math.max(1, left)) };
+}
+
 /**
  * The draft for editing an occurrence. Editing the whole series starts from the series' own
  * start; editing one occurrence (or this and following) starts from that occurrence.
+ * `toHome` reads the household's clock, which repeats follow.
  */
-export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
+export function draftFromOccurrence(occ: EventOccurrence, scope: Scope, toHome: ToHome = deviceClock): Draft {
   const whole = !occ.isRecurring || scope === 'all';
   const startRaw = whole ? occ.start : occ.occurrenceStart;
   const endRaw = whole ? occ.end : occ.occurrenceEnd;
@@ -135,6 +154,7 @@ export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
     endDate = dayKey(e);
     endTime = timeKey(e);
   }
+  const repeat = scope === 'one' && occ.isRecurring ? noRepeat() : parseRepeat(occ.rrule, startDate);
   return {
     title: occ.title,
     allDay: occ.allDay,
@@ -142,7 +162,7 @@ export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
     startTime,
     endDate,
     endTime,
-    repeat: scope === 'one' && occ.isRecurring ? noRepeat() : parseRepeat(occ.rrule, startDate),
+    repeat: scope === 'following' && occ.isRecurring ? repeatLeft(repeat, occ, toHome) : repeat,
     categoryId: occ.categoryId,
     memberIds: [...occ.memberIds],
     location: occ.location,
@@ -158,19 +178,24 @@ export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
 
 /** Move the start, carrying the end along so the length stays the same. */
 export function withStart(d: Draft, startDate: string, startTime: string): Draft {
-  if (!isDayString(startDate)) return { ...d, startDate, startTime };
+  // The start as last known in full: while a box is empty, the length and weekday are still worked out from it.
+  const was = {
+    date: isDayString(d.startDate) ? d.startDate : (d.lastStart?.date ?? ''),
+    time: isTimeString(d.startTime) ? d.startTime : (d.lastStart?.time ?? ''),
+  };
+  if (!isDayString(startDate)) return { ...d, startDate, startTime, lastStart: was };
   let next: Draft;
-  if (d.allDay || !isTimeString(startTime) || !isTimeString(d.startTime) || !isTimeString(d.endTime)) {
-    const span = isDayString(d.startDate) && isDayString(d.endDate) ? Math.max(0, differenceInCalendarDays(parseDay(d.endDate), parseDay(d.startDate))) : 0;
-    next = { ...d, startDate, startTime, endDate: dayKey(addDays(parseDay(startDate), span)) };
+  if (d.allDay || !isTimeString(startTime) || !isTimeString(was.time) || !isTimeString(d.endTime)) {
+    const span = isDayString(was.date) && isDayString(d.endDate) ? Math.max(0, differenceInCalendarDays(parseDay(d.endDate), parseDay(was.date))) : 0;
+    next = { ...d, startDate, startTime, endDate: dayKey(addDays(parseDay(startDate), span)), lastStart: { date: startDate, time: was.time } };
   } else {
-    const length = isDayString(d.startDate) && isDayString(d.endDate) ? differenceInMinutes(atTime(d.endDate, d.endTime), atTime(d.startDate, d.startTime)) : 60;
+    const length = isDayString(was.date) && isDayString(d.endDate) ? differenceInMinutes(atTime(d.endDate, d.endTime), atTime(was.date, was.time)) : 60;
     const end = plusMinutes(startDate, startTime, length >= 0 ? length : 60);
     next = { ...d, startDate, startTime, endDate: end.date, endTime: end.time };
   }
   // A weekly rule that simply followed the old day follows the new one.
   const r = d.repeat;
-  if ((r.freq === 'weekly' || r.freq === 'fortnightly') && isDayString(d.startDate) && r.weekdays.length === 1 && r.weekdays[0] === rruleWeekday(parseDay(d.startDate))) {
+  if ((r.freq === 'weekly' || r.freq === 'fortnightly') && isDayString(was.date) && r.weekdays.length === 1 && r.weekdays[0] === rruleWeekday(parseDay(was.date))) {
     next.repeat = { ...r, weekdays: [rruleWeekday(parseDay(startDate))] };
   }
   return next;
@@ -179,11 +204,18 @@ export function withStart(d: Draft, startDate: string, startTime: string): Draft
 export function withAllDay(d: Draft, allDay: boolean, now: Date): Draft {
   if (allDay === d.allDay) return d;
   const reminders = d.reminders.length ? (allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS]) : [];
-  if (allDay) return { ...d, allDay, reminders };
+  const lastDays = isDayString(d.startDate) && isDayString(d.endDate);
+  if (allDay) {
+    // An end at midnight belongs to the day before.
+    const midnight = d.endTime === '00:00' && lastDays && d.endDate > d.startDate;
+    return { ...d, allDay, reminders, endDate: midnight ? dayKey(addDays(parseDay(d.endDate), -1)) : d.endDate };
+  }
   const startTime = isTimeString(d.startTime) ? d.startTime : defaultStartTime(d.startDate, now);
   const end = plusMinutes(d.startDate, startTime, 60);
   const sameDay = d.endDate === d.startDate;
-  return { ...d, allDay, reminders, startTime, endDate: sameDay ? end.date : d.endDate, endTime: sameDay ? end.time : isTimeString(d.endTime) ? d.endTime : end.time };
+  // Several whole days ending "at midnight" run to the midnight that ends the last of them.
+  const endDate = sameDay ? end.date : d.endTime === '00:00' && lastDays && d.endDate > d.startDate ? dayKey(addDays(parseDay(d.endDate), 1)) : d.endDate;
+  return { ...d, allDay, reminders, startTime, endDate, endTime: sameDay ? end.time : isTimeString(d.endTime) ? d.endTime : end.time };
 }
 
 export interface QuickAddOptions {

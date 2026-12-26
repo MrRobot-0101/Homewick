@@ -164,14 +164,14 @@ function MemoryList() {
       <Card className="ember-settings__group">
         {off && <p className="muted">{off}</p>}
         {!m.personal.length && !m.household.length && <p className="muted">Nothing yet.</p>}
-        <MemoryRows title="Just for you" items={m.personal} onRemove={(id) => remove.mutate(id)} onEdit={(id, text) => edit.mutate({ id, text })} />
-        <MemoryRows title="For the household's grown-ups" items={m.household} onRemove={(id) => remove.mutate(id)} onEdit={(id, text) => edit.mutate({ id, text })} />
+        <MemoryRows title="Just for you" items={m.personal} onRemove={(id) => remove.mutate(id)} onEdit={off ? undefined : (id, text) => edit.mutate({ id, text })} />
+        <MemoryRows title="For the household's grown-ups" items={m.household} onRemove={(id) => remove.mutate(id)} onEdit={off ? undefined : (id, text) => edit.mutate({ id, text })} />
       </Card>
     </>
   );
 }
 
-function MemoryRows({ title, items, onRemove, onEdit }: { title: string; items: EmberMemory[]; onRemove: (id: string) => void; onEdit: (id: string, text: string) => void }) {
+function MemoryRows({ title, items, onRemove, onEdit }: { title: string; items: EmberMemory[]; onRemove: (id: string) => void; onEdit?: (id: string, text: string) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState('');
   if (!items.length) return null;
@@ -186,7 +186,7 @@ function MemoryRows({ title, items, onRemove, onEdit }: { title: string; items: 
                 className="ember-memory__edit"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (text.trim() && text.trim() !== m.text) onEdit(m.id, text.trim());
+                  if (text.trim() && text.trim() !== m.text) onEdit?.(m.id, text.trim());
                   setEditing(null);
                 }}
               >
@@ -198,16 +198,18 @@ function MemoryRows({ title, items, onRemove, onEdit }: { title: string; items: 
             ) : (
               <>
                 <span className="ember-memory__text">{m.text}</span>
-                <IconButton
-                  label="Edit"
-                  size="sm"
-                  onClick={() => {
-                    setEditing(m.id);
-                    setText(m.text);
-                  }}
-                >
-                  <Pencil size={15} />
-                </IconButton>
+                {onEdit && (
+                  <IconButton
+                    label="Edit"
+                    size="sm"
+                    onClick={() => {
+                      setEditing(m.id);
+                      setText(m.text);
+                    }}
+                  >
+                    <Pencil size={15} />
+                  </IconButton>
+                )}
                 <IconButton label="Forget" size="sm" onClick={() => onRemove(m.id)}>
                   <Trash2 size={15} />
                 </IconButton>

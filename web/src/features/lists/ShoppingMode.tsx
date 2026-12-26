@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { ChevronRight, Sun, X } from 'lucide-react';
 import type { ID, ListItem, ListWithItems } from '@homewick/shared';
-import { ApiRequestError } from '../../lib/api';
+import { ApiRequestError, isRefusal } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { Button, Checkbox, EmptyState, IconButton, LoadingBlock, confirmDialog } from '../../ui';
+import { Button, Checkbox, EmptyState, IconButton, LoadingBlock, confirmDialog, lockScroll } from '../../ui';
 import { clearDone, rowKey, toggleItem, useList } from './data';
 import { OfflineBanner } from './ListDetail';
 import { compareItems, groupItems, useLinger } from './util';
@@ -59,16 +59,15 @@ export function ShoppingMode({ listId, onClose }: { listId: ID; onClose(): void 
       if (e.key === 'Escape' && !document.querySelector('.h-modal')) onClose();
     };
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     root.current?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      unlock();
     };
   }, [onClose]);
 
-  const gone = q.error instanceof ApiRequestError && q.error.status === 404;
+  const gone = q.error instanceof ApiRequestError && q.error.status === 404 && (!q.data || isRefusal(q.error));
 
   return createPortal(
     <div className="lists-shop" role="dialog" aria-modal="true" aria-label="Shopping mode" tabIndex={-1} ref={root} style={q.data ? ({ '--list-color': q.data.color } as CSSProperties) : undefined}>

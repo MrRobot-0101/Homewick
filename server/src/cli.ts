@@ -105,7 +105,8 @@ function options(args: string[]): { flags: Set<string>; values: Map<string, stri
 function refuse(json: boolean, err: unknown): never {
   if (err instanceof OperatorError) {
     if (json) console.log(JSON.stringify({ ok: false, error: err.code, message: err.message }));
-    else console.error(err.message);
+    // The message can name people, as they typed their names.
+    else console.error(forTerminal(err.message));
     process.exit(2);
   }
   throw err;
@@ -215,7 +216,7 @@ function main(): void {
       try {
         const link = recoveryLink(db, opts.text, opts.values.get('origin') || loadConfig().publicUrl, by);
         if (json) console.log(JSON.stringify({ ok: true, ...link }));
-        else console.log(`A one-time recovery link for ${link.member.name}, good for ${link.minutes} minutes:\n\n  ${link.url}\n`);
+        else console.log(`A one-time recovery link for ${forTerminal(link.member.name)}, good for ${link.minutes} minutes:\n\n  ${link.url}\n`);
       } catch (err) {
         refuse(json, err);
       }
@@ -233,7 +234,7 @@ function main(): void {
     }
     const members = db.prepare('SELECT id, name, role, pin_hash FROM members ORDER BY created_at').all() as Row[];
     if (command === 'members') {
-      for (const m of members) console.log(`${m.name}  (${m.role}${m.pin_hash ? ', has a PIN' : ', no PIN'})`);
+      for (const m of members) console.log(`${forTerminal(m.name)}  (${m.role}${m.pin_hash ? ', has a PIN' : ', no PIN'})`);
       return;
     }
     if (command !== 'reset-pin') usage();
@@ -242,15 +243,15 @@ function main(): void {
     const exact = members.filter((m) => m.name.toLowerCase() === name.toLowerCase());
     const matches = exact.length ? exact : members.filter((m) => m.name.toLowerCase().includes(name.toLowerCase()));
     if (matches.length !== 1) {
-      console.error(matches.length ? `More than one person matches "${name}":` : `Nobody called "${name}". The family is:`);
-      for (const m of matches.length ? matches : members) console.error(`  ${m.name}`);
+      console.error(forTerminal(matches.length ? `More than one person matches "${name}":` : `Nobody called "${name}". The family is:`));
+      for (const m of matches.length ? matches : members) console.error(`  ${forTerminal(m.name)}`);
       process.exit(1);
     }
     const member = matches[0]!;
     const publicUrl = loadConfig().publicUrl;
     const recovery = member.role === 'admin';
     const link = createResetLink(db, member.id, publicUrl || 'http://<your Homewick address>', recovery ? 'recovery' : 'reset');
-    console.log(`A one-time ${recovery ? 'recovery' : 'PIN reset'} link for ${member.name}. Open it on their phone or computer within ${recovery ? `${RECOVERY_MINUTES} minutes` : `${RESET_HOURS} hours`};`);
+    console.log(`A one-time ${recovery ? 'recovery' : 'PIN reset'} link for ${forTerminal(member.name)}. Open it on their phone or computer within ${recovery ? `${RECOVERY_MINUTES} minutes` : `${RESET_HOURS} hours`};`);
     console.log('it asks them to choose a new PIN and signs out their other devices.');
     console.log(
       recovery

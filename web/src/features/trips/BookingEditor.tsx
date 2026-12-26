@@ -191,8 +191,10 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
   const invalid = Object.values(errors).some(Boolean);
   const moneyInvalid = Boolean(errors.cost || errors.paid || errors.balanceDueDate || errors.cancelBy || errors.split);
   const canSplit = cost !== null && !Number.isNaN(cost) && cost > 0;
-  // Everyone the booking is for (or the whole trip), ready to share the cost.
-  const going: PersonRef[] = (draft.memberIds.length ? draft.memberIds : trip.memberIds).flatMap((id) => {
+  // Everyone the booking is for (or the whole trip), ready to share the cost. A split already saved for the whole
+  // trip stays with the people it was saved with.
+  const wholeTrip = editing?.costSplit ? trip.memberIds : trip.travellerIds;
+  const going: PersonRef[] = (draft.memberIds.length ? draft.memberIds : wholeTrip).flatMap((id) => {
     const m = members.find((x) => x.id === id);
     return m ? [memberRef(m)] : [];
   });

@@ -606,6 +606,8 @@ export interface OfferInput {
   kinds?: OfferKind[];
   standardPrice?: number | null;
   discountedPrice?: number | null;
+  /** The provider's own "25% off"; a figure worked out from the two prices comes first. */
+  percentSaved?: number | null;
   pricePer?: 'person' | 'group' | null;
   groupSize?: number | null;
   priceText?: string | null;

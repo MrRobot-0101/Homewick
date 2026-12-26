@@ -14,6 +14,7 @@ import { LoadError } from './LoadError';
 import { QuickStart } from './QuickStart';
 import { describeRepeat, joinWords } from './recurrence';
 import { useToday } from './util';
+import { isRefusal } from '../../lib/api';
 
 type Dialog = { kind: 'edit'; chore: Chore | null } | { kind: 'quick' } | null;
 
@@ -67,7 +68,7 @@ export function ManagePage() {
 
   let body;
   if (chores.isPending) body = <LoadingBlock label="Fetching chores…" />;
-  else if (chores.isError) body = <LoadError error={chores.error} onRetry={() => chores.refetch()} />;
+  else if (!chores.data || isRefusal(chores.error)) body = <LoadError error={chores.error} onRetry={() => chores.refetch()} />;
   else if (!list.length) {
     body = (
       <EmptyState

@@ -11,7 +11,7 @@ import type { IsoDate, OfferDraft } from '@homewick/shared';
 import { zonedToUtc } from '../../../core/util.js';
 import { parsePrice } from '../deals.js';
 import { decodeEntities, htmlToText, truncate } from '../text.js';
-import { classifyOffer, groupSizeFrom, percentSaved, statedPercent } from './classify.js';
+import { classifyOffer, groupSizeFrom, percentSaved, pricePerFrom, saysFreeOffer, statedPercent } from './classify.js';
 import { dateAfter, dateRangeAfter, timeIn, DATE_SOURCE } from './dates.js';
 import { placeIn } from './places.js';
 import { membershipFromText, presetByKey } from './presets.js';
@@ -221,17 +221,26 @@ export function pickLink(links: Link[]): string {
 
 /* ───────────────────────────── Fields ───────────────────────────── */
 
-const CODE_RE = /\b(?:use|enter|with|apply|quote)?\s*(?:the\s+)?(?:discount|promo(?:tional)?|voucher|offer|exclusive|member|booking)?\s*code\s*[:\-–]?\s*["“'‘]?([A-Z0-9][A-Z0-9-]{3,23})["”'’]?/i;
+/** "Use code X", "your code is X", "the code below: X", "code at checkout X". */
+const CODE_RE = /\b(?:use|enter|with|apply|quote)?\s*(?:the\s+)?(?:discount|promo(?:tional)?|voucher|offer|exclusive|member|booking)?\s*code(?:\s+(is|below|here|at\s+(?:the\s+)?checkout)\b)?\s*[:\-–]?\s*["“'‘]?([A-Z0-9][A-Z0-9-]{3,23})["”'’]?/gi;
 
 /** A code only when the email calls it a code, and it looks like one (letters and digits, not an ordinary word). */
-export function codeIn(text: string): string | null {
-  const m = CODE_RE.exec(text);
-  if (!m) return null;
-  const code = m[1]!;
-  if (!/\d/.test(code) && code !== code.toUpperCase()) return null;
-  if (/^(?:FOR|THE|AND|WHEN|BELOW|ABOVE|HERE|THAT|THIS|WILL|YOUR)$/i.test(code)) return null;
-  return code;
+export function codesIn(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(CODE_RE)) {
+    const [, between, code] = m as unknown as [string, string | undefined, string];
+    if (!/\d/.test(code)) {
+      if (code !== code.toUpperCase()) continue;
+      // "THE CODE IS VALID UNTIL …" is a sentence in capitals, not a code.
+      if (between && between === between.toUpperCase()) continue;
+    }
+    if (/^(?:FOR|THE|AND|WHEN|BELOW|ABOVE|HERE|THAT|THIS|WILL|YOUR)$/i.test(code)) continue;
+    found.add(code);
+  }
+  return [...found];
 }
+
+export const codeIn = (text: string): string | null => codesIn(text)[0] ?? null;
 
 const RESTRICTION_RE =
   /\b(?:t ?& ?cs?|terms(?: and conditions)?(?: apply)?|subject to availability|excludes?|excluding|not valid|only valid|valid (?:on|for) (?:new|selected|weekdays?|weekends?)|minimum spend|blackout|while stocks last|limited (?:availability|number)|max(?:imum)? (?:of )?\d+ tickets|per (?:member|household|booking)|must (?:be|present|show)|non-?refundable|non-?transferable|cannot be (?:used|combined))\b/i;
@@ -310,10 +319,10 @@ export function draftFromEmail(raw: string, opts: DraftOptions): OfferDraft {
   const fromBody = parsePrice(flat);
   const discountedPrice = fromSubject.price ?? fromBody.price;
   const standardPrice = (fromSubject.price !== null ? fromSubject.wasPrice : fromBody.wasPrice) ?? null;
-  const free = /\bfree\b/i.test(subject) || (discountedPrice === null && /\bfree (?:tickets?|entry|admission)\b/i.test(flat));
+  const free = discountedPrice === null && saysFreeOffer(all);
   const pct = percentSaved(standardPrice, discountedPrice) ?? statedPercent(all);
-  const groupSize = groupSizeFrom(all);
-  const pricePer: OfferDraft['pricePer'] = groupSize ? 'group' : /\b(?:pp|per person|each|per ticket|a head)\b/i.test(all) ? 'person' : null;
+  const pricePer = pricePerFrom(all, groupSizeFrom(all));
+  const groupSize = pricePer === 'group' ? groupSizeFrom(all) : null;
 
   const expiresOn = dateAfter(flat, '(?:offer )?(?:ends?|expires?|expiry(?: date)?|closes?|valid (?:until|till|to|through)|available (?:until|till)|book (?:by|before)|redeem by|use by|claim by|last day(?: to (?:book|buy|claim))?|until)', ref);
   // "Valid 18 Dec to 3 Jan", or a bare "…Lantern Trail, 18 Dec to 3 Jan." with no lead-in at all.
@@ -331,27 +340,29 @@ export function draftFromEmail(raw: string, opts: DraftOptions): OfferDraft {
   const lead = mail.from ? '' : (/^([A-Z][^:.!?]{2,40}):\s/.exec(firstSentence)?.[1]?.trim() ?? '');
   const provider = providerFrom(mail.from) || (membershipKey ? presetByKey(membershipKey)!.name : '') || lead;
   const url = pickLink([...linksFromHtml(mail.html), ...linksFromText(mail.text)]);
-  const code = codeIn(flat);
+  const codes = codesIn(flat);
+  const code = codes[0] ?? null;
   const place = placeIn(all);
 
   if (!discountedPrice && !free) notes.push('No price found in the email.');
   if (standardPrice === null) notes.push('No "was" or standard price in the email, so the saving is not confirmed.');
   if (!expiresOn && !range) notes.push('No closing date found.');
   if (code) notes.push('A code was found. It is kept for grown-ups only and never goes into calendar feeds.');
+  if (codes.length > 1) notes.push('More than one code was found. Only the first is kept: check the email for the others.');
   if (!url) notes.push('No booking link found.');
 
   // The subject (or the first sentence of pasted text) is the title, less any dates at its end ("…Trail, 18 Dec to 3 Jan.").
   const fromText = firstSentence.replace(new RegExp(`[,;–—-]?\\s*(?:from\\s+)?${DATE_SOURCE}(?:\\s*(?:to|until|till|-|–|—)\\s*${DATE_SOURCE})?\\s*[.!]?$`, 'i'), '').replace(/[.!]$/, '');
   const title = truncate(fromText || firstSentence || 'Offer from email', subject ? 160 : 90);
-  const hideCode = (s: string) => (code ? s.split(code).join('[code]') : s);
+  const hideCode = (s: string) => codes.reduce((out, c) => out.split(c).join('[code]'), s);
   return {
     title: truncate(hideCode(title), 160),
     description: truncate(hideCode(flat), 1200),
     provider: truncate(provider, 80),
     url,
-    kinds: classifyOffer(all, { free, hasDiscount: pct !== null || standardPrice !== null }),
+    kinds: classifyOffer(all, { free, price: discountedPrice, hasDiscount: pct !== null || standardPrice !== null }),
     standardPrice,
-    discountedPrice: free && discountedPrice === null ? 0 : discountedPrice,
+    discountedPrice: free ? 0 : discountedPrice,
     percentSaved: pct,
     pricePer,
     groupSize,

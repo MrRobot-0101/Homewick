@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet, Trash2, Tv, X } from 'lucide-react';
 import { areasForPlace, DEFAULT_DISPLAY_PLACE, DISPLAY_PANELS, planPanels, type ActivityPage, type DisplayLink, type DisplayPlace, type StartPairing, type TrustedDevice, type TrustedDevicesView } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { useMembers, useSettings } from '../../lib/hooks';
 import { useLiveStreamOpen } from '../../lib/realtime';
 import { claimStartCode } from '../../lib/startSite';
@@ -177,8 +177,8 @@ export function TrustedDevicesSection() {
       >
         {q.isLoading ? (
           <LoadingBlock />
-        ) : q.isError ? (
-          <ErrorNote message={q.error.message} onRetry={() => q.refetch()} />
+        ) : readFailed(q) ? (
+          <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />
         ) : (
           <>
             {requests.length > 0 && (
@@ -519,6 +519,8 @@ function RecentActivity() {
       <Panel>
         {q.isLoading ? (
           <LoadingBlock />
+        ) : q.isError && !q.data ? (
+          <ErrorNote message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => q.refetch()} />
         ) : entries.length === 0 ? (
           <p className="muted">Nothing yet.</p>
         ) : (

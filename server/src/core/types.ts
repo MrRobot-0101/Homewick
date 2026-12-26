@@ -12,6 +12,7 @@ import type {
   ChoreOccurrence,
   Deal,
   EventOccurrence,
+  GeocodeOutcome,
   GeocodeResult,
   Holiday,
   HouseholdSettings,
@@ -114,6 +115,8 @@ export interface Services extends PlatformServices {
   geocode?: {
     /** Place-name / postcode search. Resolves [] on failure. */
     search(query: string): Promise<GeocodeResult[]>;
+    /** The same search, saying why when it found nothing. */
+    lookup?(query: string): Promise<GeocodeOutcome>;
   };
   discover?: {
     nearbyEvents(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]>;
@@ -124,6 +127,8 @@ export interface Services extends PlatformServices {
     lastKnown(memberId: ID): MemberLocation | null;
     /** Estimated travel for a member to a free-text location / saved place name. Null when unknown. */
     travelMinutes(memberId: ID, destination: string): Promise<number | null>;
+    /** The place reminders as this grown-up is shown them: when one fired only where they may know that. */
+    remindersFor?(viewerId: ID): { id: ID; lastFiredAt: string | null; active: boolean }[];
   };
   lists?: {
     all(): ListWithItems[];
@@ -138,19 +143,22 @@ export interface Services extends PlatformServices {
     /** How many files are attached to a record. */
     count(ownerType: string, ownerId: ID): number;
     /**
-     * Record-level access for owner types starting with `prefix` ("occasions.gift"): return false and the
+     * Record-level access for one owner type ("occasions.gift"), or every type starting with a prefix that
+     * ends in "." ("money."): return false and the
      * files behave as if they did not exist for that viewer (lists, counts, download, upload, rename, delete).
      * For records that are private to some people — the attachments module itself only knows adults-only prefixes.
      * `access` is 'read' for looking and 'write' for adding, renaming or removing a file; return false for
      * 'write' to make a record's files read-only for that viewer.
      * Children can never change files unless `childrenMayChange` is set AND the check allows it for the
      * record (their own bucket-list photo, say); grown-ups can change the files of anything they can see.
+     * `onlyFor` names the only people a record belongs to, when it is private to some (a private expense);
+     * null otherwise. Activity and Recently deleted keep a line about its files to those people.
      * Optional so that tests can stub this service; call it as `app.services.attachments?.guard?.(…)`.
      */
     guard?(
       prefix: string,
       check: (ownerType: string, ownerId: ID, viewer: { role: SessionRole; memberId: ID | null }, access: 'read' | 'write') => boolean,
-      opts?: { childrenMayChange?: boolean },
+      opts?: { childrenMayChange?: boolean; onlyFor?: (ownerType: string, ownerId: ID) => ID[] | null },
     ): void;
   };
   energy?: {
@@ -233,6 +241,10 @@ export interface RenewedElsewhere {
   /** What it costs a year now, when that was given. */
   price: number | null;
   hint?: string;
+  /** The dates of the other records of this subject in the area where it was renewed. */
+  otherDates?: IsoDate[];
+  /** The names of the family's cars, when the area where it was renewed knows them. */
+  cars?: string[];
 }
 
 /** Who did something: a request (its signed-in member or wall display), or stated outright (jobs, Homewick itself). */
@@ -260,6 +272,11 @@ export interface PlatformServices {
         actor: Actor;
       } & Visibility,
     ): void;
+    /**
+     * A record has been made more private: the lines already written about it (by record id, or by the page they link
+     * to) are shown to nobody that `to` leaves out. Only ever narrows who sees a line.
+     */
+    restrict?(about: { module: string; recordIds?: ID[]; url?: string }, to: Visibility): void;
   };
   /** Recently deleted: keep a deleted record for a while so it can be put back. */
   trash?: {
@@ -297,6 +314,11 @@ export interface PlatformServices {
         childrenMayRestore?: boolean;
       } & Visibility,
     ): ID | null;
+    /**
+     * Go through what is waiting of one record type, for a privacy deletion. `change` answers null to remove
+     * an item for good, a new snapshot to keep instead, or undefined to leave it.
+     */
+    forget?(recordType: string, change: (snapshot: unknown) => unknown): Promise<void>;
   };
   /** Household-wide search. A provider filters by its own rules; core then applies each hit's Visibility. */
   search?: {
@@ -369,10 +391,14 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Set for every authenticated request; null on public routes without a session. */
     auth: AuthContext | null;
+    /** A grown-up's session that is still waiting for its PIN to be checked or replaced: show nothing private. */
+    homewickPinUpdate: boolean;
   }
   interface FastifyContextConfig {
     /** No session required. */
     public?: boolean;
+    /** Answers even while its area is switched off (seeing and ending what still depends on it). */
+    whileOff?: boolean;
     /** Admin members only. */
     admin?: boolean;
     /** Admins and adults only (no children, no displays). */

@@ -29,12 +29,17 @@ export function QuickStart({ existing, today, onClose }: { existing: Chore[]; to
       return next;
     });
 
+  // Picked and not on the rota already: one saved while its answer was lost shows up there and is not sent again.
+  const chosen = CHORE_PRESETS.filter((p) => picked.has(p.title) && !have.has(p.title.toLowerCase()));
+
   const add = async () => {
-    const chosen = CHORE_PRESETS.filter((p) => picked.has(p.title));
     if (!chosen.length) return;
     setSaving(true);
     const results = await Promise.allSettled(chosen.map((p) => create.mutateAsync(presetInput(p, today))));
     setSaving(false);
+    // What was saved is no longer picked, so pressing again only retries the rest.
+    const saved = new Set(chosen.filter((_p, i) => results[i]!.status === 'fulfilled').map((p) => p.title));
+    setPicked((s) => new Set([...s].filter((title) => !saved.has(title))));
     const added = results.filter((r) => r.status === 'fulfilled').length;
     const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (added) toast(added === 1 ? 'Added 1 chore' : `Added ${added} chores`, 'success');
@@ -53,8 +58,8 @@ export function QuickStart({ existing, today, onClose }: { existing: Chore[]; to
           <Button variant="ghost" onClick={close}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={picked.size === 0} loading={saving} onClick={add}>
-            {picked.size === 0 ? 'Add chores' : picked.size === 1 ? 'Add 1 chore' : `Add ${picked.size} chores`}
+          <Button variant="primary" disabled={chosen.length === 0} loading={saving} onClick={add}>
+            {chosen.length === 0 ? 'Add chores' : chosen.length === 1 ? 'Add 1 chore' : `Add ${chosen.length} chores`}
           </Button>
         </>
       }
@@ -62,7 +67,7 @@ export function QuickStart({ existing, today, onClose }: { existing: Chore[]; to
       <ul className="chores-presets">
         {CHORE_PRESETS.map((p) => {
           const added = have.has(p.title.toLowerCase());
-          const on = picked.has(p.title);
+          const on = !added && picked.has(p.title);
           const input = presetInput(p, today);
           return (
             <li key={p.title}>

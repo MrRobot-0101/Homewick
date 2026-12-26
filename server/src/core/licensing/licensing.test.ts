@@ -543,6 +543,10 @@ describe('wall displays', () => {
     const paused = await asCookie(t, hall.cookie, 'GET', '/api/settings');
     expect(paused.status).toBe(403);
     expect(paused.body.error).toBe('display_paused');
+    // Photo addresses too, not only the API.
+    const photo = '/media/photos/any/thumb';
+    expect((await asCookie(t, hall.cookie, 'GET', photo)).body.error).toBe('display_paused');
+    expect((await asCookie(t, kitchen.cookie, 'GET', photo)).body.error).not.toBe('display_paused');
     expect(((await asCookie(t, hall.cookie, 'GET', '/api/licence')).body as LicenceSummary).displayPaused).toBe(true);
     // The admin chooses the hall instead.
     expect((await t.api('PUT', '/api/licence/primary-display', { id: hall.id })).status).toBe(200);
@@ -652,7 +656,7 @@ describe('Ember, jobs and automation', () => {
 describe('secret feed links', () => {
   it('on Free an admin can still see, replace and switch off existing Discover feed links, but not make new ones', async () => {
     const t = await household('plus');
-    const info = (await t.api('GET', '/api/discover/feeds')).body as { household: { url: string }[] };
+    const info = (await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).body as { household: { url: string }[] };
     const old = new URL(info.household[0]!.url, 'http://localhost').pathname;
     const mine = new URL((await t.api('POST', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).body.personal.url, 'http://localhost').pathname;
     t.app.entitlements.removeLicences();

@@ -21,6 +21,8 @@ import {
   addMonths,
   ageText,
   birthdaysBetween,
+  chaseAfter,
+  movedSlots,
   daysBetween,
   dueDatesBetween,
   feedState,
@@ -124,6 +126,14 @@ describe('pets: date and number helpers', () => {
     expect(birthdaysBetween('2024-02-29', '2027-02-01', '2027-03-31')).toEqual([{ date: '2027-02-28', age: 3 }]);
     // The day they were born is not a birthday.
     expect(birthdaysBetween('2026-12-10', '2026-12-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('moves a logged time only to a new time with nothing logged, and only a little late reminder before midnight', () => {
+    expect(movedSlots(['08:00'], ['09:00'], ['08:00'])).toEqual([['08:00', '09:00']]);
+    expect(movedSlots(['08:00', '20:00'], ['09:00', '21:00'], ['20:00', '08:00'])).toEqual([['08:00', '09:00'], ['20:00', '21:00']]);
+    expect(movedSlots(['08:00', '20:00'], ['20:00'], ['08:00'])).toEqual([]);
+    expect(movedSlots(['08:00'], ['08:00', '12:00'], ['08:00'])).toEqual([]);
+    expect([chaseAfter('08:00', 30), chaseAfter('23:45', 30), chaseAfter('23:58', 30), chaseAfter('23:52', 30)]).toEqual([30, 10, 30, 30]);
   });
 
   it('rolls a yearly date forward to the next time it comes round', () => {
@@ -1649,6 +1659,46 @@ describe('pets: medicine safety applies to everyone', () => {
     expect(twice.body.message).toContain(`Given by Sam on ${'Sun 6 Dec'}`);
   });
 
+  it('takes the dose that is due at a month end as the next one, not the last one again', async () => {
+    const pet = await addPet(t);
+    setClock(t, at('09:00', '2027-01-31'));
+    const flea = await newMed(pet.id, { name: 'Flea drops', schedule: 'monthly', startDate: '2027-01-31' });
+    expect((await give(t.cookie, flea.id)).status).toBe(200);
+    // A month after 31 January is 28 February.
+    setClock(t, at('09:00', '2027-02-27'));
+    expect((await give(t.cookie, flea.id)).status).toBe(409);
+    setClock(t, at('09:00', '2027-02-28'));
+    expect((await profile(t, pet.id)).dosesToday.map((d) => d.state)).toEqual(['due']);
+    expect((await give(t.cookie, flea.id)).status).toBe(200);
+  });
+
+  it('moves today’s given dose with its time, so it is not asked for again', async () => {
+    const pet = await addPet(t);
+    const med = await newMed(pet.id, { name: 'Metacam', times: ['08:00', '20:00'] });
+    expect((await give(t.cookie, med.id, { time: '08:00' })).status).toBe(200);
+    expect((await t.api('PATCH', `/api/pets/medications/${med.id}`, { times: ['11:00', '20:00'] })).status).toBe(200);
+    expect((await profile(t, pet.id)).dosesToday.map((d) => [d.time, d.state])).toEqual([
+      ['11:00', 'given'],
+      ['20:00', 'upcoming'],
+    ]);
+    expect((await give(t.cookie, med.id, { time: '11:00' })).status).toBe(409);
+  });
+
+  it('chases a late-evening dose and feed just before midnight', async () => {
+    const pet = await addPet(t);
+    await newMed(pet.id, { name: 'Metacam', times: ['23:15'] });
+    await t.api('POST', `/api/pets/${pet.id}/meals`, { name: 'Supper', time: '23:40' });
+    const send = stubNotify(t);
+    setClock(t, at('23:15'));
+    expect(await runJobs(t)).toBe(1);
+    setClock(t, at('23:54'));
+    expect(await runJobs(t)).toBe(0);
+    setClock(t, at('23:55'));
+    expect(await runJobs(t)).toBe(2);
+    expect(send.mock.calls.map((c) => c[0].title).join(' | ')).toContain('has not been marked');
+    expect(send.mock.calls.map((c) => c[0].title).join(' | ')).toContain('Has Biscuit been fed?');
+  });
+
   it('lets only one of several phones pressing at the same moment record the dose', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const kim = await t.addMember({ name: 'Kim', role: 'adult' });
@@ -1971,5 +2021,138 @@ describe('pets: a dose from the wall display', () => {
     expect(again.body.message).toContain('Given by Mia at 10:00');
     const lines = (await t.api<{ entries: { module: string; summary: string }[] }>('GET', '/api/activity?limit=50')).body.entries.filter((e) => e.module === 'pets');
     expect(lines.map((l) => l.summary)).toContain('Mia gave Biscuit Metacam on the wall display');
+  });
+});
+
+describe('pets: taking things back', () => {
+  const give = (cookie: string, medId: string, body: Record<string, unknown> = {}) => as<PetMedication>(t, cookie, 'POST', `/api/pets/medications/${medId}/given`, body);
+  const undo = (cookie: string, doseId: string) => as<{ message?: string }>(t, cookie, 'DELETE', `/api/pets/doses/${doseId}`);
+  const latest = (res: { body: PetMedication }) => res.body.recentDoses.find((d) => d.status === 'given')!;
+
+  async function home() {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const pet = await addPet(t, { childrenCan: { medicate: true } });
+    const med = (await t.api<PetMedication>('POST', `/api/pets/${pet.id}/medications`, { name: 'Pill', times: ['08:00'], stock: 10, startDate: plusDays(-5) })).body;
+    return { mia, pet, med };
+  }
+
+  it('lets a child undo their own tick while they may still record that medicine', async () => {
+    const { mia, pet, med } = await home();
+    const mine = latest(await give(mia.cookie, med.id));
+    expect(mine.canTakeBack).toBe(true);
+    await t.api('PATCH', `/api/pets/${pet.id}`, { childrenCan: { medicate: false } });
+    expect((await profile(t, pet.id, mia.cookie)).medications[0]!.recentDoses[0]!.canTakeBack).toBe(false);
+    expect((await undo(mia.cookie, mine.id)).status).toBe(403);
+    await t.api('PATCH', `/api/pets/${pet.id}`, { childrenCan: { medicate: true, medicateIds: [mia.member.id] } });
+    expect((await undo(mia.cookie, mine.id)).status).toBe(200);
+  });
+
+  it('leaves to a grown-up an old dose, one a grown-up recorded, and one a grown-up corrected', async () => {
+    const { mia, pet, med } = await home();
+    const forMia = latest(await give(t.cookie, med.id, { memberId: mia.member.id }));
+    expect((await undo(mia.cookie, forMia.id)).status).toBe(403);
+    expect((await profile(t, pet.id, mia.cookie)).dosesToday[0]).toMatchObject({ state: 'given', canMark: false });
+    await t.api('DELETE', `/api/pets/doses/${forMia.id}`);
+
+    const own = latest(await give(mia.cookie, med.id));
+    const fixed = await t.api<PetMedication>('POST', `/api/pets/doses/${own.id}/correct`, { reason: 'It was a bit later', givenAt: at('09:00') });
+    expect((await undo(mia.cookie, latest(fixed).id)).status).toBe(403);
+    await t.api('DELETE', `/api/pets/doses/${latest(fixed).id}`);
+
+    const today = latest(await give(mia.cookie, med.id));
+    setClock(t, at('10:00', plusDays(2)));
+    expect((await undo(mia.cookie, today.id)).status).toBe(403);
+    expect((await t.api('DELETE', `/api/pets/doses/${today.id}`)).status).toBe(200);
+  });
+
+  it('leaves a walk from before yesterday to a grown-up', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const display = await displayCookie(t);
+    const pet = await addPet(t);
+    const mine = (await as<PetWalkDue>(t, mia.cookie, 'POST', `/api/pets/${pet.id}/walks`, { slotId: 'morning' })).body.walk!;
+    const wall = (await as<PetWalkDue>(t, display, 'POST', `/api/pets/${pet.id}/walks`, { slotId: 'lunch' })).body.walk!;
+    setClock(t, at('10:00', plusDays(2)));
+    expect((await as(t, mia.cookie, 'PATCH', `/api/pets/walks/${mine.id}`, { note: 'Changed' })).status).toBe(403);
+    expect((await as(t, mia.cookie, 'DELETE', `/api/pets/walks/${mine.id}`)).status).toBe(403);
+    expect((await as(t, display, 'DELETE', `/api/pets/walks/${wall.id}`)).status).toBe(403);
+    expect((await as<PetWalkWeek>(t, mia.cookie, 'GET', `/api/pets/walks/week?start=${TODAY}`)).body.days[0]!.walks.map((w) => w.canMark)).toEqual([false, false]);
+    expect((await t.api('PATCH', `/api/pets/walks/${mine.id}`, { note: 'Long way round' })).status).toBe(200);
+    expect((await t.api('DELETE', `/api/pets/walks/${wall.id}`)).status).toBe(200);
+  });
+});
+
+describe('pets: extra walks and swaps', () => {
+  it('counts one extra walk for a double press, and stops a child or the display at ten a day', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const display = await displayCookie(t);
+    const pet = await addPet(t);
+    const extra = (cookie: string, body: Record<string, unknown> = {}) => as<PetWalkDue>(t, cookie, 'POST', `/api/pets/${pet.id}/walks`, body);
+    const count = () => (t.app.db.prepare('SELECT COUNT(*) AS n FROM pets_walks').get() as { n: number }).n;
+
+    const first = await extra(mia.cookie, { minutes: 10 });
+    const again = await extra(mia.cookie, { minutes: 10 });
+    expect(again.body.walk!.id).toBe(first.body.walk!.id);
+    expect(count()).toBe(1);
+    for (let i = 1; i < 10; i++) expect((await extra(mia.cookie, { note: `Round ${i}` })).status).toBe(200);
+    expect((await extra(mia.cookie, { note: 'One more' })).status).toBe(409);
+    expect((await extra(display, {})).status).toBe(409);
+    expect(count()).toBe(10);
+    expect((await extra(t.cookie, { note: 'A grown-up can' })).status).toBe(200);
+  });
+
+  it('lets a child hand a walk they took on back to the usual walker only', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const tom = await t.addMember({ name: 'Tom', role: 'child' });
+    const pet = await addPet(t);
+    await t.api('PUT', `/api/pets/${pet.id}/walks/rota`, { entries: [{ weekday: 1, slotId: 'evening', memberId: sam.member.id }] });
+    const swap = (cookie: string, memberId: string, slotId = 'evening') => as<PetWalkDue>(t, cookie, 'POST', `/api/pets/${pet.id}/walks/swap`, { date: TODAY, slotId, memberId });
+
+    for (const slotId of ['evening', 'lunch']) {
+      expect((await swap(mia.cookie, mia.member.id, slotId)).status).toBe(200);
+      expect((await swap(mia.cookie, tom.member.id, slotId)).status).toBe(403);
+      // Pressing "me" again changes nothing.
+      expect((await swap(mia.cookie, mia.member.id, slotId)).status).toBe(200);
+      expect((await swap(mia.cookie, tom.member.id, slotId)).status).toBe(403);
+    }
+    // Handing it back to the usual walker is fine.
+    expect((await swap(mia.cookie, sam.member.id)).body).toMatchObject({ walkerId: sam.member.id, swapped: false });
+    // One a grown-up gave them is theirs to pass on.
+    expect((await swap(t.cookie, mia.member.id)).status).toBe(200);
+    expect((await swap(mia.cookie, mia.member.id)).status).toBe(200);
+    expect((await swap(mia.cookie, tom.member.id)).body).toMatchObject({ walkerId: tom.member.id });
+  });
+});
+
+describe('pets: a course that has ended', () => {
+  it('keeps a missed last treatment current until it is given', async () => {
+    const pet = await addPet(t);
+    const med = (await t.api<PetMedication>('POST', `/api/pets/${pet.id}/medications`, { name: 'Wormer', schedule: 'every-n-days', intervalDays: 14, startDate: plusDays(-14), endDate: TODAY })).body;
+    await t.api('POST', `/api/pets/medications/${med.id}/given`, { date: plusDays(-14) });
+    setClock(t, at('10:00', plusDays(3)));
+    const before = await profile(t, pet.id);
+    expect(before.medications[0]).toMatchObject({ status: 'active', nextDue: TODAY });
+    expect(before.dosesToday).toMatchObject([{ state: 'overdue', date: TODAY }]);
+
+    await t.api('POST', `/api/pets/medications/${med.id}/given`);
+    expect((await profile(t, pet.id)).medications[0]).toMatchObject({ status: 'finished', nextDue: null });
+  });
+});
+
+describe('pets: a regular cost', () => {
+  it('shows the next payment from today, and keeps the date typed in', async () => {
+    const pet = await addPet(t);
+    const add = (label: string, frequency: string, nextDue: string) => t.api('POST', `/api/pets/${pet.id}/costs`, { label, amount: 12, frequency, nextDue });
+    await add('Insurance', 'monthly', '2026-09-30');
+    await add('Groomer', 'weekly', '2026-12-01');
+    await add('Deposit', 'one-off', '2026-11-02');
+    await add('Plan', 'yearly', '2027-03-05');
+    const costs = (await profile(t, pet.id)).costs;
+    expect(Object.fromEntries(costs.map((c) => [c.label, [c.nextDue, c.nextPayment]]))).toEqual({
+      Insurance: ['2026-09-30', '2026-12-30'],
+      Groomer: ['2026-12-01', '2026-12-08'],
+      Deposit: ['2026-11-02', '2026-11-02'],
+      Plan: ['2027-03-05', '2027-03-05'],
+    });
   });
 });

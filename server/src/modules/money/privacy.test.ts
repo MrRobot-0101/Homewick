@@ -24,10 +24,12 @@ import type {
   SharedExpense,
   SharedExpensesView,
 } from '@homewick/shared';
+import { runMigrations } from '../../core/db.js';
 import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { splitEqually } from './maths.js';
-import { moneyState } from './store.js';
+import { moneyMigrations, moneyState } from './store.js';
+import { occasionsState } from '../occasions/state.js';
 
 const TODAY = '2026-12-07';
 
@@ -71,6 +73,19 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
   const gifts = (b: MoneyBudgetMonth) => b.categories.find((c) => c.id === 'gifts')!;
 
   describe('present spending', () => {
+    it('made private later, leaves the earlier activity lines to the people who may still see it', async () => {
+      const spend = await ok<MoneySpend>('POST', '/api/money/spends', { amount: 41.25, category: 'gifts', note: 'Scarf', private: false });
+      const expense = await ok<SharedExpense>('POST', '/api/money/expenses', { description: 'Concert tickets', amount: 62, paidBy: t.admin.id, split: [{ memberId: t.admin.id }] });
+      const lines = async (cookie: string) => (await ok<ActivityPage>('GET', '/api/activity?module=money', undefined, cookie)).entries.filter((e) => e.recordId === spend.id || e.recordId === expense.id);
+      expect(await lines(sam.cookie)).toHaveLength(2);
+
+      await ok('PATCH', `/api/money/spends/${spend.id}`, { private: true });
+      await ok('PATCH', `/api/money/expenses/${expense.id}`, { private: true });
+      expect(await lines(sam.cookie)).toEqual([]);
+      expect((await lines(t.cookie)).map((e) => e.summary).join(' | ')).toContain('Concert tickets');
+      expect(await lines(t.cookie)).toHaveLength(4);
+    });
+
     it('is private to whoever logged it; other grown-ups see one combined “Presents” line and the same totals', async () => {
       const spend = await ok<MoneySpend>('POST', '/api/money/spends', { amount: 87.65, category: 'gifts', note: 'Lego Titanic from Smyths' });
       expect(spend).toMatchObject({ private: true, note: 'Lego Titanic from Smyths' });
@@ -311,6 +326,125 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
       // Alex can still undo them.
       for (const decision of decisions) await ok('POST', `/api/money/merges/${decision.id}/undo`);
       expect((await as(t, sam.cookie, 'GET', '/api/activity?limit=200')).text).not.toContain('Balloon');
+    });
+  });
+
+  describe('a payment linked to a cost kept private', () => {
+    const HIDDEN = 'occasions:pot-sam';
+    const pot: CostItem = { id: 'pot-sam', module: 'occasions', label: 'Balloon pot', category: 'gifts', amount: 120, frequency: 'one-off', nextDue: '2026-12-20', endsOn: null, url: '/occasions', estimated: false, kind: 'allowance' };
+    let reported = true;
+
+    beforeEach(() => {
+      reported = true;
+      t.app.registry.costs('occasions', (): CostItem[] => (reported ? [{ ...pot, privateTo: { memberIds: [t.admin.id], hiddenFrom: [sam.member.id] } }] : []));
+    });
+
+    it('does not point at it for anyone who may not see it, and their edits leave the link alone', async () => {
+      const p = await ok<RegularPayment>('POST', '/api/money/payments', { name: 'Savings transfer', amount: 40, paymentDay: 10, linked: { module: 'occasions', id: 'pot-sam' } });
+      expect(p.linked).toEqual({ module: 'occasions', id: 'pot-sam' });
+      expect((await ok<MoneyCommitment>('GET', `/api/money/commitments/detail?ref=${encodeURIComponent(`money:pay-${p.id}`)}`)).linkedTo).toMatchObject({ ref: HIDDEN, label: 'Balloon pot' });
+
+      const theirs = [
+        '/api/money/payments',
+        `/api/money/payments/${p.id}`,
+        '/api/money/commitments',
+        `/api/money/commitments/detail?ref=${encodeURIComponent(`money:pay-${p.id}`)}`,
+        '/api/money/running-costs',
+        '/api/money/subscriptions',
+        '/api/money/contracts',
+      ];
+      // While it is reported, and after it has gone from the list (a budget all spent).
+      for (const there of [true, false]) {
+        reported = there;
+        for (const url of theirs) expect((await as(t, sam.cookie, 'GET', url)).text, url).not.toContain('pot-sam');
+      }
+      reported = true;
+
+      // The form sends "not linked" back, as it was given: the link stays, and the reply still does not name it.
+      const saved = await ok<RegularPayment>('PATCH', `/api/money/payments/${p.id}`, { name: 'Transfer', linked: null }, sam.cookie);
+      expect(saved.linked).toBeNull();
+      expect((await ok<RegularPayment>('POST', `/api/money/payments/${p.id}/reviewed`, undefined, sam.cookie)).linked).toBeNull();
+      expect((await ok<RegularPayment>('GET', `/api/money/payments/${p.id}`)).linked).toEqual({ module: 'occasions', id: 'pot-sam' });
+      // Naming it is answered as for a cost that does not exist.
+      const named = await as(t, sam.cookie, 'PATCH', `/api/money/payments/${p.id}`, { linked: { module: 'occasions', id: 'pot-sam' } });
+      const nowhere = await as(t, sam.cookie, 'PATCH', `/api/money/payments/${p.id}`, { linked: { module: 'occasions', id: 'no-such-pot' } });
+      expect([named.status, named.text]).toEqual([nowhere.status, nowhere.text]);
+      // Someone who may see it can still take the link away.
+      expect((await ok<RegularPayment>('PATCH', `/api/money/payments/${p.id}`, { linked: null })).linked).toBeNull();
+    });
+
+    it('keeps decisions about it unlisted once it is no longer reported', async () => {
+      const films = await ok<RegularPayment>('POST', '/api/money/payments', { name: 'Films', amount: 12, kind: 'subscription', paymentDay: 10 });
+      await ok('PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(`money:pay-${films.id}`)}`, { sameAs: HIDDEN });
+      const [decision] = await ok<MoneyMergeEntry[]>('GET', '/api/money/merges');
+      reported = false;
+      expect((await as(t, sam.cookie, 'GET', '/api/money/merges')).text).not.toContain('Balloon');
+      expect((await as(t, sam.cookie, 'POST', `/api/money/merges/${decision!.id}/undo`)).status).toBe(404);
+    });
+  });
+
+  describe('links and choices made under a present budget line’s numbered name', () => {
+    it('move to the name after the budget at the update, and a second run changes nothing', async () => {
+      occasionsState(t.app).now = moneyState(t.app).now;
+      const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+      const member = (id: string) => ({ type: 'member', id });
+      // Christmas: two grown-ups' own lines (numbered by member id), a child's (never numbered) and the family's pot.
+      for (const id of [sam.member.id, jo.member.id, finn.member.id]) await ok('PUT', '/api/occasions/christmas/budget', { recipient: member(id), amount: 40 });
+      await ok('PUT', '/api/occasions/christmas/budget', { recipient: null, amount: 300 });
+      // A day about Sam and Finn: the pot is kept from Sam, so it has a line of its own, numbered after Jo's.
+      const day = await ok<{ id: string }>('POST', '/api/occasions', { kind: 'custom', title: 'Prize day', date: '2026-12-20', memberIds: [sam.member.id, finn.member.id] });
+      await ok('PUT', `/api/occasions/${day.id}/budget`, { recipient: member(jo.member.id), amount: 25 });
+      await ok('PUT', `/api/occasions/${day.id}/budget`, { recipient: null, amount: 90 });
+
+      const own = (id: string) => `budget:christmas:2026:m-${id}`;
+      const pot = `budget:${day.id}:2026:o`;
+      const payment = await ok<RegularPayment>('POST', '/api/money/payments', { name: 'Saving for Jo', amount: 40, paymentDay: 10, linked: { module: 'occasions', id: own(jo.member.id) } });
+      const other = await ok<RegularPayment>('POST', '/api/money/payments', { name: 'Present jar', amount: 15, paymentDay: 12 });
+      const prefs = (ref: string, body: object) => ok('PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(ref)}`, body);
+      await prefs(`occasions:${own(sam.member.id)}`, { ignored: true });
+      await prefs(`occasions:${pot}`, { sameAs: `money:pay-${other.id}` });
+      await prefs(`money:pay-${other.id}`, { separate: true });
+      await ok('POST', '/api/money/payments', { name: 'Jo’s prize', amount: 25, paymentDay: 14, linked: { module: 'occasions', id: `budget:${day.id}:2026:m-${jo.member.id}` } });
+
+      const held = () => ({
+        links: t.app.db.prepare("SELECT id, linked_id FROM money_payments WHERE linked_module = 'occasions' ORDER BY id").all(),
+        prefs: t.app.db.prepare('SELECT ref, ignored, same_as FROM money_cost_prefs ORDER BY ref').all(),
+        log: t.app.db.prepare('SELECT ref, other_ref, before_same_as FROM money_merge_log ORDER BY id').all(),
+      });
+      const named = held();
+
+      // The same household as it was stored before the update: the lines by their numbers.
+      const [first, second] = [sam.member.id, jo.member.id].sort();
+      const numbered: [string, string][] = [
+        [own(first!), 'budget:christmas:2026:m0'],
+        [own(second!), 'budget:christmas:2026:m1'],
+        [`budget:${day.id}:2026:m-${jo.member.id}`, `budget:${day.id}:2026:m0`],
+        [pot, `budget:${day.id}:2026:o1`],
+      ];
+      for (const [name, was] of numbered) {
+        t.app.db.prepare('UPDATE money_payments SET linked_id = ? WHERE linked_id = ?').run(was, name);
+        for (const [table, column] of [['money_cost_prefs', 'ref'], ['money_cost_prefs', 'same_as'], ['money_merge_log', 'ref'], ['money_merge_log', 'other_ref'], ['money_merge_log', 'before_same_as']]) {
+          t.app.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(`occasions:${was}`, `occasions:${name}`);
+        }
+      }
+      expect(held()).not.toEqual(named);
+
+      const update = () => {
+        t.app.db.prepare("DELETE FROM _migrations WHERE id = 'money-005-present-budget-names'").run();
+        runMigrations(t.app.db, moneyMigrations);
+      };
+      update();
+      expect(held()).toEqual(named);
+      const list = await ok<MoneyCommitment[]>('GET', '/api/money/commitments');
+      expect(list.find((c) => c.ref === `occasions:${own(jo.member.id)}`)?.leftOut).toBe('linked');
+      expect((await ok<{ paidBy: { ref: string } }>('GET', `/api/money/commitments/detail?ref=${encodeURIComponent(`occasions:${own(jo.member.id)}`)}`)).paidBy.ref).toBe(`money:pay-${payment.id}`);
+      update();
+      expect(held()).toEqual(named);
+    });
+
+    it('has nothing to do in a household with no present budgets', () => {
+      t.app.db.prepare("DELETE FROM _migrations WHERE id = 'money-005-present-budget-names'").run();
+      expect(() => runMigrations(t.app.db, moneyMigrations)).not.toThrow();
     });
   });
 

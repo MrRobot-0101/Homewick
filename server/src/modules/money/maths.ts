@@ -177,7 +177,26 @@ export function occurrences(s: Schedule, from: IsoDate, to: IsoDate): IsoDate[] 
 export function nextOccurrence(s: Schedule, today: IsoDate): IsoDate | null {
   if (!s.anchor) return null;
   if (s.frequency === 'one-off') return s.anchor;
-  return occurrences(s, today, addMonths(today, 13))[0] ?? null;
+  // A first payment may be further off than a year: look from the day it starts.
+  const from = s.start && s.start > today ? s.start : today;
+  return occurrences(s, from, addMonths(from, 13))[0] ?? null;
+}
+
+/** How long before it is due a bill or pay day is often dealt with. */
+const EARLY_DAYS: Record<(typeof REGULAR_FREQUENCIES)[number], number> = { weekly: 3, fortnightly: 7, 'four-weekly': 7, monthly: 3, quarterly: 14, yearly: 31 };
+
+/**
+ * The first date of a payment (or pay) that has not begun yet, else null. `startsOn` is the stored first
+ * date and `givenOn` the day it was given. A date about one period after that day belongs to one already
+ * running (paid that day, or a little early): the stored date then only keeps earlier dates from showing.
+ */
+export function waitingStart(frequency: string, startsOn: IsoDate | null, givenOn: string, today: IsoDate): IsoDate | null {
+  const known = REGULAR_FREQUENCIES.find((f) => f === frequency);
+  if (!known || !startsOn || startsOn <= today) return null;
+  const day = givenOn.slice(0, 10);
+  const days = STEP_DAYS[known];
+  const onePeriodOn = days ? addDays(day, days) : addMonths(day, STEP_MONTHS[known]!);
+  return startsOn > addDays(onePeriodOn, EARLY_DAYS[known]) ? startsOn : null;
 }
 
 /* ─────────────────────────────────── Splits ────────────────────────────────── */
@@ -257,7 +276,7 @@ export interface GoalProgress {
 const GOAL_TOLERANCE = 0.05;
 
 /**
- * Where a savings goal stands. "Needed per month" spreads what is left over the months remaining
+ * Where a savings goal stands. "Needed per month" spreads what is left over the calendar months remaining
  * (part months round up, so a goal due in five weeks needs two more monthly payments).
  */
 export function goalProgress(input: { target: number; saved: number; startDate: IsoDate; targetDate: IsoDate | null; today: IsoDate }): GoalProgress {
@@ -268,7 +287,8 @@ export function goalProgress(input: { target: number; saved: number; startDate: 
   if (!targetDate) return { percent, remaining, neededPerMonth: null, expectedByNow: null, status: 'no-date' };
   if (targetDate < today) return { percent, remaining, neededPerMonth: remaining, expectedByNow: target, status: 'overdue' };
 
-  const monthsLeft = Math.max(1, Math.ceil(daysBetween(today, targetDate) / 30.4375));
+  const wholeMonths = monthIndex(targetDate) - monthIndex(today);
+  const monthsLeft = Math.max(1, addMonths(today, wholeMonths) < targetDate ? wholeMonths + 1 : wholeMonths);
   const neededPerMonth = Math.ceil(remaining / monthsLeft);
   const span = daysBetween(startDate, targetDate);
   const elapsed = Math.max(0, daysBetween(startDate, today));

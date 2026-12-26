@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type EventPlace, type GroupBooking, type ID } from '@homewick/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
 import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
-import { ID_FORM, badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
+import { FIRST_CALENDAR_DAY, ID_FORM, addDays, badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {
   BIRTHDAY_PREFIX,
   birthdayEvent,
@@ -14,16 +14,17 @@ import {
   fromFloatOf,
   isBirthdayId,
   occurrencesOf,
+  ruleFloatOf,
   sortOccurrences,
   startFloatOf,
   zoneOf,
 } from './occurrences.js';
-import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, normaliseRule, shiftUntilTime, truncateBefore, withReadBudget } from './recurrence.js';
+import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, moveNamedDay, normaliseRule, shiftUntilTime, truncateBefore, withReadBudget } from './recurrence.js';
 import { calendarHooks, type LocalEventChange } from './hooks.js';
 import { calendarPlatform } from './platform.js';
 import { MAX_TOTAL_PENCE, costSplitSchema, resolveSplit, rowsOf, toPence, toPounds, viewSplit } from '../guests/shares.js';
 import { publicEvent, roundCoordinate, type EventRecord, type Store } from './store.js';
-import { isValidIsoDate, parseInstant, parseRange, toIso, type Range } from './time.js';
+import { floatToDate, isValidIsoDate, parseInstant, parseRange, toIso, type Range } from './time.js';
 
 /* ───────────────────────────── Validation ───────────────────────────── */
 
@@ -128,6 +129,8 @@ export interface CalendarCore {
 export const MAX_OCCURRENCES_PER_READ = 25_000;
 /** …and about the most text they may carry between them. */
 const MAX_TEXT_PER_READ = 32_000_000;
+/** Most "new" and "moved" notifications one child's changes send in an hour; past that, events are saved quietly. Grown-ups are not limited. */
+export const ANNOUNCEMENTS_PER_HOUR = 20;
 
 export function registerEvents(app: FastifyInstance, store: Store): CalendarCore {
   const tz = (): string => app.settings.get().timezone;
@@ -289,13 +292,15 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       return next;
     }
 
-    const delta = startFloatOf(next, household) - startFloatOf(base, household);
+    const was = startFloatOf(base, household);
+    const is = startFloatOf(next, household);
+    const delta = is - was;
     if (delta !== 0 || flipped) {
       if (base.rrule) {
-        next.exdates = uniq(base.exdates.map((x) => fromFloatOf(next, floatOf(base, x, household) + delta, household))).sort();
+        next.exdates = uniq(base.exdates.map((x) => fromFloatOf(next, ruleFloatOf(base, x, household) + delta, household))).sort();
       }
-      // An UNTIL the client did not touch follows the series to its new time of day.
-      if (givenRule === undefined || givenRule === base.rrule) next.rrule = shiftUntilTime(next.rrule, delta);
+      // A rule the client did not touch follows the series: the day it names, and an UNTIL's time of day.
+      if (givenRule === undefined || givenRule === base.rrule) next.rrule = shiftUntilTime(moveNamedDay(next.rrule, was, is), was, is);
     }
     assertRepeats(next);
     return next;
@@ -310,13 +315,15 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const startFloat = startFloatOf(e, household);
     const last = lastOccurrence(e.rrule, startFloat, e.countBound);
     if (last === null) return true;
-    const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
+    const excluded = new Set(e.exdates.map((x) => ruleFloatOf(e, x, household)));
     return expand(e.rrule, startFloat, startFloat, last, undefined, e.countBound).some((f) => !excluded.has(f));
   }
 
+  type Occurrence = { start: string; end: string; float: number };
   type Scope =
-    | { kind: 'all' }
-    | { kind: 'one' | 'following'; occurrence: { start: string; end: string; float: number } };
+    /** `from`: "this and following" on a date with no earlier date left, so the series is taken on from there. */
+    | { kind: 'all'; from?: Occurrence }
+    | { kind: 'one' | 'following'; occurrence: Occurrence };
 
   /** Work out what a scoped write applies to. One-off events and `scope=all` act on the whole event. */
   function resolveScope(e: EventRecord, query: unknown): Scope {
@@ -328,13 +335,19 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const occurrence = valid ? findOccurrence(e, occurrenceStart, household) : null;
     if (!occurrence) throw badRequest('That is not one of the dates of this repeating event');
     if (scope === 'following') {
-      // "This and following" from the first live date is simply the whole series.
+      // "This and following" from the first live date is the whole series.
       const startFloat = startFloatOf(e, household);
-      const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
+      const excluded = new Set(e.exdates.map((x) => ruleFloatOf(e, x, household)));
       const anyBefore = expand(e.rrule, startFloat, startFloat, occurrence.float - 1, undefined, e.countBound).some((f) => !excluded.has(f));
-      if (!anyBefore) return { kind: 'all' };
+      if (!anyBefore) return occurrence.float > startFloat ? { kind: 'all', from: occurrence } : { kind: 'all' };
     }
     return { kind: scope, occurrence };
+  }
+
+  /** A series as it carries on from one of its dates: what has been used of a COUNT, and excluded before it, goes. */
+  function startingAt(e: EventRecord, occ: Occurrence): EventRecord {
+    const used = countBefore(e.rrule!, startFloatOf(e, tz()), occ.float);
+    return { ...e, start: occ.start, end: occ.end, rrule: continueRule(e.rrule!, used), exdates: e.exdates.filter((x) => !earlier(e.allDay, x, occ.start)) };
   }
 
   /** A local, editable event by id — or the right refusal. */
@@ -370,6 +383,17 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return fmt.format(new Date(e.start));
   }
 
+  /** When each child's last few notifications about events went out. */
+  const announced = new Map<ID, number[]>();
+  function mayAnnounce(actorId: ID): boolean {
+    if (app.listMembers().find((m) => m.id === actorId)?.role !== 'child') return true;
+    const now = Date.now();
+    const recent = (announced.get(actorId) ?? []).filter((t) => now - t < 3_600_000);
+    const ok = recent.length < ANNOUNCEMENTS_PER_HOUR;
+    announced.set(actorId, ok ? [...recent, now] : recent);
+    return ok;
+  }
+
   /** Tell the other people on an event that it is new or has moved. Never throws. */
   function announce(kind: 'created' | 'moved', e: CalendarEvent, actorId: ID | null): void {
     try {
@@ -380,6 +404,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       if (!e.rrule && endMs < Date.now()) return;
       const notify = app.services.notify;
       if (!notify) return;
+      if (actorId && !mayAnnounce(actorId)) return;
       const actor = actorId ? app.listMembers().find((m) => m.id === actorId)?.name : undefined;
       const when = whenText(e);
       const place = e.location ? ` · ${e.location}` : '';
@@ -431,7 +456,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return out;
   }
 
-  function occurrences(from: string, to: string, opts: { memberId?: string; categoryId?: string; clamp?: boolean } = {}): EventOccurrence[] {
+  function occurrences(from: string, to: string, opts: { memberId?: string; categoryId?: string; clamp?: boolean; anyBirthYear?: boolean } = {}): EventOccurrence[] {
     const household = tz();
     const range = parseRange(household, from, to, opts.clamp ?? false);
     const stored = store.eventsInWindow(range.fromMs, range.toMs);
@@ -439,7 +464,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const members = app.listMembers();
     if (members.some((m) => m.birthday)) {
       const birthdayCategory = store.birthdayCategoryId();
-      if (!opts.categoryId || opts.categoryId === birthdayCategory) list.push(...birthdayOccurrences(members, birthdayCategory, range));
+      if (!opts.categoryId || opts.categoryId === birthdayCategory) list.push(...birthdayOccurrences(members, birthdayCategory, range, opts.anyBirthYear));
     }
     list = sharedAlbums(liveMembers(list));
     // An event with nobody named on it is for the whole family, so it matches any member.
@@ -479,10 +504,27 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
 
   app.get('/api/events', async (req): Promise<EventOccurrence[]> => {
     const query = parse(rangeQuery, req.query);
-    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId }).map((o) => forViewer(req, o));
+    // A wall display is shown a birthday in every year asked for, so where they begin does not give the year of birth.
+    const anyBirthYear = req.auth?.role === 'display';
+    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId, anyBirthYear }).map((o) => forViewer(req, o));
   });
 
-  app.get<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
+  /** The date a repeat is on next, or its last once it has finished: what to show when no date was asked for. */
+  function nextStart(e: EventRecord): string | undefined {
+    if (!e.rrule) return undefined;
+    const household = tz();
+    const today = localDate(household);
+    const [next] = occurrencesOf(e, parseRange(household, today, addDays(today, 5 * 365)), household, 1);
+    if (next) return next.occurrenceStart;
+    const last = lastOccurrence(e.rrule, startFloatOf(e, household), e.countBound);
+    if (last === null) return undefined;
+    // A few dates at the very end may have been taken out, so look back over the last year or so of them.
+    const end = floatToDate(last) < today ? floatToDate(last) : today;
+    const from = addDays(end, -400);
+    return occurrencesOf(e, parseRange(household, from < FIRST_CALENDAR_DAY ? FIRST_CALENDAR_DAY : from, end), household).at(-1)?.occurrenceStart;
+  }
+
+  app.get<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent & { nextStart?: string }> => {
     const { id } = req.params;
     if (isBirthdayId(id)) {
       const member = app.listMembers().find((m) => m.id === id.slice(BIRTHDAY_PREFIX.length));
@@ -494,7 +536,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     }
     const e = store.event(id);
     if (!e) throw notFound('No such event');
-    return forViewer(req, present(e));
+    return { ...forViewer(req, present(e)), nextStart: nextStart(e) };
   });
 
   /* ─────────────────────────────── Writes ───────────────────────────── */
@@ -550,16 +592,22 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const household = tz();
     const actor = req.auth!.memberId;
     const now = nowIso();
+    // A series carries on from a time that exists on that day, so that it keeps its hour.
+    const onward = scope.kind === 'all' ? scope.from : scope.kind === 'following' ? scope.occurrence : undefined;
+    if (onward && !current.allDay && floatOf(current, onward.start, household) !== onward.float) {
+      throw badRequest('The clocks go forward that day. To change this and later dates, start from the next date.');
+    }
 
     if (scope.kind === 'all') {
-      const next = merge(current, patch, now);
+      const base = scope.from ? startingAt(current, scope.from) : current;
+      const next = merge(base, patch, now);
       next.updatedAt = now;
       store.saveEvent(next, household);
       app.bus.publish('events');
       hooks.emit([{ kind: 'saved', event: next, previous: current }]);
-      platform.updated(req, current, next);
+      platform.updated(req, { ...current, start: base.start, end: base.end }, next);
       const result = present(next);
-      if (timeChanged(current, next)) announce('moved', result, actor);
+      if (timeChanged(base, next)) announce('moved', result, actor);
       return forViewer(req, result);
     }
 
@@ -573,7 +621,8 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
         { ...patch, rrule: null },
         now,
       );
-      Object.assign(detached, { seriesId: current.id, seriesStart: occ.start, createdBy: actor, createdAt: now, updatedAt: now });
+      // Who made it does not change with the split: that decides what a child may change (the activity log says who did this).
+      Object.assign(detached, { seriesId: current.id, seriesStart: occ.start, createdBy: current.createdBy, createdAt: now, updatedAt: now });
       const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
       store.transaction(() => {
         store.saveEvent(master, household);
@@ -591,22 +640,17 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     }
 
     // This and following: end the old series the day before, start a new one here.
-    const used = countBefore(current.rrule!, startFloatOf(current, household), occ.float);
     const next = merge(
       {
-        ...current,
+        ...startingAt(current, occ),
         id: newId(),
-        start: occ.start,
-        end: occ.end,
-        rrule: continueRule(current.rrule!, used),
-        exdates: current.exdates.filter((x) => !earlier(current.allDay, x, occ.start)),
         uid: null,
         booking: null, // stays with the series it was made for, unless a new one is given here
       },
       patch,
       now,
     );
-    Object.assign(next, { seriesId: null, seriesStart: null, createdBy: actor, createdAt: now, updatedAt: now });
+    Object.assign(next, { seriesId: null, seriesStart: null, createdBy: current.createdBy, createdAt: now, updatedAt: now });
     const master: EventRecord = {
       ...current,
       rrule: truncateBefore(current.rrule!, occ.float),
@@ -639,39 +683,77 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
 
     const changes: LocalEventChange[] = [];
     let removed: EventRecord[] | null = null;
-    let removedDetached: EventRecord[] = [];
-    const removeAll = () => {
-      removed = store.detached(current.id);
-      changes.push({ kind: 'deleted', event: current }, ...removed.map((event): LocalEventChange => ({ kind: 'deleted', event })));
+    /** Changed dates that carry on as events of their own when their series goes. */
+    let released: EventRecord[] = [];
+    let taken: { which: 'one' | 'following'; from: string; detached: EventRecord[] } | null = null;
+    // A group booking is money: a child's delete never takes one away.
+    const booked = (e: EventRecord): boolean => req.auth!.role === 'child' && e.booking !== null;
+    // A child's delete of a series leaves the changed dates they could not delete one by one.
+    const mayNot = (d: EventRecord): boolean => !mayDeleteEvent(d, req.auth!) || booked(d);
+
+    /** Remove the series and its changed dates, except `kept`. False, with nothing done, when one of those needs it. */
+    const removeSeries = (kept: EventRecord[]): boolean => {
+      if (kept.some((d) => hooks.holdsSeries(d.id))) return false;
+      if (booked(current)) throw forbidden('This has a group booking, so only a grown-up can delete it');
+      const stay = new Set(kept.map((d) => d.id));
+      const gone = store.detached(current.id).filter((d) => !stay.has(d.id));
+      removed = gone;
+      released = kept;
+      changes.push({ kind: 'deleted', event: current }, ...gone.map((event): LocalEventChange => ({ kind: 'deleted', event })));
+      for (const d of kept) store.saveEvent({ ...d, seriesId: null, seriesStart: null }, household);
+      for (const d of gone) store.deleteEvent(d.id);
       store.deleteEvent(current.id);
-      store.deleteDetached(current.id);
+      return true;
     };
 
-    store.transaction(() => {
-      if (scope.kind === 'all') return removeAll();
-      const occ = scope.occurrence;
-      if (scope.kind === 'one') {
-        const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
-        // Removing the last remaining date removes the event.
-        if (!hasLiveOccurrence(master)) return removeAll();
-        changes.push({ kind: 'saved', event: master, previous: current });
-        return store.saveEvent(master, household);
-      }
+    /** End the series before `occ`, and remove the changed dates from then on. */
+    const endBefore = (occ: Occurrence): void => {
       const master: EventRecord = {
         ...current,
         rrule: truncateBefore(current.rrule!, occ.float),
         exdates: current.exdates.filter((x) => earlier(current.allDay, x, occ.start)),
         updatedAt: now,
       };
-      removedDetached = store.detached(current.id, occ.start);
-      changes.push({ kind: 'saved', event: master, previous: current }, ...removedDetached.map((event): LocalEventChange => ({ kind: 'deleted', event })));
+      const gone = store.detached(current.id, occ.start).filter((d) => !mayNot(d));
+      taken = { which: 'following', from: occ.start, detached: gone };
+      changes.push({ kind: 'saved', event: master, previous: current }, ...gone.map((event): LocalEventChange => ({ kind: 'deleted', event })));
       store.saveEvent(master, household);
-      store.deleteDetached(current.id, occ.start);
+      for (const d of gone) store.deleteEvent(d.id);
+    };
+
+    store.transaction(() => {
+      if (scope.kind === 'one') {
+        const occ = scope.occurrence;
+        const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
+        // Removing the last of the series' own dates removes the series. Dates changed on their own stay.
+        if (!hasLiveOccurrence(master) && removeSeries(store.detached(current.id))) return;
+        taken = { which: 'one', from: occ.start, detached: [] };
+        changes.push({ kind: 'saved', event: master, previous: current });
+        store.saveEvent(master, household);
+      } else if (scope.kind === 'following') {
+        endBefore(scope.occurrence);
+      } else {
+        const chosen = scope.kind === 'all' ? scope.from : undefined;
+        const from = chosen?.start;
+        const kept = store.detached(current.id).filter((d) => mayNot(d) || (from !== undefined && earlier(current.allDay, d.seriesStart!, from)));
+        if (!removeSeries(kept)) {
+          endBefore(chosen ?? { start: current.start, end: current.end, float: startFloatOf(current, household) });
+          return;
+        }
+        // The last changed date of a series with none of its own left takes the empty series with it.
+        const series = current.seriesId ? store.event(current.seriesId) : null;
+        if (series?.rrule && !booked(series) && !hasLiveOccurrence(series) && store.detached(series.id).length === 0) {
+          changes.push({ kind: 'deleted', event: series });
+          store.deleteEvent(series.id);
+        }
+      }
     });
     hooks.emit(changes);
+    // Set inside the transaction above, which the compiler does not follow.
+    const dates = taken as { which: 'one' | 'following'; from: string; detached: EventRecord[] } | null;
     let trashId: ID | null = null;
-    if (removed) trashId = platform.deleted(req, current, removed);
-    else if (scope.kind !== 'all') trashId = platform.removedDates(req, current, scope.kind, scope.occurrence.start, removedDetached);
+    if (removed) trashId = platform.deleted(req, current, removed, released);
+    else if (dates) trashId = platform.removedDates(req, current, dates.which, dates.from, dates.detached);
     app.bus.publish('events');
     return { ok: true, trashId };
   });

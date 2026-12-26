@@ -11,6 +11,7 @@ import { useClaimWish, useDeleteWish, useOccasions, useSaveWish, useUnclaimWish,
 import { STATUS, WANT, mediumDate, parseMoney, pounds } from './format';
 import { Choice, FormError, Group, LoadError, MoneyInput, Pill, Tabs } from './parts';
 import { safeHref } from '../../lib/safeLink';
+import { isRefusal } from '../../lib/api';
 
 type WishTarget = { item?: WishlistItem; memberId: ID } | null;
 
@@ -279,7 +280,7 @@ export function WishlistsPage() {
       <Tabs />
       {query.isPending ? (
         <LoadingBlock label="Fetching the wishlists…" />
-      ) : query.isError || !current ? (
+      ) : !current || isRefusal(query.error) ? (
         <LoadError what="the wishlists" onRetry={() => void query.refetch()} />
       ) : (
         <>

@@ -13,13 +13,22 @@ const ENDPOINT = 'https://app.ticketmaster.com/discovery/v2/events.json';
 const PAGE_SIZE = 200;
 const MAX_PAGES = 5;
 
+/** The circle asked for. Two decimal places (about 1 km): the radius is kilometres wide, so the exact home is not needed. */
+function searchArea(ctx: SourceContext): { latitude: number; longitude: number; radiusKm: number } {
+  return {
+    latitude: Number(ctx.home!.latitude.toFixed(2)),
+    longitude: Number(ctx.home!.longitude.toFixed(2)),
+    radiusKm: Math.min(19999, Math.max(1, Math.round(ctx.radiusKm))),
+  };
+}
+
 export function buildTmUrl(ctx: SourceContext, page: number): string {
   const end = new Date(zonedToUtc(ctx.timezone, addDays(ctx.window.to, 1), '00:00').getTime() - 1000);
+  const area = searchArea(ctx);
   const params = new URLSearchParams({
     apikey: ctx.key ?? '',
-    // Two decimal places (about 1 km): the search radius is kilometres wide, so the exact home location is not needed.
-    latlong: `${ctx.home!.latitude.toFixed(2)},${ctx.home!.longitude.toFixed(2)}`,
-    radius: String(Math.min(19999, Math.max(1, Math.round(ctx.radiusKm)))),
+    latlong: `${area.latitude.toFixed(2)},${area.longitude.toFixed(2)}`,
+    radius: String(area.radiusKm),
     unit: 'km',
     startDateTime: tmDateTime(zonedToUtc(ctx.timezone, ctx.window.from, '00:00')),
     endDateTime: tmDateTime(end),
@@ -110,6 +119,6 @@ export const ticketmaster: SourceAdapter<SourcedEvent> = {
       if (page + 1 >= totalPages) break;
       if (page + 1 === MAX_PAGES) complete = false;
     }
-    return { items, complete };
+    return { items, complete, area: searchArea(ctx) };
   },
 };

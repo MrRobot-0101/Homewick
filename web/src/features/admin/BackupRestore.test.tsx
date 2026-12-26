@@ -18,7 +18,7 @@ vi.mock('../../ui', async (original) => ({
 }));
 
 import { ApiRequestError } from '../../lib/api';
-import { RestoreButton } from './BackupsSection';
+import { commandFor, RestoreButton } from './BackupsSection';
 
 const backup = { name: 'homewick-backup-2026-12-07-023112', startedAt: '2026-12-07T02:31:12.000Z', protection: 'no' } as BackupRun;
 const overview = { running: null, managed: null, homeRestore: { restoresPerDay: 3, restoresUsed: 0, keepDays: 7 } } as unknown as BackupOverview;
@@ -44,4 +44,14 @@ it('asks before restoring a backup that is no longer protected, and sends the ye
   expect(seen.errors).toEqual([]);
   await restore.mutationFn({ unprotected: true });
   expect(seen.post).toHaveBeenCalledWith('/api/admin/backups/restore', { name: backup.name, parentPin: '123456', unprotected: true });
+});
+
+it('puts only a plain folder name into the commands to copy', () => {
+  const template = "node src/cli.ts restore '/data/backups'/{backup}";
+  for (const name of [backup.name!, 'homewick-backup-2026-12-07-023112-2', 'hearth-backup-before_move.old']) {
+    expect(commandFor(template, name)).toBe(`node src/cli.ts restore '/data/backups'/${name}`);
+  }
+  for (const name of ['homewick-backup-2026 copy', "homewick-backup-Sam's", 'homewick-backup-$1', 'homewick-backup-a;b', 'homewick-backup-a&b']) {
+    expect(commandFor(template, name), name).toBeNull();
+  }
 });

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, Trash2 } from 'lucide-react';
 import type { DeletedItem } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Button, EmptyState, LoadingBlock, confirmDialog, toast, toastError } from '../../ui';
@@ -68,7 +68,7 @@ export function RecentlyDeleted() {
   };
 
   if (q.isLoading) return <LoadingBlock label="Loading…" />;
-  if (q.isError) {
+  if (readFailed(q)) {
     return (
       <EmptyState
         icon={<Trash2 size={28} />}

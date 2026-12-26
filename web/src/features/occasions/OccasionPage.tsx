@@ -13,6 +13,7 @@ import { GiftRow } from './GiftRow';
 import { NotesSection } from './NotesSection';
 import { OccasionEditor, type OccasionEditorTarget } from './OccasionEditor';
 import { BudgetBar, IconTile, MoneyInput, Tabs } from './parts';
+import { isRefusal } from '../../lib/api';
 
 interface BudgetTarget {
   recipient: GiftRecipient | null;
@@ -238,7 +239,7 @@ export function OccasionPage() {
       </Page>
     );
   }
-  if (query.isError || !query.data) {
+  if (!query.data || isRefusal(query.error)) {
     return (
       <Page className="occ">
         {back}

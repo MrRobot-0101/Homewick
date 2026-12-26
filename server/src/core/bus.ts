@@ -79,6 +79,7 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
   /** When each topic last changed, on a clock that is never put right. */
   const changedAt = new Map<Topic, number>();
   let heartbeat: NodeJS.Timeout | null = null;
+  let closed = false;
   /** Streams one session may hold open at once (tabs on one device); the oldest is closed beyond this. */
   const MAX_PER_SESSION = 6;
   const drop = (c: FastifyReply) => {
@@ -123,6 +124,8 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
     attach(app) {
       app.get('/api/stream', (req, reply) => {
         startEventStream(req, reply);
+        // Asked for while the server is stopping: ended at once, so that stopping does not wait for it.
+        if (closed) return void reply.raw.end();
         const sessionId = req.auth?.sessionId ?? null;
         if (sessionId) {
           const mine = [...clients].filter(([, w]) => w.sessionId === sessionId).map(([c]) => c);
@@ -153,6 +156,7 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
       heartbeat.unref();
     },
     close() {
+      closed = true;
       if (heartbeat) clearInterval(heartbeat);
       for (const c of [...clients.keys()]) drop(c);
     },

@@ -21,6 +21,8 @@ export const SHARE_LANDING_PATH = '/photos?shared=1';
 export const API_CACHE = 'homewick-api';
 /** On an answer from API_CACHE: when that copy was saved (epoch ms). An answer straight from the server never has it. */
 export const SAVED_AT_HEADER = 'X-Homewick-Saved-At';
+/** Page → worker, on a read: the kept copy is older than a change made here, so wait longer for the server before using it. */
+export const WAIT_FOR_SERVER_HEADER = 'X-Homewick-Wait-For-Server';
 /** Photo renditions. */
 export const MEDIA_CACHE = 'homewick-media';
 /** The caches' names before 0.8.7. They may hold a signed-in person's answers and photos, so they are deleted. */

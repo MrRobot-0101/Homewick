@@ -8,7 +8,7 @@ import type { AuthStatus, DeviceRequestResult, DeviceSession, DisplayInfo, Displ
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
-import { createResetLink, isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
+import { createResetLink, hashPin, isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
 import { plusLicence, TEST_KEYS } from '../test/licence-fixtures.js';
 
 // Every PIN check is a deliberate scrypt hash, so these tests are slower than most.
@@ -191,6 +191,18 @@ describe('PINs', () => {
       expect(isWeakPin(pin), pin).toBe(true);
     }
     for (const pin of [TEST_PIN, '7316', '50918', '284619', '9035']) expect(isWeakPin(pin), pin).toBe(false);
+  });
+
+  it('tells two names apart only by what shows', async () => {
+    await t.addMember({ name: 'Mum', role: 'adult' });
+    const add = (name: string) => t.api('POST', '/api/members', { name, role: 'child', parentPin: TEST_PIN });
+    // A space of no width, a soft hyphen, wide letters, a no-break space at the end.
+    for (const name of ['Mum\u200b', 'M\u00adum', '\uff2d\uff55\uff4d', 'mum\u00a0']) expect((await add(name)).body.error, JSON.stringify(name)).toBe('name_taken');
+    expect((await add('\u200b')).status).toBe(400);
+    const two = await add('Mary Jane');
+    expect((await add('Mary   Jane')).body.error).toBe('name_taken');
+    expect((await t.api('PATCH', `/api/members/${two.body.id}`, { name: 'Mu\u200dm' })).body.error).toBe('name_taken');
+    expect((await add('Mum B')).status).toBe(200);
   });
 
   it('first-run setup needs the admin’s PIN, and a good one', async () => {
@@ -743,6 +755,8 @@ describe('step-up on a wall display', () => {
       return who;
     });
     app.post('/api/test/anyone', { config: { displayWritable: true } }, async (req) => requireStepUp(req));
+    // An everyday tick: it does not ask who it is.
+    app.post('/api/test/tick', { config: { displayWritable: true } }, async () => ({ ok: true }));
     const setup = await call(app, null, 'POST', '/api/auth/setup', { householdName: 'H', member: { name: 'Alex', pin: TEST_PIN } });
     admin = setup.cookie;
     adminId = setup.body.member.id;
@@ -760,6 +774,21 @@ describe('step-up on a wall display', () => {
     return { cookie, id: links.find((l) => l.name === name)!.id };
   }
   const stepUp = (cookie: string, memberId: string, pin: string) => call<StepUpGrant & { error?: string }>(app, cookie, 'POST', '/api/auth/step-up', { memberId, pin });
+
+  it('a grown-up whose PIN must be replaced cannot confirm anything, as on their own phone', async () => {
+    const hall = await pair('Hall');
+    const good = await stepUp(hall.cookie, adminId, TEST_PIN);
+    // Confirmed a moment before the PIN was found too weak (on another device).
+    app.db.prepare("UPDATE members SET pin_status = 'weak' WHERE id = ?").run(adminId);
+    const held = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-homewick-step-up': good.body.token });
+    expect(held.body.error).toBe('pin_update_required');
+    // A PIN that is too short is found when it is typed, so nothing is confirmed.
+    app.db.prepare("UPDATE members SET pin_hash = ?, pin_status = 'legacy' WHERE id = ?").run(hashPin('4826'), adminId);
+    const res = await stepUp(hall.cookie, adminId, '4826');
+    expect([res.status, res.body.error]).toEqual([403, 'pin_update_required']);
+    expect(res.body.token).toBeUndefined();
+    expect(seen).toEqual([]);
+  });
 
   it('needs a PIN, works once, for one person, on the display that asked', async () => {
     const hall = await pair('Hall');
@@ -840,6 +869,28 @@ describe('step-up on a wall display', () => {
     await call(app, admin, 'PATCH', `/api/auth/display-links/${hall.id}`, { config: { allowStepUp: false } });
     expect((await stepUp(hall.cookie, adminId, TEST_PIN)).body.error).toBe('step_up_off');
     expect((await call(app, hall.cookie, 'POST', '/api/test/medicine')).body.error).toBe('step_up_off');
+  });
+
+  it('on a look-only display one PIN entry is good for one change, whatever the change', async () => {
+    const hall = await pair();
+    await call(app, admin, 'PATCH', `/api/auth/display-links/${hall.id}`, { config: { allowTicks: false } });
+    const headers = { 'x-homewick-step-up': (await stepUp(hall.cookie, adminId, TEST_PIN)).body.token };
+    expect((await call(app, hall.cookie, 'POST', '/api/test/tick', undefined, headers)).status).toBe(200);
+    for (const url of ['/api/test/tick', '/api/test/anyone']) {
+      expect((await call(app, hall.cookie, 'POST', url, undefined, headers)).body.error, url).toBe('display_look_only');
+    }
+    const again = { 'x-homewick-step-up': (await stepUp(hall.cookie, adminId, TEST_PIN)).body.token };
+    expect((await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, again)).body).toMatchObject({ memberId: adminId, viaDisplay: true });
+    expect((await call(app, hall.cookie, 'POST', '/api/test/tick', undefined, again)).body.error).toBe('display_look_only');
+  });
+
+  it('an action confirmed before a PIN change can no longer be done', async () => {
+    const hall = await pair();
+    const grant = await stepUp(hall.cookie, adminId, TEST_PIN);
+    expect((await call(app, admin, 'PATCH', `/api/members/${adminId}`, { pin: '739104', currentPin: TEST_PIN })).status).toBe(200);
+    const late = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-homewick-step-up': grant.body.token });
+    expect(late.body.error).toBe('step_up_required');
+    expect(seen).toHaveLength(0);
   });
 
   it('a look-only display still takes an action someone has entered their PIN for', async () => {
@@ -944,6 +995,44 @@ describe('a change is checked again once its body has arrived', () => {
   });
 });
 
+describe('birthdays of the family', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    t = await createTestApp();
+  });
+  afterEach(() => t.close());
+
+  it('open screens read the calendar, Occasions and what is coming up again when one changes', async () => {
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const told = () => {
+      const topics = publish.mock.calls.map((c) => c[0]).filter((x) => x === 'events' || x === 'occasions' || x === 'agenda');
+      publish.mockClear();
+      return topics.sort();
+    };
+    const all = ['agenda', 'events', 'occasions'];
+    const change = (id: string, body: object) => t.api('PATCH', `/api/members/${id}`, body);
+
+    const sam = await t.api('POST', '/api/members', { name: 'Sam', role: 'child', birthday: '2015-06-10', parentPin: TEST_PIN });
+    expect(told()).toEqual(all);
+    expect((await change(sam.body.id, { name: 'Sammy' })).status).toBe(200);
+    expect(told()).toEqual(all);
+    await change(sam.body.id, { birthday: '2015-06-11' });
+    expect(told()).toEqual(all);
+    await change(sam.body.id, { birthday: null });
+    expect(told()).toEqual(all);
+    // Nothing on the calendar changes for these.
+    await change(sam.body.id, { name: 'Sam' });
+    await change(sam.body.id, { color: '#2F7F86', birthday: null });
+    await t.api('POST', '/api/members', { name: 'Ann', role: 'child', parentPin: TEST_PIN });
+    expect(told()).toEqual([]);
+
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    told();
+    await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Bo', birthday: '2016-01-02' }, replaceSession: true });
+    expect(told()).toEqual(all);
+  });
+});
+
 describe('links made by an admin, or for an old PIN, stop working', () => {
   let t: TestApp;
   let kim: { member: Member; cookie: string };
@@ -973,6 +1062,30 @@ describe('links made by an admin, or for an old PIN, stop working', () => {
     await setRole(kim.member.id, 'admin');
     expect(await opens(someone)).toBe(410);
     expect(await opens(alexs)).toBe(200);
+  });
+
+  it('when the role of the person they are for changes', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+    const forKit = await reset(t.cookie, kit.member.id);
+    const signIn = (await call<{ code: string }>(t.app, t.cookie, 'POST', '/api/auth/invites', { memberId: kit.member.id, parentPin: TEST_PIN })).body.code;
+    expect((await setRole(kit.member.id, 'adult')).status).toBe(200);
+    expect(await opens(forKit)).toBe(410);
+    expect(await opens(signIn)).toBe(410);
+    expect((await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: forKit, pin: '739104' })).status).toBe(410);
+    // A link made for the new role works.
+    expect(await opens(await reset(t.cookie, kit.member.id))).toBe(200);
+  });
+
+  it('a recovery link is only good while the person is an admin', async () => {
+    const link = createResetLink(t.app.db, kim.member.id, 'http://localhost', 'recovery').code;
+    expect(await opens(link)).toBe(200);
+    // A link still stored for someone whose role has changed.
+    t.app.db.prepare("UPDATE members SET role = 'adult' WHERE id = ?").run(kim.member.id);
+    expect(await opens(link)).toBe(410);
+    const res = await call(t.app, null, 'POST', '/api/auth/join', { code: link, pin: '739104' });
+    expect(res.status).toBe(410);
+    expect(res.cookie).not.toContain('homewick_device');
   });
 
   it('when their maker is removed; a link from the server’s command line is not tied to anyone', async () => {

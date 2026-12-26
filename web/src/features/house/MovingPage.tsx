@@ -11,6 +11,7 @@ import { Button, Card, Checkbox, EmptyState, Field, IconButton, LoadingBlock, Mo
 import { houseApi, useAct, useMoving, useMovingFamily } from './api';
 import { QUOTE_JOBS, inDays, longDate, money, orNull, quoteJobMeta, shortDate, stageTitle, timeLeft } from './format';
 import { DateField, FieldRow, HousePage, IconTile, LoadError, NotesField, Pill, Progress, SelectField, SheetFooter, Stat, TextField, useFields, type Tone } from './parts';
+import { isRefusal } from '../../lib/api';
 
 const STAGES: MoveStage[] = ['legal', 'ready', 'day', 'after'];
 
@@ -487,7 +488,7 @@ export function MovingPage() {
     >
       {query.isPending ? (
         <LoadingBlock label="Loading the move…" />
-      ) : query.isError || !state ? (
+      ) : !state || isRefusal(query.error) ? (
         <LoadError what="the move" error={query.error} onRetry={() => void query.refetch()} />
       ) : !move ? (
         <>

@@ -4,13 +4,13 @@ import { ArrowRight, CalendarClock, Undo2 } from 'lucide-react';
 import type { Bin, BinCollection, BinOverride, Holiday, ID, IsoDate } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { Button, Field, IconButton, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../../ui';
-import { collectionDates } from './binSchedule';
+import { binMoved, collectionDates } from './binSchedule';
 import { OVERRIDES_KEY } from './data';
 import { BinSwatch, Callout, Panel } from './parts';
 import { addDaysIso, fmtDay, fmtLongDay, isIsoDate, todayIso } from './util';
 import { pathId } from '../../../lib/apiPath';
 
-const listNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export const listNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** Heads-up about bank holidays in the coming weeks, noting any collection that lands on one. */
 export function BankHolidayNotice({ holidays, upcoming, canEdit }: { holidays: Holiday[]; upcoming: BinCollection[]; canEdit: boolean }) {
@@ -21,10 +21,11 @@ export function BankHolidayNotice({ holidays, upcoming, canEdit }: { holidays: H
       <ul className="hs-holidaynotes">
         {holidays.map((h) => {
           const clash = byDate.get(h.date);
+          const usual = clash?.bins.filter((b) => !binMoved(clash, b.id)) ?? [];
           return (
             <li key={`${h.date}-${h.name}`}>
               <strong>{h.name}</strong>, {fmtDay(h.date)}
-              {clash && !clash.moved && clash.bins.length > 0 && <> — {listNames(clash.bins.map((b) => b.name))} would normally go out that day</>}
+              {usual.length > 0 && <> — {listNames(usual.map((b) => b.name))} would normally go out that day</>}
             </li>
           );
         })}

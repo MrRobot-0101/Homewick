@@ -1,5 +1,9 @@
 import type { ApiError } from '@homewick/shared';
-import { noteAnswer, savedAtOf } from './freshness';
+import { WAIT_FOR_SERVER_HEADER } from '../pwa/shared';
+import { behindOwnChange, noteAnswer, noteChange, savedAtOf } from './freshness';
+
+/** Sent by the app itself in the background: they change nothing that is on screen. */
+const BACKGROUND_WRITES = /^\/api\/(location$|push\/)/;
 
 export class ApiRequestError extends Error {
   constructor(
@@ -12,6 +16,15 @@ export class ApiRequestError extends Error {
     super(message);
   }
 }
+
+/**
+ * Homewick's own answer that this may not be read (signed out, not theirs, gone): what is on screen for it has to go.
+ * A read that fails any other way (no connection, a server in trouble, a proxy's own page) says nothing of the kind.
+ */
+export const isRefusal = (error: unknown): boolean => error instanceof ApiRequestError && [401, 402, 403, 404, 410].includes(error.status) && error.code !== 'error';
+
+/** Whether an error belongs where a read's answer would be. A later read that fails leaves what is already on screen. */
+export const readFailed = (q: { isError: boolean; data: unknown; error: unknown }): boolean => q.isError && (q.data === undefined || isRefusal(q.error));
 
 /** Extra options for the offline outbox (lib/outbox): its request id header, and a time limit. */
 export interface RequestOptions {
@@ -51,6 +64,11 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     throw new ApiRequestError(0, 'offline', "Can't reach Homewick — check your connection");
   }
   clearTimeout(stop);
+  if (method !== 'GET' && res.ok && !BACKGROUND_WRITES.test(path)) noteChange(path);
+  // A slow connection was answered from a copy saved before that change: ask again, and wait longer this time.
+  if (method === 'GET' && res.ok && !opts.headers?.[WAIT_FOR_SERVER_HEADER] && behindOwnChange(path, savedAtOf(res.headers))) {
+    return request<T>(method, path, body, { ...opts, headers: { ...opts.headers, [WAIT_FOR_SERVER_HEADER]: '1' } });
+  }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let data: unknown = undefined;

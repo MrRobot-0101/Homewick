@@ -10,6 +10,7 @@
  * Nothing here invents a venue, price, distance or time. A missing value stays missing.
  */
 import type { LocalEvent } from '@homewick/shared';
+import { addDays } from '../../../core/util.js';
 import { CATALOGUE } from '../catalogue.js';
 import { DEFAULT_MINUTES, type PlaceExtras, type PlacePrice, type PlaceRights, type PlannerPlace } from './model.js';
 
@@ -93,15 +94,21 @@ const clean = (s: string, max = 200): string => s.replace(/[\u0000-\u001f\u007f]
 
 function defaultMinutes(categories: string[]): { min: number; max: number; basis: 'category-default' } {
   for (const c of categories) {
-    const d = DEFAULT_MINUTES[c];
+    const d = Object.hasOwn(DEFAULT_MINUTES, c) ? DEFAULT_MINUTES[c] : undefined;
     if (d) return { min: d[0], max: d[1], basis: 'category-default' };
   }
   return { min: 60, max: 120, basis: 'category-default' };
 }
 
+const isTime = (v: unknown): boolean => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const textOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
 /** Validates loosely and converts. Returns null for anything malformed (provider data is untrusted). */
 export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, now: Date): PlannerPlace | null {
-  if (!item || typeof item.id !== 'string' || typeof item.name !== 'string' || !item.location) return null;
+  if (!item || typeof item.id !== 'string' || typeof item.name !== 'string' || typeof item.provider !== 'string' || !item.location) return null;
+  // An event needs times that can be read, and a status or season dates that are not words are not guessed at.
+  if (item.type === 'event' && (!isTime(item.start) || (item.end != null && !isTime(item.end)))) return null;
+  if ([item.status, item.fromDate, item.toDate].some((v) => v != null && typeof v !== 'string')) return null;
   const { lat, lon } = item.location;
   if (typeof lat !== 'number' || typeof lon !== 'number' || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const categories = Array.isArray(item.categories) ? item.categories.filter((c) => typeof c === 'string').slice(0, 12) : [];
@@ -125,10 +132,10 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     latitude: lat,
     longitude: lon,
     accuracy: item.location.accuracy ?? 'approximate',
-    town: item.location.town ? clean(item.location.town, 100) : null,
+    town: typeof item.location.town === 'string' && item.location.town ? clean(item.location.town, 100) : null,
     openingHours: typeof item.openingHours === 'string' ? item.openingHours.slice(0, 255) : null,
     seasonalMonths: Array.isArray(item.seasonalMonths) ? item.seasonalMonths.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12) : null,
-    typicalMinutes: item.typicalMinutes && item.typicalMinutes.min > 0 && item.typicalMinutes.max >= item.typicalMinutes.min ? item.typicalMinutes : defaultMinutes(categories),
+    typicalMinutes: item.typicalMinutes && typeof item.typicalMinutes.min === 'number' && typeof item.typicalMinutes.max === 'number' && item.typicalMinutes.min > 0 && item.typicalMinutes.max >= item.typicalMinutes.min ? item.typicalMinutes : defaultMinutes(categories),
     indoor: typeof item.indoor === 'boolean' ? item.indoor : null,
     fee: item.fee ?? 'unknown',
     prices,
@@ -141,12 +148,12 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     evidenceUrl: https(item.evidenceUrl),
     status: item.status ?? 'open',
     rights,
-    lastCheckedAt: item.lastCheckedAt ?? null,
+    lastCheckedAt: textOrNull(item.lastCheckedAt),
     freshness: staleAfter ? (Date.parse(staleAfter) < now.getTime() ? 'stale' : 'fresh') : 'unknown',
     event:
-      item.type === 'event' && typeof item.start === 'string'
+      item.type === 'event'
         ? {
-            start: item.start,
+            start: item.start!,
             end: item.end ?? null,
             allDay: item.allDay === true,
             placeId: item.placeId ?? null,
@@ -170,7 +177,12 @@ const EVENT_CATEGORY_MAP: Record<string, string[]> = {
 export function fromLocalEvent(e: LocalEvent, rights: { ai: boolean; speech: boolean; attribution: string | null }): PlannerPlace | null {
   if (e.latitude === null || e.longitude === null) return null;
   const categories = [...new Set(e.categories.flatMap((c) => EVENT_CATEGORY_MAP[c] ?? []))];
-  const minutes = e.start && e.end && !e.allDay ? Math.max(30, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60_000)) : null;
+  // The listing's own length is one visit only when it starts and ends within the day (or runs on past midnight). A
+  // show from Saturday morning to Sunday afternoon is not one visit of thirty hours.
+  const length = e.start && e.end && !e.allDay ? Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60_000) : null;
+  const minutes = length !== null && (e.startDate === e.endDate || length <= 12 * 60) ? Math.max(30, length) : null;
+  // A few days, from a morning time to a later one: open between those times on each of them.
+  const daily = !e.allDay && !!e.startTime && !!e.endTime && e.startTime < e.endTime && e.endDate > e.startDate && e.endDate <= addDays(e.startDate, 2);
   const prices: PlacePrice[] = e.priceMin !== null && !e.free ? [{ amountMinor: Math.round(e.priceMin * 100), currency: e.currency, basis: 'person', evidence: 'provider', checkedAt: e.updatedAt }] : [];
   return {
     id: `event:${e.id}`,
@@ -183,7 +195,7 @@ export function fromLocalEvent(e: LocalEvent, rights: { ai: boolean; speech: boo
     longitude: e.longitude,
     accuracy: e.distanceApprox ? 'approximate' : 'exact',
     town: e.town || null,
-    openingHours: null,
+    openingHours: daily ? `Mo-Su ${e.startTime}-${e.endTime}` : null,
     seasonalMonths: null,
     typicalMinutes: minutes ? { min: minutes, max: minutes, basis: 'provider' } : defaultMinutes(categories),
     indoor: null,
@@ -200,7 +212,9 @@ export function fromLocalEvent(e: LocalEvent, rights: { ai: boolean; speech: boo
     rights: { attribution: rights.attribution, aiSummaries: rights.ai, spokenBriefings: rights.speech, cacheMaxMinutes: 360, redistribution: false },
     lastCheckedAt: e.updatedAt,
     freshness: 'fresh',
-    event: { start: e.start, end: e.end, allDay: e.allDay || !e.startTime, placeId: null, priceIncluded: false },
+    event: daily
+      ? { start: e.startDate, end: e.endDate, allDay: true, placeId: null, priceIncluded: false, daily }
+      : { start: e.start, end: e.end, allDay: e.allDay || !e.startTime, placeId: null, priceIncluded: false },
     season: null,
     description: null,
   };
@@ -221,8 +235,9 @@ export function atHomeIdeas(): PlannerPlace[] {
     town: null,
     openingHours: null,
     seasonalMonths: t.months ?? null,
+    yearly: t.window ?? null,
     typicalMinutes: t.time === 'evening' ? { min: 60, max: 120, basis: 'category-default' as const } : { min: 45, max: 120, basis: 'category-default' as const },
-    indoor: true,
+    indoor: t.setting !== 'outdoor',
     fee: 'free' as const,
     prices: [],
     dogs: 'yes' as const,
@@ -242,13 +257,16 @@ export function atHomeIdeas(): PlannerPlace[] {
   }));
 }
 
+/** The source named on a saved date idea. */
+export const DATE_IDEAS = 'Your date ideas';
+
 /** Saved ideas with no place data: offered only as leads ("From your bucket list"). */
 export function savedLeads(items: { id: string; title: string; from: 'bucket' | 'date-idea' }[]): PlannerPlace[] {
   return items.map((s) => ({
     ...atHomeIdeas()[0]!,
     id: `saved:${s.from}:${s.id}`,
     provider: 'household',
-    providerLabel: s.from === 'bucket' ? 'Your bucket list' : 'Your date ideas',
+    providerLabel: s.from === 'bucket' ? 'Your bucket list' : DATE_IDEAS,
     kind: 'lead' as const,
     name: clean(s.title, 120),
     categories: ['saved'],

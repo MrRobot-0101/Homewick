@@ -11,7 +11,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ID, Member, MedicineSettings } from '@homewick/shared';
 import type { NotificationAbout } from '../../core/notification-subjects.js';
-import { CATCH_UP_MINUTES, listText, minutesOf, possessive } from './logic.js';
+import { CATCH_UP_MINUTES, chaseAfter, listText, minutesOf, possessive } from './logic.js';
 import { isGrownUp, type MedicineRow, type MedicineStore } from './store.js';
 import { doseAbout, endOfDay, slotAbout, stockAbout } from './subjects.js';
 
@@ -133,11 +133,12 @@ export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
       for (const g of groups.values()) {
         if (!g.open.length) continue;
         const late = now - minutesOf(g.time);
+        const chase = chaseAfter(g.time, g.settings.followUpMinutes);
         const to = store.audience(g.member, g.open[0]);
         const keyed = (n: Notice): Notice => (g.own ? { ...n, dedupeKey: `${n.dedupeKey}:own` } : n);
-        if (late >= 0 && late < g.settings.followUpMinutes && late <= CATCH_UP_MINUTES) {
+        if (late >= 0 && late < chase && late <= CATCH_UP_MINUTES) {
           await send(keyed(dueNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today))));
-        } else if (late >= g.settings.followUpMinutes && late <= g.settings.followUpMinutes + CATCH_UP_MINUTES) {
+        } else if (late >= chase && late <= chase + CATCH_UP_MINUTES) {
           await send(keyed(followUpNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today))));
         }
       }

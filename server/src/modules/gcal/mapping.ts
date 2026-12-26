@@ -67,13 +67,15 @@ export function plainText(value: string): string {
     .replace(/\n{3,}/g, '\n\n');
 }
 
-/** "20261210T100000" / "20261210" → floating milliseconds; null when malformed. */
+/** "20261210T100000" / "20261210" → floating milliseconds; null when it is no real date in the years Homewick keeps. */
 function compactToFloat(value: string): { float: number; dateOnly: boolean; utc: boolean } | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value.trim());
   if (!m) return null;
   const dateOnly = m[4] === undefined;
-  const float = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), dateOnly ? 0 : Number(m[4]), dateOnly ? 0 : Number(m[5]), dateOnly ? 0 : Number(m[6]));
-  return Number.isNaN(float) ? null : { float, dateOnly, utc: m[7] === 'Z' };
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [hour, minute, second] = dateOnly ? [0, 0, 0] : [Number(m[4]), Number(m[5]), Number(m[6])];
+  if (!isValidIsoDate(`${m[1]}-${m[2]}-${m[3]}`) || hour > 23 || minute > 59 || second > 60) return null;
+  return { float: Date.UTC(year, month - 1, day, hour, minute, second), dateOnly, utc: m[7] === 'Z' };
 }
 
 /** The instant a Google date-time stands for (it normally carries an offset; if not, it is wall time in its zone). */

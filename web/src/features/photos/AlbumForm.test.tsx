@@ -58,6 +58,17 @@ async function open() {
   return { show, submit };
 }
 
+describe('a private album whose owner has left', () => {
+  it('has no switch for keeping locations', async () => {
+    const form = await open();
+    await act(async () => seen.switches['Private album']!(true));
+    expect(seen.switches).toHaveProperty('Keep where photos were taken');
+    delete seen.switches['Keep where photos were taken'];
+    await form.show(album({ private: true, ownerless: true }));
+    expect(seen.switches).not.toHaveProperty('Keep where photos were taken');
+  });
+});
+
 describe('saving an album that was changed on another screen', () => {
   it('sends only what was changed here, so it stays private', async () => {
     const form = await open();

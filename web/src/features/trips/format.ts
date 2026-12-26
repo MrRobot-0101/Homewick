@@ -11,6 +11,7 @@ import type {
   TripStatus,
   TripSummary,
 } from '@homewick/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseISO(value).getTime());
@@ -102,12 +103,10 @@ export function foreignMoney(amount: number, currency: string | null): string {
   }
 }
 
-/** Read a typed amount ("1,200.50", "£45"). Null when blank; NaN when it is not a number. */
+/** Read a typed amount ("1,200.50", "£45", "12,50" = 12.5). Null when blank; NaN when it is not a number. */
 export function parseAmount(text: string): number | null {
-  const cleaned = text.replace(/[£,\s]/g, '');
-  if (!cleaned) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n >= 0 ? n : Number.NaN;
+  const n = parseTypedNumber(text);
+  return n !== null && n < 0 ? Number.NaN : n;
 }
 
 export function deadlineLine(d: TripDeadline): string {

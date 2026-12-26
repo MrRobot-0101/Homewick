@@ -131,6 +131,9 @@ export function currentPosition(options: PositionOptions = {}): Promise<Geolocat
   });
 }
 
+/** The server throws away anything vaguer than this. */
+export const MAX_ACCURACY_M = 1_500;
+
 export function toLocationUpdate(pos: GeolocationPosition): LocationUpdate {
   const recorded = Number.isFinite(pos.timestamp) && pos.timestamp > 0 ? Math.min(pos.timestamp, Date.now()) : Date.now();
   return {

@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Check, ChevronDown, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { ID, PetDoseDue, PetFeed, PetWalkDue } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
-import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
+import { useMemberMap, useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, IconButton, toast } from '../../ui';
 import { petsApi, useFeedTick, usePetsAction, usePetsToday } from '../pets/api';
+import { confirmDoseDay } from '../pets/doses';
+import { doseSlot } from '../pets/format';
 import { HomeCard } from './parts';
 
 /** Things not due for a while are folded away behind "later today" so the card stays short. */
@@ -49,6 +52,8 @@ export function PetsCard({ now }: { now: Date }) {
   const q = usePetsToday();
   const feedTick = useFeedTick(me?.id ?? null);
   const act = usePetsAction();
+  const qc = useQueryClient();
+  const zone = useSettings()?.timezone;
   const [showLater, setShowLater] = useState(false);
 
   const data = q.data;
@@ -117,7 +122,11 @@ export function PetsCard({ now }: { now: Date }) {
     doneAt: d.givenAt,
     canMark: d.canMark,
     locked: 'Grown-ups only',
-    mark: () => act.mutate(() => petsApi.markGiven(d.medicationId, d.time ? { time: d.time } : {})),
+    mark: () =>
+      void confirmDoseDay(d, zone).then((ok) => {
+        if (ok) act.mutate(() => petsApi.markGiven(d.medicationId, doseSlot(d)));
+        else void qc.invalidateQueries({ queryKey: ['pets'] });
+      }),
     undo: d.canMark && d.doseId ? () => act.mutate(() => petsApi.undoGiven(d.doseId!)) : null,
   });
 

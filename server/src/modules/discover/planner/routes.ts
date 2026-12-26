@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CatalogueEventsStatus, ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
-import { badRequest, forbidden, isRealDay, notFound, parse } from '../../../core/util.js';
+import { badRequest, forbidden, httpError, isRealDay, notFound, parse } from '../../../core/util.js';
+import { createRateLimiter, GEOCODE_RATE_LIMIT } from '../../home/geocode.js';
 import type { EventService } from '../events/service.js';
 import type { ideaHistory } from '../preferences.js';
 import type { SourceRunner } from '../sources/runner.js';
@@ -34,8 +35,9 @@ export const requestSchema = z.object({
   guests: z.object({ adults: z.number().int().min(0).max(20), children: z.number().int().min(0).max(20), childAges: z.array(z.number().int().min(0).max(17)).max(20) }),
   budgetMinor: z.number().int().min(0).max(10_000_00).nullable(),
   maxTravelMinutes: z.number().int().min(5).max(240).nullable(),
-  transport: travel,
-  origin,
+  // null: back to the usual way of getting there, or back to home.
+  transport: travel.nullable(),
+  origin: origin.nullable(),
   meetArea: origin.nullable(),
   requirements,
   exclusions: z.array(z.string().max(80)).max(30),
@@ -83,7 +85,7 @@ const plannerSettings = z.object({
 const proactivePrefs = z.object({ frequency: z.enum(['off', 'weekly', 'fortnightly']), quietStart: clock, quietEnd: clock, muted: z.array(z.enum(['weekend', 'dry-spell', 'favourite-announced', 'saved-expiring', 'weather-backup'])), notify: z.boolean() }).partial();
 const feedbackSchema = z.object({
   outcome: z.enum(['went', 'didnt-go', 'cancelled']),
-  verdict: z.enum(['would-return', 'been-before', 'never-suggest-again', 'liked-it', 'not-for-us']).optional(),
+  verdict: z.enum(['would-return', 'been-before', 'never-suggest-again', 'liked-it', 'not-for-us']).nullable().optional(),
   reasons: z.array(z.enum(['too-expensive', 'too-far', 'too-busy', 'weather', 'too-tiring', 'not-our-thing', 'closed', 'other'])).max(8).optional(),
   memory: z.string().max(1000).optional(),
   albumId: z.string().max(40).nullable().optional(),
@@ -171,15 +173,18 @@ export function registerPlanner(
   });
 
   /** Approximate areas for "start from", "meet halfway" and a trip base: rounded to about 1 km, never stored as given. */
+  const allowAreaSearch = createRateLimiter(GEOCODE_RATE_LIMIT, 60_000);
   app.get('/api/discover/planner/areas', async (req) => {
-    viewer(req);
+    const v = viewer(req);
     const { q } = parse(z.object({ q: z.string().trim().min(2).max(80) }), req.query);
+    // The same allowance as the other place searches: they share the geocoding providers.
+    if (!allowAreaSearch(v.memberId)) throw httpError(429, 'rate_limited', 'Too many searches — please wait a minute and try again');
     const found = (await app.services.geocode?.search(q).catch(() => [])) ?? [];
     return found.slice(0, 5).map((g) => ({ label: g.name.split(',')[0]!.trim(), latitude: Math.round(g.latitude * 100) / 100, longitude: Math.round(g.longitude * 100) / 100 }));
   });
 
   /** A trip base may only be used by someone who can see that trip. */
-  const checkTrip = async (req: FastifyRequest, body: { request?: { origin?: { kind?: string; tripId?: string | null } } }) => {
+  const checkTrip = async (req: FastifyRequest, body: { request?: { origin?: { kind?: string; tripId?: string | null } | null } }) => {
     const o = body.request?.origin;
     if (o?.kind !== 'trip') return;
     if (!o.tripId) throw badRequest('origin: choose which trip');
@@ -228,7 +233,7 @@ export function registerPlanner(
   });
   app.post('/api/discover/plans/:id/cancel', async (req): Promise<Plan> => planner.cancel(params(req), parse(z.object({ removeFromCalendar: z.boolean() }), req.body ?? { removeFromCalendar: false }).removeFromCalendar, viewer(req), req));
   app.delete('/api/discover/plans/:id', async (req) => {
-    planner.remove(params(req), viewer(req));
+    await planner.remove(params(req), viewer(req));
     return { ok: true };
   });
   app.post('/api/discover/plans/:id/feedback', async (req): Promise<Plan> => {

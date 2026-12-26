@@ -7,12 +7,13 @@ import { useModuleEnabled } from '../../shell/areas';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle, toast, toastError } from '../../ui';
 import { useEnergyComparison, useRenewals, useUpdateRenewal } from './api';
 import { CompareSheet } from './CompareSheet';
-import { pounds, useToday, yearlyCost } from './format';
+import { cannotTell, pounds, useToday, yearlyCost } from './format';
 import { KINDS } from './kinds';
 import { LoadError, Pill } from './parts';
 import { RenewalCard } from './RenewalCard';
 import { RenewalEditor, type EditorTarget } from './RenewalEditor';
 import { RenewedSheet } from './RenewedSheet';
+import { isRefusal } from '../../lib/api';
 
 interface Group {
   key: string;
@@ -42,6 +43,9 @@ function EnergyEntry({ comparison }: { comparison: EnergyComparison | undefined 
       line = cost;
     } else if (comparison.verdict === 'check') {
       pill = { tone: 'warning', label: 'Worth checking' };
+      line = cost;
+    } else if (cannotTell(comparison)) {
+      pill = { tone: 'warning', label: 'Can’t tell yet' };
       line = cost;
     } else {
       pill = { tone: 'good', label: 'Looks fine' };
@@ -88,7 +92,7 @@ export function ListPage() {
 
   const summary = useMemo(() => {
     const costs = active.map(yearlyCost).filter((c): c is number => c !== null);
-    return { total: costs.reduce((sum, c) => sum + c, 0), priced: costs.length, count: active.length };
+    return { total: costs.reduce((sum, c) => sum + c, 0), priced: costs.length, unpriced: active.filter((r) => r.price === null).length };
   }, [active]);
 
   const restore = (r: RenewalView) =>
@@ -110,7 +114,7 @@ export function ListPage() {
 
       {query.isPending ? (
         <LoadingBlock label="Loading your renewals…" />
-      ) : query.isError || !all ? (
+      ) : !all || isRefusal(query.error) ? (
         <LoadError what="your renewals" error={query.error} onRetry={() => void query.refetch()} />
       ) : active.length === 0 ? (
         <EmptyState
@@ -134,7 +138,7 @@ export function ListPage() {
           {summary.priced > 0 && (
             <p className="rnw-summary">
               <strong>About {pounds(summary.total)} a year</strong> across {summary.priced === 1 ? '1 renewal' : `${summary.priced} renewals`}
-              {summary.priced < summary.count && <span className="muted"> · {summary.count - summary.priced} with no price noted</span>}
+              {summary.unpriced > 0 && <span className="muted"> · {summary.unpriced} with no price noted</span>}
               {moneyOn && (
                 <>
                   {' · '}

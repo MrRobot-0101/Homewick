@@ -381,7 +381,10 @@ export function JoinPage() {
   const invite = useQuery({
     queryKey: ['invite', code],
     queryFn: () => api.get<InviteInfo>(`/api/auth/invites/${pathId(code)}`),
+    enabled: code !== '',
     retry: false,
+    // The server checks the code again when the form is sent.
+    refetchOnWindowFocus: false,
   });
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState(AVATAR_OPTIONS[1]);
@@ -409,14 +412,28 @@ export function JoinPage() {
   }, [signedOut, navigate]);
 
   if (invite.isLoading) return <LoadingBlock />;
-  if (invite.isError || !invite.data) {
-    const used = invite.error instanceof ApiRequestError && invite.error.code === 'invite_used';
+  // Once the link has been checked the form stays, whatever a later check says.
+  if (!invite.data) {
+    const why = invite.error instanceof ApiRequestError ? invite.error.code : '';
+    const leave = <Button onClick={() => { forgetJoinCode(); navigate('/'); }}>Go to sign in</Button>;
+    // No code: the page was reloaded, and the code is not kept in the address. The link may well be good.
+    if (!code) return <AuthFrame title="Open your link again" subtitle="Open the link you were sent once more.">{leave}</AuthFrame>;
+    // Only the server's own answer says a link is spent. Anything else keeps the code, to try again.
+    if (why !== 'invite_used' && why !== 'invite_expired') {
+      return (
+        <AuthFrame title="Can’t reach Homewick" subtitle="Check your connection, then try again. Your link has been kept.">
+          <Button variant="primary" onClick={() => void invite.refetch()}>Try again</Button>
+          {leave}
+        </AuthFrame>
+      );
+    }
+    const used = why === 'invite_used';
     return (
       <AuthFrame
         title={used ? 'This link has already been used' : 'This link has expired'}
         subtitle={used ? 'If that wasn’t you, tell a family admin.' : 'Ask a family admin for a fresh one.'}
       >
-        <Button onClick={() => { forgetJoinCode(); navigate('/'); }}>Go to sign in</Button>
+        {leave}
       </AuthFrame>
     );
   }
@@ -504,6 +521,26 @@ export function JoinPage() {
   );
 }
 
+/** Out of a PIN page without choosing one. Says so when it could not be done, as they are then still signed in. */
+function SignOutInstead({ logout }: { logout: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      loading={busy}
+      onClick={() => {
+        setBusy(true);
+        logout().catch((err: unknown) => {
+          toastError(err);
+          setBusy(false);
+        });
+      }}
+    >
+      Sign out instead
+    </Button>
+  );
+}
+
 /**
  * Signed in from before PINs were needed: a grown-up must choose one before doing anything else.
  * (The server refuses every change with `pin_required` until it is done.)
@@ -545,9 +582,7 @@ export function SetPinPage() {
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={pin.length < least || pin !== again}>
           Save my PIN
         </Button>
-        <Button variant="ghost" onClick={() => void logout()}>
-          Sign out instead
-        </Button>
+        <SignOutInstead logout={logout} />
       </form>
     </AuthFrame>
   );
@@ -852,9 +887,7 @@ export function PinUpdatePage() {
         >
           {step === 'confirm' ? 'Continue' : 'Save my new PIN'}
         </Button>
-        <Button variant="ghost" onClick={() => void logout()}>
-          Sign out instead
-        </Button>
+        <SignOutInstead logout={logout} />
         <p className="muted auth__hint">Forgotten it? Ask another family admin for a reset link.</p>
       </form>
     </AuthFrame>

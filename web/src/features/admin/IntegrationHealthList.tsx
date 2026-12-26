@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleMinus } from 'lucide-react';
 import type { IntegrationHealth, IntegrationStatus } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { Button, LoadingBlock } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Panel, Pill, type Tone } from '../settings/components';
@@ -58,7 +58,7 @@ export function IntegrationHealthList() {
   const [showOff, setShowOff] = useState(false);
 
   if (q.isLoading) return <LoadingBlock label="Checking services…" />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const on = q.data.filter((h) => h.status !== 'off');
   const off = q.data.filter((h) => h.status === 'off');
   const problems = on.filter((h) => h.status === 'error' || h.status === 'warning').length;

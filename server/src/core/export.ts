@@ -86,7 +86,10 @@ export function tarEntryHeader(p: string, size: number, mtime = new Date(), dir 
   return Buffer.concat([header('PaxHeader', pax.length, mtime, 'x'), pax, pad(pax.length), header(p.slice(-100).replace(/^\/+/, ''), size, mtime, type)]);
 }
 
-export type TarSource = { path: string; data: Buffer } | { path: string; file: string; transform?: (buf: Buffer) => Promise<Buffer | null> };
+export type TarSource =
+  | { path: string; data: Buffer }
+  /** `unread` is called when the file can't be read, so that it can be named to whoever gets the archive. */
+  | { path: string; file: string; unread?: () => void; transform?: (buf: Buffer) => Promise<Buffer | null> };
 
 /** A tar stream (uncompressed) of the given entries; entries are produced lazily so memory stays small. */
 export async function* tarStream(entries: AsyncIterable<TarSource> | Iterable<TarSource>): AsyncGenerator<Buffer> {
@@ -98,9 +101,16 @@ export async function* tarStream(entries: AsyncIterable<TarSource> | Iterable<Ta
       continue;
     }
     if (e.transform) {
+      let raw: Buffer;
+      try {
+        raw = await fsp.readFile(e.file);
+      } catch {
+        e.unread?.();
+        continue;
+      }
       let buf: Buffer | null;
       try {
-        buf = await e.transform(await fsp.readFile(e.file));
+        buf = await e.transform(raw);
       } catch {
         buf = null;
       }
@@ -110,24 +120,36 @@ export async function* tarStream(entries: AsyncIterable<TarSource> | Iterable<Ta
       yield pad(buf.length);
       continue;
     }
+    // Opened before its header is written: a file that can't be opened is left out whole.
+    let handle: fsp.FileHandle;
     let st: fs.Stats;
     try {
-      st = await fsp.stat(e.file);
+      handle = await fsp.open(e.file, 'r');
     } catch {
+      e.unread?.();
       continue;
     }
-    yield tarEntryHeader(e.path, st.size, st.mtime);
-    let written = 0;
-    for await (const chunk of fs.createReadStream(e.file)) {
-      const b = chunk as Buffer;
-      const room = st.size - written;
-      if (room <= 0) break;
-      const piece = b.length > room ? b.subarray(0, room) : b;
-      written += piece.length;
-      yield piece;
+    try {
+      st = await handle.stat();
+      yield tarEntryHeader(e.path, st.size, st.mtime);
+      let written = 0;
+      try {
+        for await (const chunk of handle.createReadStream({ autoClose: false })) {
+          const b = chunk as Buffer;
+          const room = st.size - written;
+          if (room <= 0) break;
+          const piece = b.length > room ? b.subarray(0, room) : b;
+          written += piece.length;
+          yield piece;
+        }
+      } catch {
+        e.unread?.(); // part of it, then: the rest of its space is filled with zeros
+      }
+      if (written < st.size) yield Buffer.alloc(st.size - written, 0); // the file shrank while we read it
+      yield pad(st.size);
+    } finally {
+      await handle.close();
     }
-    if (written < st.size) yield Buffer.alloc(st.size - written, 0); // the file shrank while we read it
-    yield pad(st.size);
   }
   yield Buffer.alloc(BLOCK * 2, 0);
 }
@@ -205,7 +227,7 @@ const EXCLUDED_TABLES = new Set([
  * (Things the household shares but hides from some people, presents for instance, are household records and
  * stay in: the export page says so.) Returns false for a row to leave out.
  */
-function belongsInExport(table: string, r: Row, viewerId: string | null, dropped: Set<string>): boolean {
+function belongsInExport(table: string, r: Row, viewerId: string | null, dropped: Set<string>, tables: Record<string, Row[]>): boolean {
   const mine = (v: unknown) => viewerId !== null && v === viewerId;
   const list = (v: unknown): string[] => {
     try {
@@ -237,17 +259,70 @@ function belongsInExport(table: string, r: Row, viewerId: string | null, dropped
       // Medicines are never exported, so nor is their history; a line meant for certain people stays with them.
       if (r.module === 'medicines' || (typeof r.record_type === 'string' && r.record_type.startsWith('medicines'))) return false;
       if (r.record_id !== null && r.record_id !== undefined && dropped.has(String(r.record_id))) return false;
+      // A file that is gone takes its history with it where the record hid it from this person.
+      if (r.module === 'attachments' && list(r.hidden_from).some(mine) && !tables.attachments?.some((a) => a.id === r.record_id)) return false;
       return list(r.member_ids).length === 0 || list(r.member_ids).some(mine);
-    case 'attachments':
-      // Files go with their record.
+    case 'attachments': {
+      // Files go with their record: not there when it was left out, or is waiting in Recently deleted.
+      const owners = OWNER_TABLES[String(r.owner_type)];
+      if (owners && !tables[owners]?.some((o) => o.id === r.owner_id)) return false;
       return !String(r.owner_type ?? '').startsWith('medicines') && !dropped.has(String(r.owner_id));
+    }
+    // Saved and hidden offers, one's own Discover choices and who one shares a location with.
+    case 'discover_offer_marks':
+    case 'location_prefs':
+    case 'location_own_say':
+      return mine(r.member_id);
+    case 'discover_prefs':
+      return !String(r.scope).startsWith('member:') || mine(String(r.scope).slice('member:'.length));
     default:
       return true;
   }
 }
 
-/** Worked through in this order, so a record's photos, history and files follow it out. */
-const FILTER_ORDER = ['albums', 'photos', 'money_spends', 'money_expenses', 'planner_plans', 'planner_plan_history', 'planner_challenges', 'planner_challenge_entries', 'platform_activity', 'attachments'];
+/** The records files hang off, by the owner type they are filed under. */
+export const OWNER_TABLES: Record<string, string> = {
+  'house.item': 'house_items',
+  'house.job': 'house_jobs',
+  'house.mortgage': 'house_mortgages',
+  'house.utility': 'house_utilities',
+  'house.reading': 'house_meter_readings',
+  'house.project': 'house_projects',
+  'house.quote': 'house_project_quotes',
+  'house.move': 'house_moves',
+  'meals.recipe': 'meals_recipes',
+  'money.payment': 'money_payments',
+  'money.expense': 'money_expenses',
+  'occasions.gift': 'occasions_gifts',
+  'occasions.bucket': 'occasions_bucket',
+  'pets.pet': 'pets',
+  'pets.appointment': 'pets_appointments',
+  'pets.insurance': 'pets_insurance',
+  'pets.record': 'pets_records',
+  'renewals.renewal': 'renewals',
+  'trips.trip': 'trips',
+  'trips.booking': 'trips_bookings',
+  'vehicles.vehicle': 'vehicles',
+  'vehicles.service': 'vehicles_services',
+};
+
+/** Worked through in this order, so a record's photos, files and history follow it out. */
+const FILTER_ORDER = [
+  'albums',
+  'photos',
+  'money_spends',
+  'money_expenses',
+  'planner_plans',
+  'planner_plan_history',
+  'planner_challenges',
+  'planner_challenge_entries',
+  'discover_offer_marks',
+  'discover_prefs',
+  'location_prefs',
+  'location_own_say',
+  'attachments',
+  'platform_activity',
+];
 
 /** Columns that hold credentials, wherever they appear. */
 const SECRET_COLUMN = /((^|_)(token|access_token|refresh_token|sync_token|secret|client_secret|password|api_key|apikey|private_key|p256dh|auth)|_hash)$/i;
@@ -346,8 +421,10 @@ export function exportRows(app: FastifyInstance, table: string, secrets: string[
   for (const r of rows) {
     if (isKv && typeof r.key === 'string' && SECRET_KEY.test(r.key)) continue;
     if (table === 'calendar_feeds' && 'url' in r) r.url = redactFeedUrl(r.url);
-    // A source's settings can hold a private calendar address or a key.
-    if (table === 'discover_sources' && 'config' in r && r.config) r.config = '(not exported: it may hold a private address)';
+    // A source's settings can hold a private calendar address or a key, and so can what it remembers between runs.
+    if (table === 'discover_sources') {
+      for (const c of ['config', 'cursor']) if (r[c]) r[c] = '(not exported: it may hold a private address)';
+    }
     for (const [k, v] of Object.entries(r)) {
       if (typeof v === 'string' && secrets.some((s) => v.includes(s))) r[k] = '(removed: contained a key)';
       else if (Buffer.isBuffer(v)) r[k] = v.toString('base64');
@@ -357,11 +434,19 @@ export function exportRows(app: FastifyInstance, table: string, secrets: string[
   return out;
 }
 
+/**
+ * A semicolon or tab with a formula after it. After a "+" or "-" it takes more than words to be one (a bracket, a
+ * sum, a function call or a "|"), so ";-)" and "; -20 to pay" stay as written.
+ */
+const INNER_FORMULA = /([;\t]\s*)(?=[=@]|[+\-](?:(?:[^\S\t]|[+\-])*(?:[=@(]|\d[\d.]* *[*/^&+\-])|[^;\t]*?(?:\||[\p{L}\p{N}_.]\()))/gu;
+
 /** One CSV cell. Cells that a spreadsheet would run as a formula get a leading apostrophe. */
 function csvCell(v: unknown): string {
   if (v === null || v === undefined) return '';
   let s = typeof v === 'string' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v);
-  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  // Formulas are marked after a semicolon or tab too, and after leading spaces.
+  s = s.replace(INNER_FORMULA, "$1'");
+  if (/^(\s*[=+\-@]|[\t\r])/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -426,43 +511,97 @@ What's NOT in here
 ------------------
 Passwords, PINs, sign-ins, invite codes, wall-display keys, notification keys, Google sign-in tokens,
 API keys, Home Assistant's token, the private address of Homewick's calendar link and the full addresses
-of calendar feeds (they can contain private keys). Deleted things waiting in Recently deleted, live
+of calendar and deal feeds (they can contain private keys). Deleted things waiting in Recently deleted, live
 locations, and caches are not included either. Nor is anything that belongs to one person and
 not to the household: Ember conversations and memories, what Ember knows about each person and
-their unshared plans, other people's private albums and private spending, notifications, and
+their unshared plans, other people's private albums and private spending, saved and hidden offers,
+who each person shares their location with, notifications, and
 medicines, which are private to each person and the carers they choose (each person can download
 their own from Medicines). A backup (Settings → Backups) is the way to keep a
 complete copy that Homewick can be restored from; this export is for keeping and reading your data.
 ${skipped.length ? `\nFiles left out because they couldn't be read or cleaned:\n${skipped.map((s) => `  ${s}`).join('\n')}\n` : ''}`;
 
-/** The household as one JSON document, CSVs, and (optionally) files. */
-export async function* exportEntries(app: FastifyInstance, o: ExportOptions, viewerId: string | null = null): AsyncGenerator<TarSource> {
-  const when = nowIso();
-  const root = `homewick-export-${localDate(app.settings.get().timezone || 'Europe/London')}`;
+/** The addresses of the community calendars, as entered and as fetched: an event with no page of its own links to one. */
+function privateFeeds(app: FastifyInstance): Set<string> {
+  const out = new Set<string>();
+  try {
+    const row = app.db.prepare("SELECT config FROM discover_sources WHERE id = 'icsfeeds'").get() as { config: string } | undefined;
+    for (const url of JSON.parse(row?.config ?? '[]') as unknown[]) {
+      if (typeof url !== 'string' || !url) continue;
+      out.add(url).add(url.replace(/^webcals?:\/\//i, 'https://'));
+    }
+  } catch {
+    /* no such table, or nothing readable */
+  }
+  return out;
+}
+
+/** A reminder's firing says when somebody arrived or left: kept only where the app shows it to this person. */
+function hideFiring(app: FastifyInstance, rows: Row[], viewerId: string | null): void {
+  const shown = new Map((viewerId ? (app.services.location?.remindersFor?.(viewerId) ?? []) : []).map((r) => [r.id, r]));
+  for (const r of rows) {
+    const seen = shown.get(String(r.id));
+    // With no answer for it, a used-up one-off reads as still waiting, as it does in the app.
+    r.active = (seen ? seen.active : r.active || (!r.repeats && r.last_fired_at !== null)) ? 1 : 0;
+    r.last_fired_at = seen?.lastFiredAt ?? null;
+  }
+}
+
+/** An outing counted for a challenge keeps its title and town only while its plan is this person's to see. */
+function hideOutings(entries: Row[], plans: Row[], viewerId: string | null): void {
+  const byId = new Map(plans.map((p) => [p.id, p]));
+  for (const e of entries) {
+    if (e.source !== 'outing') continue;
+    const plan = byId.get(e.plan_id);
+    const shared = plan && typeof plan.shared_with === 'string' ? plan.shared_with : '';
+    if (plan && viewerId !== null && (plan.owner_id === viewerId || shared.includes(JSON.stringify(viewerId)))) continue;
+    e.title = 'An outing';
+    e.town = null;
+  }
+}
+
+/**
+ * The tables as this person's export holds them: secrets taken out, and what isn't theirs to have left out.
+ * `only` reads just those tables (the Export page's counts).
+ */
+function exportedTables(app: FastifyInstance, viewerId: string | null, only?: Set<string>): Record<string, Row[]> {
   const secrets = knownSecrets(app);
+  const feeds = privateFeeds(app);
   const tables: Record<string, Row[]> = {};
   for (const t of tableNames(app)) {
-    if (EXCLUDED_TABLES.has(t)) continue;
+    if (EXCLUDED_TABLES.has(t) || (only && !only.has(t))) continue;
     tables[t] = exportRows(app, t, secrets);
+    for (const r of tables[t]!) for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && feeds.has(v)) r[k] = redactFeedUrl(v);
   }
   // Ids of the records left out, so what hangs off them goes too.
   const dropped = new Set<string>();
   for (const t of FILTER_ORDER) {
     if (!tables[t]) continue;
     tables[t] = tables[t]!.filter((r) => {
-      const keep = belongsInExport(t, r, viewerId, dropped);
+      const keep = belongsInExport(t, r, viewerId, dropped, tables);
       if (!keep && r.id !== undefined && r.id !== null) dropped.add(String(r.id));
       return keep;
     });
   }
+  hideOutings(tables.planner_challenge_entries ?? [], tables.planner_plans ?? [], viewerId);
+  hideFiring(app, tables.place_reminders ?? [], viewerId);
+  return tables;
+}
+
+/** The household as one JSON document, CSVs, and (optionally) files. */
+export async function* exportEntries(app: FastifyInstance, o: ExportOptions, viewerId: string | null = null): AsyncGenerator<TarSource> {
+  const when = nowIso();
+  const root = `homewick-export-${localDate(app.settings.get().timezone || 'Europe/London')}`;
+  const tables = exportedTables(app, viewerId);
   const settings = sanitiseSettings(app.settings.get(), false);
-  const { integrations, ...household } = settings;
+  const { integrations: _integrations, ...household } = settings;
   const doc = {
     format: 'homewick-export',
     formatVersion: 1,
     exportedAt: when,
     appVersion: appVersion(),
-    household: { ...household, integrations: { dealFeeds: integrations.dealFeeds } },
+    // A deal feed's address can carry a private token, like a calendar feed's.
+    household: { ...household, integrations: { dealFeeds: app.settings.get().integrations.dealFeeds.map(redactFeedUrl) } },
     migrations: (app.db.prepare('SELECT id FROM _migrations ORDER BY applied_at, id').all() as { id: string }[]).map((r) => r.id),
     tables,
   };
@@ -494,13 +633,16 @@ export async function* exportEntries(app: FastifyInstance, o: ExportOptions, vie
       if (!/^[A-Za-z0-9_-]+$/.test(String(p.id)) || !/^[A-Za-z0-9_-]+$/.test(String(p.album_id))) continue;
       if (o.photos === 'display') {
         // Display copies are made by sharp and carry no metadata.
-        yield { path: `${root}/photos/${p.album_id}/${p.id}.webp`, file: path.join(dir, p.album_id, `${p.id}.display.webp`) };
+        const label = `photos/${p.album_id}/${p.id}.webp`;
+        yield { path: `${root}/${label}`, file: path.join(dir, p.album_id, `${p.id}.display.webp`), unread: () => skipped.push(label) };
       } else {
         const ext = /^[a-z0-9]{1,5}$/.test(String(p.original_ext ?? '')) ? String(p.original_ext) : 'jpg';
+        const label = `photos/${p.album_id}/${p.id}.${ext}`;
         yield {
-          path: `${root}/photos/${p.album_id}/${p.id}.${ext}`,
+          path: `${root}/${label}`,
           file: path.join(dir, p.album_id, `${p.id}.original.${ext}`),
-          transform: (buf) => clean(buf, `photos/${p.album_id}/${p.id}.${ext}`),
+          unread: () => skipped.push(label),
+          transform: (buf) => clean(buf, label),
         };
       }
     }
@@ -514,8 +656,9 @@ export async function* exportEntries(app: FastifyInstance, o: ExportOptions, vie
       const isImage = typeof d.mime === 'string' && d.mime.startsWith('image/');
       const file = path.join(dir, `${d.id}.file`);
       const out = `${root}/documents/${d.id}/${safeName(String(d.name ?? 'file'))}`;
-      if (isImage && !d.keep_location) yield { path: out, file, transform: (buf) => clean(buf, `documents/${d.id}`) };
-      else yield { path: out, file };
+      const unread = () => skipped.push(`documents/${d.id}`);
+      if (isImage && !d.keep_location) yield { path: out, file, unread, transform: (buf) => clean(buf, `documents/${d.id}`) };
+      else yield { path: out, file, unread };
     }
   }
 
@@ -534,14 +677,16 @@ const optionsSchema = z.object({
 const TICKET_MS = 2 * 60_000;
 
 export function registerExport(app: FastifyInstance): void {
-  app.get('/api/admin/export/summary', { config: { admin: true } }, async (): Promise<ExportSummary> => {
-    const names = new Set(tableNames(app));
-    const count = (t: string) => (app.db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get() as { n: number }).n;
+  app.get('/api/admin/export/summary', { config: { admin: true } }, async (req): Promise<ExportSummary> => {
+    // Counted as the download will hold them, for whoever is asking.
+    const read = new Set([...CSV_TABLES.flatMap((c) => c.tables), ...FILTER_ORDER, ...Object.values(OWNER_TABLES)]);
+    read.delete('platform_activity'); // not counted, and long
+    const rows = exportedTables(app, req.auth!.memberId, read);
     const tables: ExportSummary['tables'] = [];
-    for (const { area, tables: ts } of CSV_TABLES) for (const t of ts) if (names.has(t)) tables.push({ file: `csv/${t}.csv`, label: labelOf(t, area), rows: count(t) });
+    for (const { area, tables: ts } of CSV_TABLES) for (const t of ts) if (rows[t]) tables.push({ file: `csv/${t}.csv`, label: labelOf(t, area), rows: rows[t]!.length });
     const sizeOf = (files: string[]) => files.reduce((n, f) => n + (fs.existsSync(f) ? fs.statSync(f).size : 0), 0);
-    const photoRows = names.has('photos') ? (app.db.prepare('SELECT id, album_id, original_ext FROM photos').all() as { id: string; album_id: string; original_ext: string }[]) : [];
-    const docRows = names.has('attachments') ? (app.db.prepare('SELECT id FROM attachments').all() as { id: string }[]) : [];
+    const photoRows = (rows.photos ?? []) as { id: string; album_id: string; original_ext: string }[];
+    const docRows = (rows.attachments ?? []) as { id: string }[];
     const pdir = path.join(app.config.dataDir, 'photos');
     return {
       tables,

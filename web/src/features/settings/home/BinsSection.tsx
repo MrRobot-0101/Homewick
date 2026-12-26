@@ -4,15 +4,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { BellRing, CalendarCog, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import type { Bin, BinCollection, ID } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import { api, readFailed } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useEntitled } from '../../../lib/licence';
 import { Button, EmptyState, LoadingBlock, confirmDialog, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { BinModal } from './BinModal';
-import { BankHolidayNotice, OverrideList, OverrideModal } from './BinOverrides';
+import { BankHolidayNotice, listNames, OverrideList, OverrideModal } from './BinOverrides';
 import { CouncilBinsCard } from './CouncilBins';
-import { describeSchedule } from './binSchedule';
+import { binMoved, describeSchedule } from './binSchedule';
 import { CollectionNotes } from '../../home/CollectionNotes';
 import { BINS_KEY, UPCOMING_DAYS, useBinOverrides, useBins, useCouncilStatus, useHolidays, useUpcomingCollections } from './data';
 import { BinSwatch, DateBadge, Meta, Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
@@ -109,7 +109,7 @@ export function BinsSection() {
           <Panel>
             <LoadingBlock label="Loading bins…" />
           </Panel>
-        ) : binsQ.isError ? (
+        ) : readFailed(binsQ) ? (
           <QueryError error={binsQ.error} onRetry={() => binsQ.refetch()} what="your bins" />
         ) : bins.length === 0 ? (
           <Panel>
@@ -150,7 +150,7 @@ export function BinsSection() {
             <Panel>
               <LoadingBlock label="Working out the next collections…" />
             </Panel>
-          ) : upcomingQ.isError ? (
+          ) : readFailed(upcomingQ) ? (
             <QueryError error={upcomingQ.error} onRetry={() => upcomingQ.refetch()} what="upcoming collections" />
           ) : upcoming.length === 0 ? (
             <Panel>
@@ -184,7 +184,7 @@ export function BinsSection() {
             <Panel>
               <LoadingBlock label="Loading changes…" />
             </Panel>
-          ) : overridesQ.isError ? (
+          ) : readFailed(overridesQ) ? (
             <QueryError error={overridesQ.error} onRetry={() => overridesQ.refetch()} what="one-off changes" />
           ) : overrides.length === 0 ? (
             <Panel>
@@ -204,7 +204,8 @@ export function BinsSection() {
 
 function BinRow({ bin, councilName, next, nextLoading, today, onEdit }: { bin: Bin; councilName: string | null; next: BinCollection | undefined; nextLoading: boolean; today: string; onEdit?: () => void }) {
   // Past the last date the council has published, a council bin's next date is worked out from its own repeat.
-  const estimated = Boolean(next && bin.fromCouncil && !next.moved && (!bin.datesUntil || next.date > bin.datesUntil));
+  const moved = Boolean(next && binMoved(next, bin.id));
+  const estimated = Boolean(next && bin.fromCouncil && !moved && (!bin.datesUntil || next.date > bin.datesUntil));
   const body = (
     <>
       <BinSwatch color={bin.color} icon={bin.icon} dimmed={!bin.active} />
@@ -237,7 +238,7 @@ function BinRow({ bin, councilName, next, nextLoading, today, onEdit }: { bin: B
             {next ? (
               <>
                 Next: <strong>{fmtDay(next.date)}</strong> <span className="muted">· {relativeDay(next.date, today)}</span>
-                {next.moved && <span className="hs-badge hs-badge--accent">Moved</span>}
+                {moved && <span className="hs-badge hs-badge--accent">Moved</span>}
                 {estimated && <span className="hs-badge">Estimated</span>}
               </>
             ) : nextLoading ? (
@@ -266,8 +267,9 @@ function BinRow({ bin, councilName, next, nextLoading, today, onEdit }: { bin: B
   );
 }
 
-function CollectionRow({ collection, today }: { collection: BinCollection; today: string }) {
+export function CollectionRow({ collection, today }: { collection: BinCollection; today: string }) {
   const when = relativeDay(collection.date, today);
+  const movedBins = collection.bins.filter((b) => binMoved(collection, b.id)).map((b) => b.name);
   return (
     <li className="hs-row hs-collection">
       <DateBadge date={collection.date} today={today} />
@@ -282,7 +284,9 @@ function CollectionRow({ collection, today }: { collection: BinCollection; today
         </ul>
         <Meta>
           <span>{capitalise(when)}</span>
-          {collection.moved && <span className="hs-meta-accent">Moved from the usual day</span>}
+          {collection.moved && (
+            <span className="hs-meta-accent">{movedBins.length && movedBins.length < collection.bins.length ? `${listNames(movedBins)} moved from the usual day` : 'Moved from the usual day'}</span>
+          )}
           {collection.estimated && <span>Estimated — the council hasn’t published this date yet</span>}
         </Meta>
         <CollectionNotes notes={collection.notes} />

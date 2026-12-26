@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, PartyPopper } from 'lucide-react';
 import clsx from 'clsx';
 import type { ID, ListItem, ListWithItems } from '@homewick/shared';
+import { useSettings } from '../../../lib/hooks';
 import { useListItemToggle } from '../data';
 import { FitList } from '../fit';
 import { showNotice } from '../kiosk';
@@ -15,6 +16,7 @@ export const longName = (text: string): boolean => text.length > 14;
 
 function ListBlock({ list }: { list: ListWithItems }) {
   const toggle = useListItemToggle();
+  const lookOnly = useSettings()?.display.lookOnly === true;
   const [recent, setRecent] = useState<ReadonlySet<ID>>(() => new Set());
   const timers = useRef(new Map<ID, number>());
 
@@ -83,23 +85,32 @@ function ListBlock({ list }: { list: ListWithItems }) {
           getKey={(i) => i.id}
           more={(n) => <span className="wd-more">+{n} more</span>}
         >
-          {(item) => (
-            <button type="button" className={clsx('wd-item', item.done && 'is-done')} aria-pressed={item.done} onClick={() => onTap(item)}>
-              <span className="wd-item__tick">{item.done && <Check aria-hidden strokeWidth={3} />}</span>
-              {item.quantity && longName(item.text) ? (
-                // A long name gets the whole width and the quantity moves under it, so similar products stay tellable apart.
-                <span className="wd-item__body">
-                  <span className="wd-item__text">{item.text}</span>
-                  <span className="wd-item__qty wd-item__qty--under">{item.quantity}</span>
-                </span>
-              ) : (
-                <>
-                  <span className="wd-item__text">{item.text}</span>
-                  {item.quantity && <span className="wd-item__qty">{item.quantity}</span>}
-                </>
-              )}
-            </button>
-          )}
+          {(item) => {
+            const content = (
+              <>
+                <span className="wd-item__tick">{item.done && <Check aria-hidden strokeWidth={3} />}</span>
+                {item.quantity && longName(item.text) ? (
+                  // A long name gets the whole width and the quantity moves under it, so similar products stay tellable apart.
+                  <span className="wd-item__body">
+                    <span className="wd-item__text">{item.text}</span>
+                    <span className="wd-item__qty wd-item__qty--under">{item.quantity}</span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="wd-item__text">{item.text}</span>
+                    {item.quantity && <span className="wd-item__qty">{item.quantity}</span>}
+                  </>
+                )}
+              </>
+            );
+            return lookOnly ? (
+              <span className={clsx('wd-item', 'is-static', item.done && 'is-done')}>{content}</span>
+            ) : (
+              <button type="button" className={clsx('wd-item', item.done && 'is-done')} aria-pressed={item.done} onClick={() => onTap(item)}>
+                {content}
+              </button>
+            );
+          }}
         </FitList>
       )}
     </div>

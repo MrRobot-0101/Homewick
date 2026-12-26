@@ -3,6 +3,7 @@
  * Keywords only, no AI. Every figure is computed from prices the offer itself gives.
  */
 import type { OfferKind } from '@homewick/shared';
+import { saysFree } from '../text.js';
 
 const RULES: { kind: OfferKind; re: RegExp }[] = [
   { kind: 'ballot', re: /\bballots?\b|\bprize draw\b|\benter (?:the|our) draw\b|\bchance to win\b|\bwin (?:a pair of |two |2 )?tickets\b/i },
@@ -44,12 +45,27 @@ const RULES: { kind: OfferKind; re: RegExp }[] = [
   },
 ];
 
-/** Kinds from the offer's words. `free` and a price of 0 add 'free-tickets' only when tickets are involved. */
-export function classifyOffer(text: string, opts: { free?: boolean; hasDiscount?: boolean } = {}): OfferKind[] {
+/**
+ * "Free cinema tickets", "free preview seats": a word or two between. Not a joining word ("free drink with tickets"),
+ * not something else that is free ("free parking"), and not tickets that are only for some.
+ */
+const FREE_SOMETHING_TICKETS =
+  /\bfree (?:(?!(?:with|per|on|for|when|if|and|or|to|of|a|an|the|your|our|every|each|from|by|in|at|than|under|kids?|child|children|babies|infants?|toddlers?|carers?|companion|second|another|extra|additional|parking|booking|delivery|drinks?|popcorn|gift)\b)[a-z][a-z'’-]* ){1,2}(?:tickets?|seats?|places?)\b/gi;
+
+/** "Fee-free", "booking fee free" and the like say what is not charged on top, not that the ticket is free. */
+const withoutFeeFree = (text: string): string => text.replace(/(?:[-‐‑]|\b(?:fees?|interest|commission|risk|hassle|stress) )free\b/gi, ' ');
+
+/**
+ * Kinds from the offer's words. `free` and a price of 0 add 'free-tickets' only when tickets are involved. A word or
+ * two between "free" and "tickets" counts only when the offer has no price above 0.
+ */
+export function classifyOffer(text: string, opts: { free?: boolean; price?: number | null; hasDiscount?: boolean } = {}): OfferKind[] {
   const kinds = new Set<OfferKind>();
-  for (const r of RULES) if (r.re.test(text)) kinds.add(r.kind);
+  const plain = withoutFeeFree(text);
+  for (const r of RULES) if (r.re.test(r.kind === 'free-tickets' ? plain : text)) kinds.add(r.kind);
   const ticketish = /\btickets?\b|\bentry\b|\badmission\b|\bseats?\b/i.test(text);
-  if (opts.free && ticketish) kinds.add('free-tickets');
+  const priced = (opts.price ?? 0) > 0;
+  if ((opts.free && ticketish) || (!priced && saysFree(plain, FREE_SOMETHING_TICKETS))) kinds.add('free-tickets');
   if (ticketish && opts.hasDiscount && !kinds.has('free-tickets')) kinds.add('discounted-tickets');
   if (kinds.has('theme-park') || kinds.has('cinema-theatre')) kinds.add('day-out');
   if (kinds.has('cinema-theatre') && kinds.has('day-out') && !/\bday out\b|\bzoo\b|\battraction/i.test(text)) kinds.delete('day-out');
@@ -64,13 +80,26 @@ export function percentSaved(standard: number | null | undefined, discounted: nu
   return Math.round(((standard - discounted) / standard) * 100);
 }
 
-/** "for 2", "for two", "for 4 people": how many people one price covers, or null. */
+/** "for 2", "for two", "for 4 people": how many people one price covers, or null. "For 2 nights" counts no people. */
 export function groupSizeFrom(text: string): number | null {
-  const m = /\bfor (2|two|3|three|4|four|5|five|6|six|up to (?:2|4|6))(?: people| adults| guests| persons)?\b/i.exec(text);
+  const m =
+    /\bfor (2|two|3|three|4|four|5|five|6|six|up to (?:2|4|6))(?: people| adults| guests| persons)?\b(?!\s*-?\s*(?:nights?|days?|weeks?|months?|years?|hours?|minutes?|courses?|treatments?|sessions?|visits?|games?|rounds?)\b)/i.exec(
+      text,
+    );
   if (!m) return null;
   const word = m[1]!.toLowerCase().replace('up to ', '');
   const n = ({ two: 2, three: 3, four: 4, five: 5, six: 6 } as Record<string, number>)[word] ?? Number(word);
   return Number.isFinite(n) && n >= 2 ? n : null;
+}
+
+/**
+ * Whether a price is for each person or for a group. "pp" and "per person" say so outright ("£99pp, rooms for 2");
+ * otherwise a group size comes before looser words such as "each".
+ */
+export function pricePerFrom(text: string, groupSize: number | null): 'person' | 'group' | null {
+  if (/(?:\b|(?<=\d))pp\b|\bper person\b/i.test(text)) return 'person';
+  if (groupSize) return 'group';
+  return /\b(?:each|per ticket|a head)\b/i.test(text) ? 'person' : null;
 }
 
 /**
@@ -84,6 +113,15 @@ export function totalForTwo(price: number | null, pricePer: 'person' | 'group' |
   if (pricePer === 'group' && groupSize === 2) return round2(price);
   return null;
 }
+
+const FREE_OFFER =
+  /\bfree (?:tickets?|entry|admission|places?|seats?|event|to attend|of charge|family (?:fun )?(?:day|event))\b|\b(?:tickets?|entry|admission) (?:is |are )?free\b|\bcomplimentary tickets?\b/gi;
+
+/** The words say the thing itself is free: not "buy one get one free", and not only "kids go free". */
+export const saysFreeOffer = (text: string): boolean => {
+  const plain = withoutFeeFree(text);
+  return saysFree(plain, FREE_OFFER) || saysFree(plain, FREE_SOMETHING_TICKETS);
+};
 
 /** "25% off", "save 40%", "up to 50% off" → 25 / 40 / 50 (the provider's own stated figure). */
 export function statedPercent(text: string): number | null {

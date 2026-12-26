@@ -11,8 +11,14 @@ import net from 'node:net';
 const EXACT_HOSTS = new Set(['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com']);
 const HOST_SUFFIXES = ['.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
 
+/**
+ * Push addresses are accepted with the host written out plainly: letters, digits, dots and hyphens.
+ */
+const PLAIN_AUTHORITY = /^https:\/\/[A-Za-z0-9.-]+(?::443)?(?:[/?#]|$)/;
+
 /** True for an https address on a known push service's own host name, standard port, no credentials. */
 export function isPushEndpoint(raw: string): boolean {
+  if (!PLAIN_AUTHORITY.test(raw)) return false;
   let url: URL;
   try {
     url = new URL(raw);

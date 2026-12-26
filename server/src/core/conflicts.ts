@@ -18,13 +18,18 @@ const same = (a: unknown, b: unknown): boolean => {
   return norm(a) === norm(b);
 };
 
-/** The fields where `change` and the server's `current` record disagree about a value that moved on since `base`. */
-export function fieldConflicts<T extends object>(current: T, change: Partial<T>, base: Partial<T>, fields: readonly (keyof T & string)[]): EditConflictField[] {
+/**
+ * The fields where `change` and the server's `current` record disagree about a value that moved on since `base`.
+ * A `hidden` field with something in it always disagrees: the asker has not seen it, and the answer must not depend
+ * on what it says.
+ */
+export function fieldConflicts<T extends object>(current: T, change: Partial<T>, base: Partial<T>, fields: readonly (keyof T & string)[], hidden: readonly string[] = []): EditConflictField[] {
   const out: EditConflictField[] = [];
   for (const field of fields) {
     if (change[field] === undefined || !Object.prototype.hasOwnProperty.call(base, field)) continue;
     const theirs = current[field];
-    if (same(theirs, base[field]) || same(theirs, change[field])) continue;
+    const unseen = hidden.includes(field) && !same(theirs, null) && !same(theirs, '');
+    if (!unseen && (same(theirs, base[field]) || same(theirs, change[field]))) continue;
     out.push({ field, base: base[field] ?? null, yours: change[field] ?? null, theirs: theirs ?? null });
   }
   return out;
@@ -43,9 +48,9 @@ export function editConflict<T extends object>(opts: {
   hidden?: readonly (keyof T & string)[];
 }): HttpError | null {
   if (!opts.base) return null;
-  const fields = fieldConflicts(opts.current, opts.change, opts.base, opts.fields);
-  if (!fields.length) return null;
   const hidden: readonly string[] = opts.hidden ?? [];
+  const fields = fieldConflicts(opts.current, opts.change, opts.base, opts.fields, hidden);
+  if (!fields.length) return null;
   const conflict: EditConflict = {
     recordType: opts.recordType,
     recordId: opts.recordId,

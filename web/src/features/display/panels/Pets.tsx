@@ -4,8 +4,10 @@ import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ID, IsoDate, Member, PetDoseDue, PetMedication, PetsToday } from '@homewick/shared';
 import { ApiRequestError } from '../../../lib/api';
-import { useMembers, useTimeFormatter } from '../../../lib/hooks';
+import { useMembers, useSettings, useTimeFormatter } from '../../../lib/hooks';
 import { useStepUp } from '../../auth/StepUpDialog';
+import { confirmDoseDay } from '../../pets/doses';
+import { doseSlot } from '../../pets/format';
 import { usePetTick, type PetTick } from '../data';
 import { useFitSteps } from '../fit';
 import { showNotice } from '../kiosk';
@@ -50,7 +52,10 @@ export function PetsPanel({ day, data }: { day: IsoDate; data: PetsToday }) {
   const members = useMembers();
   const fmt = useTimeFormatter();
   const memberMap = useMemo(() => new Map<ID, Member>(members.map((m) => [m.id, m])), [members]);
-  const tick = usePetTick();
+  const tick = usePetTick(day);
+  // A look-only screen draws feeds and walks without a tick; a dose still asks for a PIN, which it allows.
+  const settings = useSettings();
+  const lookOnly = settings?.display.lookOnly === true;
   const qc = useQueryClient();
   const stepUp = useStepUp();
   const [giving, setGiving] = useState<string | null>(null);
@@ -128,11 +133,15 @@ export function PetsPanel({ day, data }: { day: IsoDate; data: PetsToday }) {
   }, [all, step]);
 
   const give = async (item: Item, d: PetDoseDue) => {
+    if (!(await confirmDoseDay(d, settings?.timezone))) {
+      void qc.invalidateQueries({ queryKey: ['pets'] });
+      return;
+    }
     setGiving(item.key);
     try {
       // Only the grown-ups and the children named for this pet are offered (the server checks again).
       await stepUp.run({ title: `Give ${d.petName} ${d.name}`, memberIds: d.giverIds }, (client) =>
-        client.post<PetMedication>(`/api/pets/medications/${pathId(d.medicationId)}/given`, d.time ? { time: d.time } : {}),
+        client.post<PetMedication>(`/api/pets/medications/${pathId(d.medicationId)}/given`, doseSlot(d)),
       );
     } catch (err) {
       // The server's own words: "Given by Sam at 08:02", "Not yet: the next dose is allowed from 14:00", ...
@@ -194,7 +203,7 @@ export function PetsPanel({ day, data }: { day: IsoDate; data: PetsToday }) {
                   );
                   return (
                     <li key={item.key}>
-                      {item.canMark ? (
+                      {item.canMark && (item.dose || !lookOnly) ? (
                         <button
                           type="button"
                           className={clsx('wd-chore', item.done && 'is-done', item.late && 'is-late')}

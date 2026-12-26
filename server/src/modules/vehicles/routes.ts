@@ -135,6 +135,8 @@ const dateDone = z.object({
   work: text(2000).optional(),
   /** Insurance, breakdown cover…: who it is with now, when that changed at renewal. */
   provider: text(80).optional(),
+  /** The family has been asked "is this right?" about the mileage, and said yes. */
+  confirmed: z.boolean().optional(),
 });
 
 const serviceFields = {
@@ -144,8 +146,8 @@ const serviceFields = {
   work: text(2000),
   cost: money(100_000).nullable(),
 };
-const serviceCreate = z.object(serviceFields).partial().extend({ date: serviceFields.date });
-const servicePatch = z.object(serviceFields).partial();
+const serviceCreate = z.object(serviceFields).partial().extend({ date: serviceFields.date, confirmed: z.boolean().optional() });
+const servicePatch = z.object(serviceFields).partial().extend({ confirmed: z.boolean().optional() });
 
 const odometerCreate = z.object({
   miles: z.number().int('whole miles, please').min(0).max(2_000_000),
@@ -371,6 +373,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
        WHERE id = @id`,
     ),
     deleteCandidate: db.prepare('DELETE FROM vehicles_candidates WHERE id = ?'),
+    moveLastDone: db.prepare("UPDATE vehicles_dates SET last_done_date = @date, last_done_miles = @miles WHERE vehicle_id = @vehicle_id AND kind = 'service' AND last_done_date = @was_date AND last_done_miles = @was_miles"),
     insertCharge: db.prepare(
       'INSERT INTO vehicles_charges (id, vehicle_id, date, kwh, cost, cost_estimated, location, note, created_at) VALUES (@id, @vehicle_id, @date, @kwh, @cost, @cost_estimated, @location, @note, @created_at)',
     ),
@@ -386,10 +389,14 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     return platform.trash(req, RECORD[kind], row.id, title, { vehicleId: v.id, nickname: v.nickname, row } satisfies EntrySnapshot<T>);
   }
 
-  /** Tell every client the vehicles changed; `dated` when something on the agenda may have moved. */
-  const changed = (dated = false): void => {
+  /**
+   * Tell every client the vehicles changed; `dated` when something on the agenda may have moved; `costs` (unless
+   * the change is one Money does not add up) so that an open Money page reads its figures again.
+   */
+  const changed = (dated = false, costs = true): void => {
     app.bus.publish('vehicles');
     if (dated) app.bus.publish('agenda');
+    if (costs && app.moduleEnabled('money')) app.bus.publish('money');
   };
 
   function checkDrivers(ids: ID[]): ID[] {
@@ -447,6 +454,26 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const row: OdometerRow = { id: newId(), vehicle_id: vehicleId, date, miles: reading, note, created_at: nowIso() };
     w.insertReading.run(row);
     return row;
+  }
+
+  /**
+   * Ask "is this right?" about a reading far above the last one before it. Nothing to ask when the log already holds
+   * that figure for that day. `without` leaves out a reading that is about to be replaced.
+   */
+  function checkReading(vehicleId: string, date: string, reading: number, confirmed: boolean | undefined, { status = 409, without }: { status?: number; without?: string } = {}): void {
+    if (confirmed) return;
+    const all = (store.q.odometer.all(vehicleId) as OdometerRow[]).filter((r) => r.id !== without); // newest first
+    if (all.some((r) => r.date === date && r.miles === reading)) return;
+    const before = all.find((r) => r.date < date);
+    if (!before) return;
+    const days = Math.max(1, Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${before.date}T00:00:00Z`)) / 86_400_000));
+    const extra = reading - before.miles;
+    if (extra / days <= MOST_MILES_A_DAY) return;
+    throw httpError(
+      status,
+      'check_reading',
+      `That would mean ${miles(extra)} since ${niceDate(before.date)} — about ${Math.round(extra / days).toLocaleString('en-GB')} miles a day. Check the number on the odometer: an extra digit is easy to type.`,
+    );
   }
 
   /** Remember (or forget) that the family removed a date DVLA would otherwise put back. */
@@ -601,9 +628,9 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       throw httpError(429, 'dvla_recently_checked', `This car was checked with DVLA in the last day. It can be checked again from ${when} — or an admin can check it now.`);
     }
     // Asking by hand also brings back a tax or MOT date that was deleted earlier; an admin asking gets a fresh answer.
-    const found = await jobs.refreshDvla(id, { manual: true, fresh: isAdmin(req) });
+    const found = await jobs.refreshDvla(id, { manual: true, fresh: isAdmin(req), actor: req });
     if (!found.ok) throw httpError(422, `dvla_${found.reason.replace(/-/g, '_')}`, found.message);
-    return store.detail(id);
+    return found.cleared ? { ...store.detail(id), dvlaCleared: found.cleared } : store.detail(id);
   });
 
   /* ───────────────────────────────── Vehicles ───────────────────────────────── */
@@ -707,7 +734,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       valued_on: currentValue === null ? null : patch.valuedOn !== undefined ? (patch.valuedOn ?? store.today()) : valueChanged ? store.today() : current.valued_on,
       notes: patch.notes ?? current.notes,
       archived: patch.archived === undefined ? current.archived : patch.archived ? 1 : 0,
-      // What DVLA said belongs to the old registration.
+      // What DVLA said was about the old registration.
       dvla: registration === current.registration ? current.dvla : null,
       vehicle_type: patch.vehicleType === undefined ? current.vehicle_type : patch.vehicleType,
       jurisdiction: patch.jurisdiction === undefined ? current.jurisdiction : patch.jurisdiction,
@@ -716,6 +743,8 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       charging_loss_pct: plugIn ? orNull(patch.chargingLossPercent, current.charging_loss_pct) : null,
     };
     db.transaction(() => {
+      // A new registration may be a private plate on the same car: everything stays until DVLA says otherwise.
+      if (registration !== current.registration) jobs.rememberLookedUp(current);
       w.updateVehicle.run(next);
       if (registration !== current.registration) forgetDvla(next.id); // a different registration is a different car to DVLA
       jobs.syncCalculatedMot(next.id);
@@ -759,7 +788,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     if (!isPlugIn(v.fuel)) throw badRequest('This car does not plug in');
     if (input.percent === null) w.setBattery.run(null, null, null, v.id);
     else w.setBattery.run(Math.round(input.percent), input.charging ?? 'unknown', state.now().toISOString(), v.id);
-    changed();
+    changed(false, false);
     return store.detail(v.id);
   });
 
@@ -884,13 +913,23 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       if (next === current.due_date) next = addMonths(next, current.repeat_months, anchor);
     }
     const logged = current.kind === 'service' || current.kind === 'mot';
+    const given = input.miles ?? null;
+    // 422 here, not 409: a 409 from "done" means someone else has already marked it.
+    if (given !== null) checkReading(id, doneOn, given, input.confirmed, { status: 422 });
+    // A service that also falls due by miles needs to know where it was done. Without a figure, the log says roughly.
+    let doneMiles = given;
+    if (doneMiles === null && current.kind === 'service' && current.interval_miles !== null) {
+      doneMiles = store.likelyMiles(id, doneOn);
+      if (doneMiles === null) throw badRequest('miles: add what the odometer said, so Homewick knows when the next service is due by miles');
+    }
+    let notLogged = false;
     db.transaction(() => {
       w.updateDate.run({
         ...current,
         due_date: next,
         cost: input.cost === undefined ? current.cost : input.cost === null ? null : round2(input.cost),
         last_done_date: doneOn,
-        last_done_miles: input.miles ?? (current.kind === 'service' ? null : current.last_done_miles),
+        last_done_miles: doneMiles ?? (current.kind === 'service' ? null : current.last_done_miles),
         provider: input.provider !== undefined && input.provider.trim() ? input.provider.trim() : current.provider,
         source: 'manual',
       });
@@ -899,14 +938,15 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
           id: newId(),
           vehicle_id: id,
           date: doneOn,
-          miles: input.miles ?? null,
+          miles: given,
           garage: input.garage ?? current.provider,
           work: input.work || (current.kind === 'mot' ? 'MOT' : 'Service'),
           cost: input.cost === undefined || input.cost === null ? null : round2(input.cost),
           created_at: nowIso(),
         });
       }
-      if (input.miles !== undefined && input.miles !== null) recordReading(id, doneOn, input.miles, current.kind === 'mot' ? 'MOT' : current.kind === 'service' ? 'Service' : '', true);
+      // Only a figure the family gave goes into the log.
+      if (given !== null) notLogged = !recordReading(id, doneOn, given, current.kind === 'mot' ? 'MOT' : current.kind === 'service' ? 'Service' : '', true);
     })();
     const view = keyDateView(id, dateId);
     const nickname = store.row(id).nickname;
@@ -914,10 +954,15 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     // The same bill kept in Renewals (the car insurance, the MOT) moves on to the same date, so it stops nagging.
     if (SUBJECT[current.kind] && current.due_date && next) {
       const cost = input.cost === undefined ? current.cost : input.cost;
-      app.services.renewals?.followRenewal?.({ subject: SUBJECT[current.kind], from: current.due_date, to: next, price: cost !== null && current.cost_period !== 'month' ? round2(cost) : null, hint: nickname });
+      const vehicles = store.q.vehicles.all() as VehicleRow[];
+      const otherDates = vehicles
+        .filter((v) => !v.archived)
+        .flatMap((v) => store.q.dates.all(v.id) as DateRow[])
+        .flatMap((d) => (d.id !== current.id && SUBJECT[d.kind] === SUBJECT[current.kind] && d.due_date ? [d.due_date] : []));
+      app.services.renewals?.followRenewal?.({ subject: SUBJECT[current.kind], from: current.due_date, to: next, price: cost !== null && current.cost_period !== 'month' ? round2(cost) : null, hint: nickname, otherDates, cars: vehicles.map((v) => v.nickname) });
     }
     changed(true);
-    return view;
+    return notLogged ? { ...view, readingNotLogged: true } : view;
   }
 
   app.post('/api/vehicles/:id/dates/:dateId/done', ADULT, async (req): Promise<VehicleKeyDate> => {
@@ -984,7 +1029,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
         if (v.archived) continue;
         for (const d of store.q.dates.all(v.id) as DateRow[]) if (kinds.includes(d.kind) && d.repeat_months !== null) rows.push({ ...d, nickname: v.nickname });
       }
-      const found = pickSameBill(rows, e, (d) => d.due_date, (d) => d.nickname);
+      const found = pickSameBill(rows, e, (d) => d.due_date, (d) => d.nickname, (store.q.vehicles.all() as VehicleRow[]).map((v) => v.nickname));
       if (!found) return false;
       const { nickname: _name, ...row } = found;
       w.updateDate.run({ ...row, due_date: e.to, cost: e.price !== null && row.cost_period !== 'month' ? round2(e.price) : row.cost, last_done_date: store.today() < e.to ? store.today() : row.last_done_date, source: 'manual' });
@@ -1008,12 +1053,14 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       cost: input.cost === undefined || input.cost === null ? null : round2(input.cost),
       created_at: nowIso(),
     };
+    if (row.miles !== null) checkReading(v.id, row.date, row.miles, input.confirmed);
+    let notLogged = false;
     db.transaction(() => {
       w.insertService.run(row);
-      if (row.miles !== null) recordReading(v.id, row.date, row.miles, 'Service', true);
+      if (row.miles !== null) notLogged = !recordReading(v.id, row.date, row.miles, 'Service', true);
     })();
     changed(true);
-    return store.toService(row);
+    return { ...store.toService(row), ...(notLogged ? { readingNotLogged: true } : {}) };
   });
 
   app.patch('/api/vehicles/:id/services/:serviceId', ADULT, async (req): Promise<VehicleServiceEntry> => {
@@ -1029,9 +1076,26 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       work: patch.work ?? current.work,
       cost: patch.cost === undefined ? current.cost : patch.cost === null ? null : round2(patch.cost),
     };
-    w.updateService.run(next);
-    changed();
-    return store.toService(next);
+    // A new figure or day is carried over to the mileage log, and to the service date that was counted from it.
+    const moved = next.miles !== current.miles || next.date !== current.date;
+    const readings = store.q.odometer.all(id) as OdometerRow[];
+    const shared = (store.q.services.all(id) as ServiceRow[]).some((s) => s.id !== serviceId && s.date === current.date && s.miles === current.miles);
+    // The reading this entry put in the log, if it is still as it left it and no other entry relies on it.
+    const own = moved && !shared ? readings.find((r) => r.date === current.date && r.miles === current.miles && (r.note === 'Service' || r.note === 'MOT')) : undefined;
+    if (moved && next.miles !== null) checkReading(id, next.date, next.miles, patch.confirmed, { without: own?.id });
+    let notLogged = false;
+    db.transaction(() => {
+      w.updateService.run(next);
+      if (!moved) return;
+      if (own) w.deleteReading.run(own.id);
+      if (next.miles === null) return;
+      // A reading already there for that day is left as it is: the family may have typed it.
+      const there = (store.q.odometer.all(id) as OdometerRow[]).find((r) => r.date === next.date);
+      notLogged = there ? there.miles !== next.miles : !recordReading(id, next.date, next.miles, own?.note ?? (next.work === 'MOT' ? 'MOT' : 'Service'), true);
+      if (current.miles !== null && !shared) w.moveLastDone.run({ vehicle_id: id, date: next.date, miles: next.miles, was_date: current.date, was_miles: current.miles });
+    })();
+    changed(moved);
+    return { ...store.toService(next), ...(notLogged ? { readingNotLogged: true } : {}) };
   });
 
   app.delete('/api/vehicles/:id/services/:serviceId', ADULT, async (req): Promise<{ ok: true }> => {
@@ -1060,18 +1124,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const input = parse(odometerCreate, req.body);
     const date = noFuture(input.date ?? store.today(), 'A reading');
     // Lower readings are refused; a reading far above the last one is questioned the same way.
-    const before = (store.q.odometer.all(v.id) as OdometerRow[]).find((r) => r.date < date);
-    if (before && !input.confirmed) {
-      const days = Math.max(1, Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${before.date}T00:00:00Z`)) / 86_400_000));
-      const extra = input.miles - before.miles;
-      if (extra / days > MOST_MILES_A_DAY) {
-        throw httpError(
-          409,
-          'check_reading',
-          `That would mean ${miles(extra)} since ${niceDate(before.date)} — about ${Math.round(extra / days).toLocaleString('en-GB')} miles a day. Check the number on the odometer: an extra digit is easy to type.`,
-        );
-      }
-    }
+    checkReading(v.id, date, input.miles, input.confirmed);
     const row = recordReading(v.id, date, input.miles, input.note ?? '')!;
     changed(true);
     return store.toReading(row);
@@ -1131,7 +1184,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const v = store.row(params(req).id);
     const input = parse(replacementBody, req.body);
     w.setReplacement.run(orNull(input.replaceOn, v.replace_on), orNull(input.budget, v.replace_budget), orNull(input.savedSoFar, v.replace_saved), input.notes ?? v.replace_notes, v.id);
-    changed();
+    changed(false, false);
     return store.detail(v.id);
   });
 
@@ -1157,7 +1210,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       created_at: nowIso(),
     };
     w.insertCandidate.run(row);
-    changed();
+    changed(false, false);
     return store.candidateView(v.id, row.id);
   });
 
@@ -1183,7 +1236,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       cons: patch.cons ?? current.cons,
     };
     w.updateCandidate.run(next);
-    changed();
+    changed(false, false);
     return store.candidateView(id, candidateId);
   });
 
@@ -1191,7 +1244,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const { id, candidateId } = params(req);
     if (!store.q.candidate.get(candidateId, id)) throw notFound('No such car on the shortlist');
     w.deleteCandidate.run(candidateId);
-    changed();
+    changed(false, false);
     return { ok: true };
   });
 
@@ -1246,13 +1299,15 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const kwh = patch.kwh ?? current.kwh;
     if (patch.kwh !== undefined && patch.kwh !== current.kwh) checkCharge(store.row(id), kwh, patch.confirmed);
     const location = patch.location ?? current.location;
-    // An estimated cost follows the kWh; one that was typed in stays unless it is changed.
+    // An estimated cost follows the kWh at the rate it was first worked out at (today's rate only when there is none
+    // to keep, or the place changed). One that was typed in stays unless it is changed.
+    const keepRate = current.cost_estimated === 1 && (patch.cost === undefined || patch.cost === null) && location === current.location && current.cost !== null;
     const cost = patch.cost !== undefined ? patch.cost : current.cost_estimated ? null : current.cost;
     const next: ChargeRow = {
       ...current,
       date: patch.date === undefined ? current.date : noFuture(patch.date, 'A charge'),
       kwh: Math.round(kwh * 100) / 100,
-      ...priced(kwh, cost, location),
+      ...(keepRate ? { cost: round2((current.cost! * kwh) / current.kwh), cost_estimated: 1 } : priced(kwh, cost, location)),
       location,
       note: patch.note ?? current.note,
     };

@@ -71,6 +71,9 @@ export interface RecipeSnapshot {
   meals: PlanRowLike[];
   cookLog: { recipe_id: string; date: string }[];
   favouriteOf: ID[];
+  /** Earlier planned days that were this recipe (or its leftovers), and ideas that asked for it. Absent in older items. */
+  past?: { id: string; title: string; recipe: number | null; leftover: number | null }[];
+  requests?: string[];
 }
 export interface MealsSnapshot {
   meals: PlanRowLike[];
@@ -148,6 +151,15 @@ export function registerMealsPlatform(app: FastifyInstance, state: MealsState, p
         for (const c of s.cookLog ?? []) log.run(s.recipe.id, c.date);
         // Only meals still ahead go back; a day that has passed since stays as it was.
         putMealsBack((s.meals ?? []).filter((m) => m.date >= today), known);
+        // Days gone by are still there: link them again, unless they have been changed since.
+        const relink = db.prepare('UPDATE meals_plan SET recipe_id = ? WHERE id = ? AND recipe_id IS NULL AND title = ?');
+        const leftovers = db.prepare('UPDATE meals_plan SET leftover_of = ? WHERE id = ? AND leftover_of IS NULL AND title = ?');
+        for (const p of s.past ?? []) {
+          if (p.recipe) relink.run(s.recipe.id, p.id, p.title);
+          if (p.leftover) leftovers.run(s.recipe.id, p.id, p.title);
+        }
+        const asked = db.prepare('UPDATE meals_requests SET recipe_id = ? WHERE id = ? AND recipe_id IS NULL');
+        for (const id of s.requests ?? []) asked.run(s.recipe.id, id);
       })();
       for (const memberId of s.favouriteOf ?? []) if (known.has(memberId)) prefs.setFavourite(memberId, s.recipe.id, true);
       app.bus.publish('meals');

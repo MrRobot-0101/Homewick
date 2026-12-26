@@ -8,7 +8,7 @@
 import type { IsoDate, OfferDraft, OfferLinkImportResult } from '@homewick/shared';
 import { parsePrice } from '../deals.js';
 import { decodeEntities, htmlToText, scriptBodies, truncate } from '../text.js';
-import { classifyOffer, groupSizeFrom, percentSaved, statedPercent } from './classify.js';
+import { classifyOffer, groupSizeFrom, percentSaved, pricePerFrom, saysFreeOffer, statedPercent } from './classify.js';
 import { placeIn } from './places.js';
 import { membershipFromText } from './presets.js';
 
@@ -161,16 +161,16 @@ export function draftFromPage(html: string, url: URL): OfferDraft {
   draft.discountedPrice = price;
   draft.standardPrice = was;
   draft.percentSaved = percentSaved(was, price) ?? statedPercent(all);
-  draft.groupSize = groupSizeFrom(all);
-  draft.pricePer = draft.groupSize ? 'group' : /\b(?:pp|per person|each)\b/i.test(all) ? 'person' : null;
-  draft.free = price === 0 || /\bfree (?:tickets?|entry|admission)\b/i.test(all);
+  draft.pricePer = pricePerFrom(all, groupSizeFrom(all));
+  draft.groupSize = draft.pricePer === 'group' ? groupSizeFrom(all) : null;
+  draft.free = price === 0 || (price === null && saysFreeOffer(all));
   draft.expiresOn = f.validThrough;
   draft.eventStart = f.eventStart;
   draft.eventEnd = f.eventEnd;
   draft.venue = f.venue ?? '';
   draft.town = placeIn(`${all} ${f.venue ?? ''}`)?.name ?? '';
   draft.membershipKey = membershipFromText(`${url.hostname} ${all}`);
-  draft.kinds = classifyOffer(all, { free: draft.free, hasDiscount: draft.percentSaved !== null });
+  draft.kinds = classifyOffer(all, { free: draft.free, price, hasDiscount: draft.percentSaved !== null });
   draft.notes.push(f.read.length ? `Read from the page's public ${[...new Set(f.read)].join(', ')}.` : 'The page had no public offer details; please type them in.');
   if (was !== null) draft.notes.push('The "was" price is the site\'s own figure: the saving stays unconfirmed until a standard price is checked.');
   return draft;

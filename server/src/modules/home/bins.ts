@@ -7,7 +7,8 @@ import type { FastifyRequest } from 'fastify';
 import type { Actor, AuthContext, Migration } from '../../core/types.js';
 import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
 import { whoDid } from '../../core/platform/names.js';
-import { addDays, badRequest, httpError, localDate, localParts, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, httpError, isCalendarDay, localDate, localParts, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { expand } from '../calendar/recurrence.js';
 import { isRealDate, queryString, safeTimezone, warn } from './common.js';
 
 // `rrule` ships CommonJS: under plain Node ESM its named exports hang off `default`.
@@ -79,9 +80,9 @@ const dayToUtc = (date: IsoDate): Date => {
 const utcToDay = (d: Date): IsoDate => d.toISOString().slice(0, 10);
 
 /**
- * rrule walks forward until it finds a match, so a rule that can never match
- * (BYMONTH=2;BYMONTHDAY=30) would spin for seconds. Run every expansion under a
- * hard time limit instead of trusting the rule.
+ * rrule walks forward until it finds a match, and some rules never match
+ * (BYMONTH=2;BYMONTHDAY=30). A rule being saved is looked at under a hard time
+ * limit.
  */
 const guardContext = vm.createContext({ run: null });
 const guardScript = new vm.Script('run()');
@@ -106,7 +107,9 @@ function buildRule(rule: string, startDate: IsoDate) {
 /** Collection dates of a schedule within [from, to] (inclusive), ascending. Throws on an unusable rule. */
 export function expandBinDates(rule: string, startDate: IsoDate, from: IsoDate, to: IsoDate): IsoDate[] {
   if (rule === '' || to < from || to < startDate) return []; // '' = no repeat (a bin fed only by the council's dates)
-  return bounded(() => buildRule(rule, startDate).between(dayToUtc(from), dayToUtc(to), true)).map(utcToDay);
+  buildRule(rule, startDate); // refuses a rule that is not a day-or-slower one
+  // Jumps to the days asked about, however long ago the bin started, and steps no further than they need.
+  return expand(rule, dayToUtc(startDate).getTime(), dayToUtc(from).getTime(), dayToUtc(to).getTime()).map((ms) => utcToDay(new Date(ms)));
 }
 
 /**
@@ -172,6 +175,9 @@ const toBin = (r: BinRow, known?: readonly IsoDate[]): Bin => ({
 const toOverride = (r: OverrideRow): BinOverride => ({ id: r.id, binId: r.bin_id, originalDate: r.original_date, newDate: r.new_date });
 
 const isoDate = z.string().refine(isRealDate, 'expected a date like 2026-12-06');
+/** Far more than any household puts out; every one is worked through on each read. */
+const MAX_BINS = 50;
+const START_DATE_MESSAGE = 'startDate: pick a date between 1900 and 2200';
 const binFields = {
   name: z.string().trim().min(1, 'give the bin a name').max(60),
   color: z
@@ -359,7 +365,7 @@ export function registerBins(app: FastifyInstance): BinsInternals {
       let slot = byDate.get(date);
       if (!slot) byDate.set(date, (slot = { bins: new Map(), moved: false, estimated: false, notes: [], council: false }));
       if (slot.bins.has(bin.id)) return;
-      slot.bins.set(bin.id, { id: bin.id, name: bin.name, color: bin.color, icon: bin.icon });
+      slot.bins.set(bin.id, { id: bin.id, name: bin.name, color: bin.color, icon: bin.icon, ...(moved ? { moved: true } : {}) });
       if (moved) slot.moved = true;
       if (estimated) slot.estimated = true;
       if (bin.council_linked === 1) slot.council = true;
@@ -459,6 +465,8 @@ export function registerBins(app: FastifyInstance): BinsInternals {
 
   app.post('/api/bins', { config: { adult: true } }, async (req): Promise<Bin> => {
     const input = parse(binCreateSchema, req.body);
+    if (!isCalendarDay(input.startDate)) throw badRequest(START_DATE_MESSAGE);
+    if (q.all.all().length >= MAX_BINS) throw badRequest(`You can have up to ${MAX_BINS} bins. Delete one you no longer use first`);
     const row: BinRow & { created_at: string } = {
       id: newId(),
       name: input.name,
@@ -480,6 +488,8 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     const current = getBin((req.params as { id: string }).id);
     const patch = parse(binPatchSchema, req.body);
     const startDate = patch.startDate ?? current.start_date;
+    // Only a new date is checked, so any saved bin can be renamed.
+    if (startDate !== current.start_date && !isCalendarDay(startDate)) throw badRequest(START_DATE_MESSAGE);
     const scheduleChanged = patch.rrule !== undefined || patch.startDate !== undefined;
     const wanted = patch.rrule ?? current.rrule;
     // "No repeat" is only for a bin that gets its dates another way: from the council, or kept from it.

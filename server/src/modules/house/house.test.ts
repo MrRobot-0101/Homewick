@@ -394,6 +394,22 @@ describe('settings and the getting-settled checklist', () => {
     expect((await t.api('PATCH', '/api/house/settings', { meterReminderDay: 31 })).status).toBe(400);
   });
 
+  it('adds and removes one room at a time, so two changes made together both stick', async () => {
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    const topics = listen(t);
+    await t.api('PATCH', '/api/house/settings', { rooms: ['Kitchen', 'Dining room', 'Hallway'] });
+    const both = await Promise.all([t.api('POST', '/api/house/rooms/remove', { name: 'Dining room' }), t.api('POST', '/api/house/rooms/remove', { name: 'Hallway' })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    await Promise.all([t.api('POST', '/api/house/rooms', { name: 'Snug' }), t.api('POST', '/api/house/rooms', { name: 'Loft' })]);
+    await t.api('POST', '/api/house/rooms', { name: 'kitchen' }); // already there
+    expect((await t.api('GET', '/api/house/settings')).body.rooms).toEqual(['Kitchen', 'Snug', 'Loft']);
+    expect(topics).toContain('house');
+    const gone = (await t.api<{ title: string }[]>('GET', '/api/trash')).body.map((i) => i.title);
+    expect(gone).toEqual(expect.arrayContaining(['Dining room (room)', 'Hallway (room)']));
+    expect((await t.api('POST', '/api/house/rooms', { name: ' ' })).status).toBe(400);
+    expect((await as(t, child.cookie, 'POST', '/api/house/rooms/remove', { name: 'Snug' })).status).toBe(403);
+  });
+
   it('renames a room everywhere', async () => {
     const item = await t.api<HouseItem>('POST', '/api/house/items', { name: 'Desk', room: 'Study' });
     const project = await t.api<HouseProject>('POST', '/api/house/projects', { name: 'New shelves', room: 'Study' });
@@ -1618,10 +1634,10 @@ describe('quotes keep the name the family typed', () => {
 
 describe('emergency lines that sound private', () => {
   it('knows a private-sounding label', () => {
-    for (const label of ['Alarm code', 'Burglar alarm', 'Key safe', 'Spare keys', 'Wi-Fi password', 'Safe', 'Bank PIN', 'Garage door code', 'Padlock combination', 'Smoke alarm code']) {
+    for (const label of ['Alarm code', 'Burglar alarm', 'Key safe', 'Spare keys', 'Wi-Fi password', 'Safe', 'Bank PIN', 'Garage door code', 'Padlock combination', 'Smoke alarm code', 'Fire safe combination', 'Fire safe', 'Keysafe', 'Key-safe', 'Lockbox', 'Alarm by the fire door']) {
       expect(looksPrivate(label), label).toBe(true);
     }
-    for (const label of ['Stopcock', 'Fuse box', 'Smoke alarm', 'Fire alarm panel', 'Carbon monoxide alarm', 'Outside tap', 'Keyboard', 'Pinboard', 'Neighbour (Sam)', 'Safety valve']) {
+    for (const label of ['Stopcock', 'Fuse box', 'Smoke alarm', 'Fire alarm panel', 'Carbon monoxide alarm', 'Smoke and CO detectors', 'Fire blanket', 'Outside tap', 'Keyboard', 'Pinboard', 'Neighbour (Sam)', 'Safety valve']) {
       expect(looksPrivate(label), label).toBe(false);
     }
   });

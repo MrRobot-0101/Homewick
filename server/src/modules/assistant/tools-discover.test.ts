@@ -105,6 +105,30 @@ describe('Ember: find_local_events', () => {
     expect(free.data.events.every((e: { date: string }) => e.date !== '2026-12-31')).toBe(true);
   });
 
+  it('keeps an exhibition that is already running, and looks at the calendar on a day it is on', async () => {
+    const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
+    const today = localDate(TZ);
+    createEventIngest({ store: localEventsOf(t.app)!.service.store, timezone: () => TZ }).ingest(
+      [{ sourceEventId: 'quilts', title: 'Quilt Exhibition', url: 'https://events.example/quilts', allDay: true, start: '2026-11-20', end: '2027-01-10' }],
+      { sourceId: 'larkmoor-museum', label: 'Larkmoor Museum', priority: 3, complete: false, notModified: false, at: new Date(), window: { from: today, to: addDays(today, 366), fromUtc: new Date(`${today}T00:00:00Z`), toUtc: new Date(`${addDays(today, 367)}T00:00:00Z`) } },
+    );
+    // Something on the first day of the asked range only.
+    await t.api('POST', '/api/events', { title: 'Grandma visiting', allDay: true, start: '2027-01-02', end: '2027-01-02' });
+    const r = await use(ctx, { from: '2027-01-02', to: '2027-01-03', search: 'quilt', onlyFreeDays: true });
+    expect(r.data.events).toHaveLength(1);
+    expect(r.data.events[0]).toMatchObject({ title: 'Quilt Exhibition', date: '2026-11-20', familyCalendarFree: true, familyCalendarDay: '2027-01-03' });
+  });
+
+  it('keeps reasons built from what the family likes away from the AI provider', async () => {
+    const { candidateForModel } = await import('./tools-discover.js');
+    const c = { id: 'p1', kind: 'place', restricted: false, name: 'Larkmoor Zoo', what: 'Zoo', categories: ['zoo'], date: null, times: [], allDay: false, hours: null, openNow: null, price: { text: 'Free', known: true, free: true, fromMinor: 0, partyMinor: 0, partyIsEstimate: false }, distanceKm: null, distanceApprox: false, distanceBand: null, travelMinutes: null, town: null, venue: null, indoor: null, ageMin: null, hygiene: null, facilities: [], notable: null, saved: false, reasons: ['free'], tasteReasons: ['you like zoo', 'you said you would go back'], source: 'Made-up map', attribution: null, credits: [], url: null, score: 1 } as const;
+    for (const restricted of [false, true]) {
+      const seen = candidateForModel({ ...c, restricted } as never, 't1', ctxFor(t.cookie, t.admin.id, 'admin'));
+      expect(seen.why).toEqual(['free']);
+      expect(JSON.stringify(seen)).not.toContain('go back');
+    }
+  });
+
   it('a child is not offered date-night-only events', async () => {
     const finn = await t.addMember({ name: 'Finn', role: 'child' });
     const r = await use(ctxFor(finn.cookie, finn.member.id, 'child'), { category: 'date-night' });

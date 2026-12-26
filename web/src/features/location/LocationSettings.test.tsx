@@ -10,6 +10,7 @@ const seen = vi.hoisted(() => ({
   chips: {} as Record<string, { selected?: boolean; onClick(): void }>,
   buttons: {} as Record<string, () => void>,
   position: [] as ((pos: unknown) => void)[],
+  toasts: [] as string[],
 }));
 vi.mock('../../lib/auth', () => ({ useAuth: () => ({ me: { id: 'anna' }, isAdmin: false }) }));
 vi.mock('../../lib/hooks', () => ({
@@ -32,7 +33,7 @@ vi.mock('../../ui', () => ({
   SegmentedControl: () => null,
   Select: () => null,
   Switch: (p: { label: string; onChange(on: boolean): Promise<void> }) => (p.label === 'Share my location' && (seen.share = p.onChange), null),
-  toast: () => undefined,
+  toast: (message: string) => void seen.toasts.push(message),
   toastError: () => undefined,
 }));
 
@@ -48,18 +49,22 @@ let sent: { path: string; body: Record<string, unknown> }[];
 /** Answers to changes of the settings are held until a test lets them go. */
 let waiting: (() => void)[];
 let stored: LocationPrefs;
+/** What the server answers a position with. */
+let kept: (body: Record<string, unknown>) => unknown;
 
 beforeEach(() => {
   sent = [];
   waiting = [];
   seen.position.length = 0;
+  seen.toasts.length = 0;
+  kept = () => null;
   setSessionOwner('anna');
   vi.stubGlobal('navigator', { userAgent: 'test' });
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     if (init.method === 'GET') return Response.json(path === '/api/location/prefs' ? stored : []);
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push({ path, body });
-    if (path === '/api/location') return Response.json({ location: null });
+    if (path === '/api/location') return Response.json({ location: kept(body) });
     const chosen = body.chosen as { id: string; on: boolean } | undefined;
     if (chosen) stored = { ...stored, shareWithMemberIds: stored.shareWithMemberIds!.filter((id) => id !== chosen.id).concat(chosen.on ? [chosen.id] : []) };
     const answer = stored;
@@ -90,7 +95,7 @@ const answer = async () => {
   await settle();
 };
 const here = { coords: { latitude: 51.5, longitude: -2.5, accuracy: 10 }, timestamp: Date.now() };
-const found = () => act(async () => (seen.position.shift()!(here), await new Promise((r) => setTimeout(r, 20))));
+const found = (pos = here) => act(async () => (seen.position.shift()!(pos), await new Promise((r) => setTimeout(r, 20))));
 
 describe('“Share my location” while the device is still working out where it is', () => {
   it('turns sharing on for the person who tapped it', async () => {
@@ -119,6 +124,59 @@ describe('“Share my location” while the device is still working out where it
     await act(async () => setSessionOwner('bea'));
     await found();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a position the server would not keep', () => {
+  const rough = { ...here, coords: { ...here.coords, accuracy: 5_000 } };
+
+  it('is not sent or called updated when the device only knows roughly where it is', async () => {
+    await open({ sharing: true, state: 'on' });
+    await act(async () => void seen.buttons['Update now']!());
+    await found(rough);
+    expect(sent).toEqual([]);
+    expect(seen.toasts).toEqual([expect.stringContaining('Turn on precise location')]);
+  });
+
+  it('says so when sharing is switched on with a rough position', async () => {
+    await open();
+    await act(async () => void seen.share(true));
+    await found(rough);
+    await answer();
+    expect(sent.map((s) => s.path)).toEqual(['/api/location/prefs']);
+    expect(seen.toasts).toEqual([expect.stringMatching(/^Sharing is on\. .*was not saved/)]);
+  });
+
+  it('is not called updated when the server kept nothing', async () => {
+    await open({ sharing: true, state: 'on' });
+    await act(async () => void seen.buttons['Update now']!());
+    await found();
+    expect(seen.toasts).toEqual(['Your position was not saved. Try again in a moment.']);
+  });
+
+  const update = async (answer: (body: Record<string, unknown>) => unknown) => {
+    kept = answer;
+    await open({ sharing: true, state: 'on' });
+    await act(async () => void seen.buttons['Update now']!());
+    await found();
+    return seen.toasts;
+  };
+  const at = (body: Record<string, unknown>, plusMs: number) => new Date(Date.parse(body.recordedAt as string) + plusMs).toISOString();
+
+  it('is not called updated when the server kept a later one instead', async () => {
+    expect(await update((b) => ({ latitude: 51.4, longitude: -2.4, recordedAt: at(b, 180_000) }))).toEqual(['Your position was not saved. Try again in a moment.']);
+  });
+
+  it('is not called updated when the server answered with an earlier one', async () => {
+    expect(await update((b) => ({ latitude: 51.4, longitude: -2.4, recordedAt: at(b, -3_600_000) }))).toEqual(['Your position was not saved. Try again in a moment.']);
+  });
+
+  it('is called updated when the server kept it', async () => {
+    expect(await update((b) => ({ latitude: b.latitude, longitude: b.longitude, recordedAt: b.recordedAt }))).toEqual(['Location updated']);
+  });
+
+  it('is called updated when the server brought a time ahead of its own back to it', async () => {
+    expect(await update((b) => ({ latitude: b.latitude, longitude: b.longitude, recordedAt: at(b, -300_000) }))).toEqual(['Location updated']);
   });
 });
 

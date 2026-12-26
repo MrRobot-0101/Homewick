@@ -13,6 +13,7 @@ import { FilterChips } from './FilterChips';
 import { EVENT_CATEGORY_EMOJI, EVENT_CATEGORY_LABEL, RANGE_KEYS, formatDistance, isIsoDate, priceRange, rangeFor, safeUrl, shortDay, toIso, type RangeKey } from './format';
 import { QueryError } from './states';
 import { oneOf, useUrlState } from './urlState';
+import { isRefusal } from '../../lib/api';
 
 type CategoryFilter = 'all' | Exclude<NearbyEventCategory, 'other'>;
 const CATEGORY_FILTERS: readonly CategoryFilter[] = ['all', 'musical', 'theatre', 'music', 'comedy', 'family', 'sport', 'festival', 'film'];
@@ -91,7 +92,7 @@ export function WhatsOn({ onAdd }: { onAdd: (draft: CalendarDraft) => void }) {
 
       {events.isPending ? (
         <LoadingBlock label="Looking for what's on…" />
-      ) : events.isError ? (
+      ) : !events.data || isRefusal(events.error) ? (
         <QueryError title="Couldn't load what's on" error={events.error} onRetry={() => events.refetch()} retrying={events.isFetching} />
       ) : count === 0 ? (
         ticketmasterOff ? (

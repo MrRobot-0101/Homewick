@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Attachment, StorageUsage } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { storageQuota } from './quota.js';
 
 let t: TestApp;
 beforeEach(async () => {
@@ -54,14 +55,28 @@ describe('records files may hang off', () => {
     expect((await send([...owner(), { field: 'file', file: { name: 'a.txt', data: text(1) } }])).status).toBe(200);
   });
 
-  it('keeps pictures’ previews for an hour at most', async () => {
+  it('takes a kind of record by its whole name, unless the area covers everything under it', async () => {
+    t.app.services.attachments!.guard!('other.photo', () => true);
+    const file: Part = { field: 'file', file: { name: 'a.txt', data: text(1) } };
+    expect((await send([...owner('other.photo-x'), file])).status).toBe(404);
+    expect((await send([...owner('other.photos'), file])).status).toBe(404);
+    expect((await t.api('GET', '/api/attachments?ownerType=other.photo-x&ownerId=r1')).status).toBe(404);
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 0 });
+    expect((await send([...owner('other.photo'), file])).status).toBe(200);
+    // "demo." ends in a dot, so it covers the whole area.
+    expect((await send([...owner('demo.anything'), file])).status).toBe(200);
+  });
+
+  it('has the browser ask again before it shows a picture’s preview', async () => {
     const png = await (await import('sharp')).default({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer();
     const { payload, headers } = body([...owner(), { field: 'file', file: { name: 'p.png', data: png } }]);
     const made = await t.app.inject({ method: 'POST', url: '/api/attachments', payload, headers: { ...headers, cookie: t.cookie } });
     const [row] = made.json() as Attachment[];
     expect(row.thumbUrl).toBeTruthy();
     const thumb = await t.app.inject({ method: 'GET', url: row.thumbUrl!, headers: { cookie: t.cookie } });
-    expect(thumb.headers['cache-control']).toBe('private, max-age=3600');
+    expect(thumb.headers['cache-control']).toBe('private, no-cache');
+    const again = await t.app.inject({ method: 'GET', url: row.thumbUrl!, headers: { cookie: t.cookie, 'if-none-match': String(thumb.headers.etag) } });
+    expect(again.statusCode).toBe(304);
   });
 });
 
@@ -157,5 +172,36 @@ describe('the pieces of text sent beside the files', () => {
       nothingKept();
     }
     expect((await send([...owner(), { field: 'label', value: '🧾'.repeat(40) }, file])).status).toBe(200);
+  });
+});
+
+describe('files still arriving', () => {
+  const MB = 1024 * 1024;
+
+  it('stop being taken in once they hold far more than there is room for', async () => {
+    vi.stubEnv('HOMEWICK_STORAGE_QUOTA_BYTES', String(1 * MB));
+    // Zeros are not a kind of file we keep: the bytes are counted as they arrive, before the kind is known.
+    const big: Part[] = ['a.bin', 'b.bin', 'c.bin'].map((name) => ({ field: 'file', file: { name, data: Buffer.alloc(30 * MB) } }));
+    const res = await send([...owner(), ...big]);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('storage_full');
+    expect(tmpFiles()).toEqual([]);
+    // Nothing is left counted once the request is over.
+    expect((await send([...owner(), { field: 'file', file: { name: 'a.txt', data: text(1) } }])).status).toBe(200);
+  });
+
+  it('are counted together when several uploads run at once', () => {
+    vi.stubEnv('HOMEWICK_STORAGE_QUOTA_BYTES', String(1 * MB));
+    const quota = storageQuota(t.app);
+    const first = quota.arriving();
+    const second = storageQuota(t.app).arriving();
+    first.take(60 * MB);
+    expect(() => second.take(30 * MB)).toThrow(/room|full/);
+    second.end();
+    first.drop(60 * MB);
+    const third = quota.arriving();
+    expect(() => third.take(30 * MB)).not.toThrow();
+    third.end();
+    first.end();
   });
 });

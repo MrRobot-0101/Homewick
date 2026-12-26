@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import type { GoogleSendPreview } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import { api, isRefusal } from '../../../lib/api';
 import { Button, LoadingBlock, Modal } from '../../../ui';
 import { Callout } from './parts';
 import { plural } from './util';
@@ -50,7 +50,7 @@ export function SendPreviewModal({ ask, busy, onConfirm, onClose }: { ask: SendA
     >
       {q.isLoading ? (
         <LoadingBlock label="Checking which events would go…" />
-      ) : q.isError || !p ? (
+      ) : !p || isRefusal(q.error) ? (
         <Callout tone="warning" title="Couldn't check which events would go">
           {q.error instanceof Error ? q.error.message : 'Try again in a moment.'}
         </Callout>

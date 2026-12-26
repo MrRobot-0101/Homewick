@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import type { BucketCategory, BucketListItem, BucketSeason, GiftRecipient, GiftStatus, ID, IsoDate, OccasionView, WishlistWant } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { usePeople } from './api';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseISO(value).getTime());
@@ -32,10 +33,10 @@ export function pounds(amount: number): string {
 
 /** What someone typed in a money box → pounds, null for empty, undefined for nonsense. */
 export function parseMoney(text: string): number | null | undefined {
-  const cleaned = text.replace(/[£,\s]/g, '');
-  if (!cleaned) return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return undefined;
-  return Number(cleaned);
+  const n = parseTypedNumber(text);
+  if (n === null) return null;
+  // Not below nothing, and no more than pounds and pence.
+  return n >= 0 && Math.round(n * 100) / 100 === n ? n : undefined;
 }
 
 export const longDate = (date: IsoDate): string => format(parseISO(date), 'EEEE d MMMM');

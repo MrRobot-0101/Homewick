@@ -272,7 +272,8 @@ link) that Google Calendar, Apple Calendar, Outlook and most other calendar
 apps can subscribe to. Your Homewick events then sit alongside your work diary.
 
 A family admin finds it under **Settings → Private calendar links** (also
-shown in **Settings → Calendars** for admins). They will see **your family
+shown in **Settings → Calendars** for admins). If there is no link yet, they
+press **Make a new link** and enter their PIN. They then see **your family
 calendar link**, a QR code, and instructions for each kind of calendar app.
 The link works without signing in, so it is treated as a key: only admins can
 see, copy, replace or switch it off. Anyone else asks an admin to add it to
@@ -341,7 +342,8 @@ Go to **Settings → Calendars → Subscribe to a calendar link** and choose
 
 - a **name**;
 - the **calendar link** — an address ending in `.ics`, or one starting with
-  `webcal://`;
+  `webcal://`. One with a user name and password in it is only read over
+  `https`;
 - optionally a **category**, which sets the colour its events use;
 - **who it is for** — leave everyone unselected if it is for the whole family.
 

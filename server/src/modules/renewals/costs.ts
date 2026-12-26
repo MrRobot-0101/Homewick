@@ -160,10 +160,11 @@ export interface RenewalsHooks {
   deleted(id: ID): void;
   /**
    * Called after a renewal's price is settled in this module — it was marked renewed, or its price
-   * was edited. Any price change Money was waiting to apply to it is out of date from then on.
+   * was edited. Price changes Money was waiting to apply to it are out of date from then on: all of
+   * them, or with `upTo` only those dated on or before that day.
    */
-  onPriceSet(listener: (id: ID) => void): void;
-  priceSet(id: ID): void;
+  onPriceSet(listener: (id: ID, upTo?: IsoDate) => void): void;
+  priceSet(id: ID, upTo?: IsoDate): void;
   /** Called after anything about renewals or the energy tariff changes. */
   onChanged(listener: () => void): void;
   changed(): void;
@@ -185,7 +186,7 @@ export function renewalsHooks(app: FastifyInstance): RenewalsHooks {
   let h = hooks.get(app);
   if (!h) {
     const onDeleted: ((id: ID) => void)[] = [];
-    const onPriceSet: ((id: ID) => void)[] = [];
+    const onPriceSet: ((id: ID, upTo?: IsoDate) => void)[] = [];
     const onChanged: (() => void)[] = [];
     const keepers = new Map<string, { capture(id: ID): unknown; restore(id: ID, kept: unknown): void }>();
     const tell = <A extends unknown[]>(listeners: ((...args: A) => void)[], what: string, ...args: A): void => {
@@ -202,7 +203,7 @@ export function renewalsHooks(app: FastifyInstance): RenewalsHooks {
       onDeleted: (listener) => void onDeleted.push(listener),
       deleted: (id) => tell(onDeleted, 'delete', id),
       onPriceSet: (listener) => void onPriceSet.push(listener),
-      priceSet: (id) => tell(onPriceSet, 'price', id),
+      priceSet: (id, upTo) => tell(onPriceSet, 'price', id, upTo),
       onChanged: (listener) => void onChanged.push(listener),
       changed: () => tell(onChanged, 'change'),
       keepWith: (module, keeper) => void keepers.set(module, keeper),

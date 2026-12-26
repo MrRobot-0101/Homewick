@@ -237,6 +237,27 @@ export const migrations: Migration[] = [
       ALTER TABLE occasions_budgets ADD COLUMN people_then TEXT;
     `,
   },
+  {
+    // A one-off keeps its presents and budgets under the year of its date. Those of one that was moved are stored under
+    // the year it was moved from: they follow it. Several other years, or a present already given, are a history (it used
+    // to come round), which stays as it is. So does a budget where the date's year has one already.
+    id: 'occasions-008-one-off-years',
+    sql: `
+      CREATE TEMP TABLE occasions_moved AS
+        SELECT o.id AS id, CAST(substr(o.date, 1, 4) AS INTEGER) AS year
+        FROM occasions_items o
+        JOIN (SELECT occasion_id, year FROM occasions_gifts UNION SELECT occasion_id, year FROM occasions_budgets) x
+          ON x.occasion_id = o.id AND x.year <> CAST(substr(o.date, 1, 4) AS INTEGER)
+        WHERE o.repeat = 'once'
+        AND NOT EXISTS (SELECT 1 FROM occasions_gifts g WHERE g.occasion_id = o.id AND g.status = 'given' AND g.year <> CAST(substr(o.date, 1, 4) AS INTEGER))
+        GROUP BY o.id HAVING COUNT(DISTINCT x.year) = 1;
+      UPDATE OR IGNORE occasions_budgets SET year = (SELECT m.year FROM occasions_moved m WHERE m.id = occasion_id)
+        WHERE occasion_id IN (SELECT id FROM occasions_moved);
+      UPDATE occasions_gifts SET year = (SELECT m.year FROM occasions_moved m WHERE m.id = occasion_id)
+        WHERE occasion_id IN (SELECT id FROM occasions_moved);
+      DROP TABLE occasions_moved;
+    `,
+  },
 ];
 
 /** Who is asking. Every answer about presents is worked out for one viewer. */

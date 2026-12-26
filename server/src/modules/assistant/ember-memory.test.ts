@@ -139,6 +139,23 @@ describe('Memory and personal settings, end to end', () => {
     expect((await t.api('DELETE', `/api/assistant/memory/${note.body.id}`)).status).toBe(200);
   });
 
+  it('lets nobody reword a note while Ember or memory is off for them', async () => {
+    const jo = await t.addMember({ name: 'Jo' });
+    const note = await t.api<EmberMemory>('POST', '/api/assistant/memory', { scope: 'household', text: 'Pizza on Fridays' });
+    const url = `/api/assistant/memory/${note.body.id}`;
+    const reword = async () => (await as(jo.cookie, 'PUT', url, { text: 'Soup on Fridays' })).statusCode;
+    const access = (enabled: boolean) => state.ember.setAccess({ memberId: jo.member.id, enabled, dailyMessages: null, groups: null, localOnly: false, approvedBy: null, approvedAt: null });
+    access(false);
+    expect(await reword()).toBe(403);
+    access(true);
+    state.ember.setPersonal(jo.member.id, { ...state.ember.personal(jo.member.id), memory: false });
+    expect(await reword()).toBe(403);
+    expect(state.ember.memory(note.body.id)!.text).toBe('Pizza on Fridays');
+    state.ember.setPersonal(jo.member.id, { ...state.ember.personal(jo.member.id), memory: true });
+    expect(await reword()).toBe(200);
+    expect(state.ember.memory(note.body.id)!.text).toBe('Soup on Fridays');
+  });
+
   it('remembers only after the person confirms, and uses the note next time', async () => {
     replies = [useTool('remember', { note: 'Sam prefers the 7am train', for: 'me' }), say('I can remember that — tap Confirm.')];
     const res = await as(t.cookie, 'POST', '/api/assistant/chat', { message: 'Remember that Sam prefers the 7am train' });

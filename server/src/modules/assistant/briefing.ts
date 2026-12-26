@@ -25,12 +25,14 @@ import { addDays, localDate, localTime, weekday, zonedToUtc } from '../../core/u
 import { fmtTime, joinList, longDate, onDay, oneLine, plural, shortDate, weekdayName } from './format.js';
 import { createHash } from 'node:crypto';
 import type { Reservation } from './budget.js';
+import { accessFor, policyFor } from './access.js';
+import { policyRefusal, type PolicyAudience } from './tool-policy.js';
 import { BRIEFING_MAX_TOKENS } from './model.js';
-import type { ChatRequest } from './providers/index.js';
+import { answerLimit, ProviderError, type ChatRequest } from './providers/index.js';
 import { upgradeEmber } from './upgrade.js';
 import { BRIEFING_INSTRUCTIONS, EMBER_SYSTEM } from './prompt.js';
 import { checkOutput, DATA_CLOSE, DATA_OPEN, sanitiseData, sanitiseDeep, wrapData, type SafetyAudience } from './safety/index.js';
-import type { AssistantState } from './state.js';
+import { assistantState, type AssistantState } from './state.js';
 import { entitled } from '../../core/licensing/index.js';
 
 /* ───────────────────────────── Events, clashes, weather ─────────────────────── */
@@ -193,6 +195,14 @@ export interface EventFact {
 
 export interface BriefingFacts {
   calendarAvailable?: boolean;
+  /** Ember may not read the calendar for this person: the briefing says nothing about it, not even that it is empty. */
+  calendarHidden?: boolean;
+  /** A weekly briefing: events in the week, each counted once however many days it covers. */
+  weekEventCount?: number;
+  /** A weekly briefing: chores due in the week. `chores` may list fewer. */
+  choreCount?: number;
+  /** Renewals and bills due. `renewals` may list fewer. */
+  renewalCount?: number;
   kind: BriefingKind;
   /** Who it is for. `name` null = the whole household (wall display). */
   audience: { memberId: ID | null; name: string | null; isChild: boolean };
@@ -219,6 +229,10 @@ export interface BriefingFacts {
   binsToday: string[];
   /** Collections during a weekly briefing's focus days. */
   binsAhead: { date: IsoDate; bins: string[] }[];
+  /** Bank holiday cautions and council notices for those collections, each starting with its day. */
+  binNotes?: string[];
+  /** A weekly briefing that starts today ("this week") rather than tomorrow. */
+  thisWeek?: boolean;
   /** Chores not yet done, for today and the focus days. */
   chores: { title: string; icon: string; date: IsoDate; who: string | null }[];
   /** Open list items that are due (or overdue). */
@@ -229,6 +243,8 @@ export interface BriefingFacts {
   holidays: { name: string; date: IsoDate; endDate: IsoDate; type: 'bank' | 'school' }[];
   /** A one-line idea for something to do, when there is a good one. */
   idea: string | null;
+  /** The idea came from Discover (something nearby, or a deal). */
+  ideaFromDiscover?: boolean;
 }
 
 async function settle<T>(work: () => Promise<T> | T, fallback: T, ms = 6_000): Promise<T> {
@@ -254,16 +270,35 @@ const RENEWAL_LOOKAHEAD_DAYS = 30;
 /** The areas a briefing leaves out for a wall display that may not see them. A display that may see them all gets the household's own briefing. */
 export const BRIEFING_AREAS = ['chores', 'lists'] as const satisfies readonly ModuleKey[];
 
+/**
+ * Noted (in Ember's cache) for a household briefing that holds a line from Discover: a wall display that is not set
+ * up to show Discover does not get that one. Most hold none, and every display that may see the rest shares them.
+ */
+export const discoverLineKey = (briefingId: ID): string => `briefing-discover:${briefingId}`;
+
 export interface GatherInput {
   kind: BriefingKind;
   /** null = the household briefing. */
   memberId: ID | null;
   now: Date;
-  /** Areas a wall display is limited to (null or missing: no limit). Lists and chores are left out when their area is not in it. */
+  /** Areas a wall display is limited to (null or missing: no limit). Lists, chores and Discover's line are left out when their area is not in it. */
   displayAreas?: readonly string[] | null;
+  /** A weekly briefing that starts today, for "what's on this week?". Otherwise it is the week from tomorrow. */
+  fromToday?: boolean;
 }
 
-export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, displayAreas }: GatherInput): Promise<BriefingFacts> {
+/**
+ * Ember's switches as they apply to a briefing: the household's, and for one person's their role and tool groups.
+ * The household briefing has no role or groups of its own.
+ */
+function audienceFor(app: FastifyInstance, memberId: ID | null): PolicyAudience {
+  const { ember } = assistantState(app);
+  const config = ember.config();
+  const member = memberId ? app.getMember(memberId) : null;
+  return memberId && member ? policyFor(accessFor(ember, config, memberId, member.role), config) : { child: false, config, groups: null };
+}
+
+export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, displayAreas, fromToday }: GatherInput): Promise<BriefingFacts> {
   const settings = app.settings.get();
   const tz = settings.timezone;
   const today = localDate(tz, now);
@@ -273,7 +308,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   const member = memberId ? (members.find((m) => m.id === memberId) ?? null) : null;
 
   const focus: IsoDate[] =
-    kind === 'morning' ? [today] : kind === 'evening' ? [tomorrow] : Array.from({ length: 7 }, (_, i) => addDays(tomorrow, i));
+    kind === 'morning' ? [today] : kind === 'evening' ? [tomorrow] : Array.from({ length: 7 }, (_, i) => addDays(fromToday ? today : tomorrow, i));
   const lastFocus = focus[focus.length - 1];
   const horizon = lastFocus > addDays(today, 7) ? lastFocus : addDays(today, 7);
   const inFocus = (date: IsoDate) => date >= focus[0] && date <= lastFocus;
@@ -282,18 +317,22 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   // An area the household has switched off, or that this wall display is not set up to show, stays out of the briefing.
   const switchedOff = settings.disabledModules ?? [];
   const showArea = (area: (typeof BRIEFING_AREAS)[number]) => !switchedOff.includes(area) && (!displayAreas || displayAreas.includes(area));
+  // A section is left out when Ember may not use the tool that reads it for this person.
+  const audience = audienceFor(app, memberId);
+  const may = (tool: string) => policyRefusal(tool, audience) === null;
+  const calendar = may('get_events');
   const [occurrences, forecast, bins, chores, lists, holidays] = await Promise.all([
-    settle<EventOccurrence[] | null>(() => services.events?.occurrences(today, horizon) ?? null, null),
-    settle<WeatherForecast | null>(() => services.weather?.forecast() ?? null, null),
-    settle<BinCollection[]>(() => services.bins?.upcoming(10) ?? [], []),
-    settle<ChoreOccurrence[]>(() => (showArea('chores') ? (services.chores?.schedule(today, lastFocus) ?? []) : []), []),
-    settle<ListWithItems[]>(() => (showArea('lists') ? (services.lists?.all() ?? []) : []), []),
-    settle<Holiday[]>(() => services.holidays?.between(today, horizon) ?? [], []),
+    settle<EventOccurrence[] | null>(() => (calendar ? (services.events?.occurrences(today, horizon) ?? null) : []), null),
+    settle<WeatherForecast | null>(() => (may('get_weather') ? (services.weather?.forecast() ?? null) : null), null),
+    settle<BinCollection[]>(() => (may('get_bins') ? (services.bins?.upcoming(10) ?? []) : []), []),
+    settle<ChoreOccurrence[]>(() => (showArea('chores') && may('get_chores_schedule') ? (services.chores?.schedule(today, lastFocus) ?? []) : []), []),
+    settle<ListWithItems[]>(() => (showArea('lists') && may('get_list') ? (services.lists?.all() ?? []) : []), []),
+    settle<Holiday[]>(() => (may('get_holidays') ? (services.holidays?.between(today, horizon) ?? []) : []), []),
   ]);
 
   // Bills are the grown-ups' business: never in a child's briefing or on the wall display.
   const renewals =
-    member && member.role !== 'child' ? await settle<RenewalView[]>(() => services.renewals?.upcoming(RENEWAL_LOOKAHEAD_DAYS, member.id) ?? [], []) : [];
+    member && member.role !== 'child' && may('get_renewals') ? await settle<RenewalView[]>(() => services.renewals?.upcoming(RENEWAL_LOOKAHEAD_DAYS, member.id) ?? [], []) : [];
 
   const all = (occurrences ?? []).map((e) => toEv(tz, e)).sort((a, b) => a.startMs - b.startMs);
   const mine = all.filter((e) => !e.birthday && involves(e, memberId));
@@ -345,6 +384,11 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   const binsTonight = binNames(bins.find((c) => c.date === tomorrow && !c.putOut));
   const binsAhead = kind === 'weekly' ? bins.filter((c) => inFocus(c.date)).map((c) => ({ date: c.date, bins: binNames(c) })) : [];
 
+  const named = bins.filter((c) =>
+    kind === 'weekly' ? inFocus(c.date) : (c.date === tomorrow && !c.putOut) || (kind === 'morning' && c.date === today),
+  );
+  const binNotes = [...new Set(named.flatMap((c) => (c.notes ?? []).map((n) => `${shortDate(c.date)}: ${oneLine(n.text, 300)}`)))];
+
   const choreFacts = chores
     .filter((c) => !c.done && (c.date === today || inFocus(c.date)))
     .filter((c) => memberId === null || c.assigneeId === null || c.assigneeId === memberId)
@@ -379,6 +423,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
 
   const facts: BriefingFacts = {
     calendarAvailable: occurrences !== null,
+    ...(calendar ? {} : { calendarHidden: true }),
     kind,
     audience: { memberId, name: member?.name ?? null, isChild: member?.role === 'child' },
     householdName: settings.householdName,
@@ -394,7 +439,11 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
     binsTonight,
     binsToday,
     binsAhead,
+    ...(binNotes.length ? { binNotes } : {}),
+    ...(kind === 'weekly' && fromToday ? { thisWeek: true } : {}),
     chores: choreFacts.slice(0, 20),
+    ...(kind === 'weekly' ? { weekEventCount: mine.filter((e) => e.date <= lastFocus && e.endDate >= focus[0]).length, choreCount: choreFacts.filter((c) => c.date >= focus[0]).length } : {}),
+    ...(renewals.length > 6 ? { renewalCount: renewals.length } : {}),
     dueItems: dueItems.slice(0, 6),
     birthdays,
     renewals: renewals
@@ -403,14 +452,15 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
     holidays: holidayFacts,
     idea: null,
   };
-  if (facts.calendarAvailable) facts.idea = await findIdea(app, facts, mine, forecast);
+  const showDiscover = !switchedOff.includes('discover') && (!displayAreas || displayAreas.includes('discover'));
+  if (facts.calendarAvailable) facts.idea = await findIdea(app, facts, mine, forecast, audience, showDiscover);
   return facts;
 }
 
 /** One friendly nudge towards doing something: a bright free weekend day, else something on nearby, else a deal. */
-async function findIdea(app: FastifyInstance, facts: BriefingFacts, events: Ev[], forecast: WeatherForecast | null): Promise<string | null> {
+async function findIdea(app: FastifyInstance, facts: BriefingFacts, events: Ev[], forecast: WeatherForecast | null, audience: PolicyAudience, discoverShown: boolean): Promise<string | null> {
   const { today } = facts;
-  if (forecast?.available) {
+  if (forecast?.available && !facts.calendarHidden) {
     for (let i = 0; i <= 7; i++) {
       const date = addDays(today, i);
       const dow = weekday(date);
@@ -424,18 +474,24 @@ async function findIdea(app: FastifyInstance, facts: BriefingFacts, events: Ev[]
       return `${rel} looks ${day.summary.toLowerCase()} (${Math.round(day.tempMax)}${facts.weather.unit}) with nothing in the calendar — a good day to get out.`;
     }
   }
+  // Nothing from Discover where it is switched off, or on a briefing for a wall display that is not set up to show it.
   const discover = app.services.discover;
-  if (!discover) return null;
+  if (!discover || !discoverShown) return null;
+  const fromDiscover = (line: string): string => {
+    facts.ideaFromDiscover = true;
+    return line;
+  };
   // Nearby events come from Ticketmaster: only used where its licence allows AI summaries and spoken briefings.
-  const nearbyAllowed = app.providers.sourceAllowsAi('ticketmaster') && app.providers.sourceAllowsSpoken('ticketmaster');
+  const nearbyAllowed = policyRefusal('find_nearby_events', audience) === null && app.providers.sourceAllowsAi('ticketmaster') && app.providers.sourceAllowsSpoken('ticketmaster');
   const nearby = nearbyAllowed ? await settle(() => discover.nearbyEvents(today, addDays(today, 10)), [], 4_000) : [];
   const pickNearby = nearby.find((e) => e.category === 'family') ?? nearby[0];
   if (pickNearby) {
     const where = oneLine([pickNearby.venue, pickNearby.city].filter(Boolean).join(', '), 60);
-    return `${oneLine(pickNearby.title, 70)} is on ${onDay(pickNearby.date, today)}${where ? ` at ${where}` : ''}.`;
+    return fromDiscover(`${oneLine(pickNearby.title, 70)} is on ${onDay(pickNearby.date, today)}${where ? ` at ${where}` : ''}.`);
   }
-  const deals = await settle(() => discover.deals(), [], 4_000);
-  if (deals[0]) return `Deal spotted: ${oneLine(deals[0].title, 90)}.`;
+  // Deals are adverts: the tool that reads them is not for children.
+  const deals = policyRefusal('get_deals', audience) === null ? await settle(() => discover.deals(), [], 4_000) : [];
+  if (deals[0]) return fromDiscover(`Deal spotted: ${oneLine(deals[0].title, 90)}.`);
   return null;
 }
 
@@ -475,7 +531,7 @@ const COMPARE_KINDS: ReadonlySet<RenewalKind> = new Set(['car-insurance', 'home-
 const BOOK_KINDS: ReadonlySet<RenewalKind> = new Set(['mot', 'boiler-service']);
 
 /** One line about renewals and bills coming up — the soonest in full, or a short list when there are several. */
-function renewalLine(renewals: BriefingFacts['renewals']): string | null {
+function renewalLine(renewals: BriefingFacts['renewals'], total = renewals.length): string | null {
   const [first, ...rest] = renewals;
   if (!first) return null;
   const when = (daysLeft: number) => (daysLeft < 0 ? 'overdue' : daysLeft === 0 ? 'today' : daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`);
@@ -486,7 +542,7 @@ function renewalLine(renewals: BriefingFacts['renewals']): string | null {
     return `**${first.title}** is due ${when(first.daysLeft)}${hint}.`;
   }
   const shown = renewals.slice(0, 3).map((r) => `${r.title} (${when(r.daysLeft)})`);
-  const more = renewals.length - shown.length;
+  const more = total - shown.length;
   return `Renewals coming up: ${joinList(more > 0 ? [...shown, `${more} more`] : shown)}.`;
 }
 
@@ -511,12 +567,13 @@ function headsUp(facts: BriefingFacts): string[] {
     if (facts.binsTonight.length) {
       lines.push(`${joinList(facts.binsTonight)} ${facts.binsTonight.length === 1 ? 'bin goes' : 'bins go'} out tonight.`);
     }
+    lines.push(...(facts.binNotes ?? []));
   }
   for (const item of facts.dueItems) {
     const overdue = item.due < facts.today;
     lines.push(`${overdue ? 'Overdue' : item.due === facts.today ? 'Due today' : `Due ${onDay(item.due, facts.today)}`} on ${item.list}: ${item.text}.`);
   }
-  const renewal = renewalLine(facts.renewals);
+  const renewal = renewalLine(facts.renewals, facts.renewalCount);
   if (renewal) lines.push(renewal);
   if (facts.kind === 'evening') {
     const left = facts.chores.filter((c) => c.date === facts.today);
@@ -564,13 +621,15 @@ function headlineFor(facts: BriefingFacts): string {
   const dayWord = facts.kind === 'evening' ? 'tomorrow' : 'today';
   const parts: string[] = [];
 
-  if (facts.kind === 'weekly') {
-    const total = facts.days.reduce((n, d) => n + d.events.length, 0);
+  if (facts.calendarHidden) {
+    parts.push(facts.kind === 'weekly' ? `Here’s ${facts.thisWeek ? 'this week' : 'the week ahead'}.` : `Here’s ${dayWord}.`);
+  } else if (facts.kind === 'weekly') {
+    const total = facts.weekEventCount ?? facts.days.reduce((n, d) => n + d.events.length, 0);
     const busiest = [...facts.days].sort((a, b) => b.events.length - a.events.length)[0];
     parts.push(
       total === 0
-        ? 'A clear week ahead — nothing in the calendar yet.'
-        : `${plural(total, 'thing')} in the week ahead${busiest && busiest.events.length > 1 ? `, busiest on ${weekdayName(busiest.date)}` : ''}.`,
+        ? `A clear week${facts.thisWeek ? '' : ' ahead'} — nothing in the calendar yet.`
+        : `${plural(total, 'thing')} ${facts.thisWeek ? 'this week' : 'in the week ahead'}${busiest && busiest.events.length > 1 ? `, busiest on ${weekdayName(busiest.date)}` : ''}.`,
     );
   } else {
     const events = facts.days[0]?.events ?? [];
@@ -608,20 +667,21 @@ export function composeRules(facts: BriefingFacts): Composed {
 
   if (facts.kind === 'weekly') {
     const last = facts.focus[facts.focus.length - 1];
-    blocks.push(`${greeting(facts)} — here's the week ahead, ${shortDate(focusDay)} to ${shortDate(last)}.`);
+    blocks.push(`${greeting(facts)} — here's ${facts.thisWeek ? 'this week' : 'the week ahead'}, ${shortDate(focusDay)} to ${shortDate(last)}.`);
     const busy = facts.days.filter((d) => d.events.length > 0);
     if (facts.calendarAvailable === false) blocks.push(CALENDAR_UNAVAILABLE);
-    else if (busy.length === 0) blocks.push('The calendar is clear all week — room for something nice.');
+    else if (busy.length === 0 && !facts.calendarHidden) blocks.push('The calendar is clear all week — room for something nice.');
     for (const day of busy) blocks.push(section(longDate(day.date), day.events.map((e) => eventLine(facts, e))));
     blocks.push(section('Heads up', headsUp(facts).map((l) => `- ${l}`)));
     if (facts.binsAhead.length) {
-      blocks.push(section('Bins this week', facts.binsAhead.map((b) => `- ${weekdayName(b.date)}: ${joinList(b.bins)}`)));
+      const collections = facts.binsAhead.map((b) => `- ${weekdayName(b.date)}: ${joinList(b.bins)}`);
+      blocks.push(section('Bins this week', [...collections, ...(facts.binNotes ?? []).map((n) => `- ${n}`)]));
     }
     const best = [...facts.weather.days].filter((d) => d.date >= focusDay).sort((a, b) => b.outdoorScore - a.outdoorScore)[0];
     if (best) {
       blocks.push(`**Weather** Best-looking day is ${weekdayName(best.date)}: ${best.summary.toLowerCase()}, up to ${best.max}${facts.weather.unit}.`);
     }
-    const choreCount = facts.chores.filter((c) => c.date >= focusDay).length;
+    const choreCount = facts.choreCount ?? facts.chores.filter((c) => c.date >= focusDay).length;
     if (choreCount) blocks.push(`**Chores** ${plural(choreCount, 'chore')} on the rota this week.`);
   } else {
     const isMorning = facts.kind === 'morning';
@@ -632,7 +692,7 @@ export function composeRules(facts: BriefingFacts): Composed {
     );
     const events = facts.days[0]?.events ?? [];
     if (facts.calendarAvailable === false) blocks.push(CALENDAR_UNAVAILABLE);
-    else blocks.push(
+    else if (!facts.calendarHidden) blocks.push(
       events.length
         ? section(isMorning ? 'Today' : 'Tomorrow', events.map((e) => eventLine(facts, e)))
         : `Nothing in the calendar ${isMorning ? 'today' : 'tomorrow'} — a clear run.`,
@@ -697,7 +757,9 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
   const calls = state.providers.chain(config.routing.economy ?? config.routing.advanced, config.routing.fallbacks, allowCloud);
   if (!calls.length) return null;
 
-  const cacheKey = `briefing:${memberId ?? 'household'}:${createHash('sha256').update(JSON.stringify(facts)).digest('hex')}`;
+  // The part of the day, not the minute: asking again a little later reuses what was written and costs nothing.
+  const partOfDay = facts.nowTime < '12:00' ? 'morning' : facts.nowTime < '18:00' ? 'afternoon' : 'evening';
+  const cacheKey = `briefing:${memberId ?? 'household'}:${createHash('sha256').update(JSON.stringify({ ...facts, nowTime: partOfDay })).digest('hex')}`;
   const nowIso = state.now().toISOString();
   const cached = state.ember.cacheGet(cacheKey, nowIso);
   if (cached) {
@@ -711,7 +773,9 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
 
   // Titles, locations and notes come from people and outside calendars: cleaned like anything a chat tool reads.
   // The household name stays at home (it is often a surname); everything else in the facts is what the briefing is about.
-  const { householdName: _householdName, ...sendable } = facts;
+  const { householdName: _householdName, days, ...rest } = facts;
+  // Days with nothing in them would read as an empty calendar.
+  const sendable = { ...rest, days: facts.calendarHidden ? [] : days };
   const clean = sanitiseDeep(sendable);
   if (clean.flagged) state.ember.log('blocked', null, 'Removed instructions found inside household data');
   const userContent = [
@@ -728,12 +792,13 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
   for (const [i, call] of calls.entries()) {
     if (state.budget.enter(config)) return null;
     let reservation: Reservation | null = null;
+    const maxOutputTokens = answerLimit(call.row.kind, call.model, Math.min(BRIEFING_MAX_TOKENS, Math.max(600, config.limits.maxOutputTokens)));
     try {
       const request: ChatRequest = {
         model: call.model,
         system: { stable: EMBER_SYSTEM, context: `${BRIEFING_INSTRUCTIONS}\n\n${briefingContext(facts)}` },
         messages: [{ role: 'user', text: userContent }],
-        maxOutputTokens: Math.min(BRIEFING_MAX_TOKENS, Math.max(600, config.limits.maxOutputTokens)),
+        maxOutputTokens,
         signal,
       };
       const reserved = state.budget.reserve({ config, memberId, kind: 'briefing', tier: i === 0 ? 'economy' : 'fallback', call, request });
@@ -756,7 +821,9 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
       if (parsed) state.ember.cachePut(cacheKey, JSON.stringify(parsed), new Date(state.now().getTime() + 12 * 3_600_000).toISOString());
       return parsed;
     } catch (err) {
-      if (reservation) state.budget.settle(reservation, { ok: false, usage: null, outputText: '', config });
+      // Timed out while the model was writing: what it wrote is not known.
+      const cutOff = signal.aborted || (err instanceof ProviderError && (err.code === 'aborted' || err.code === 'timeout'));
+      if (reservation) state.budget.settle(reservation, { ok: false, usage: null, outputText: '', config, ...(cutOff ? { unheard: maxOutputTokens } : {}) });
       app.log.warn({ err: err instanceof Error ? err.message : err }, 'assistant: AI briefing failed, trying the next model or the rules version');
     } finally {
       state.budget.leave();
@@ -796,7 +863,10 @@ export async function generateBriefing(app: FastifyInstance, state: AssistantSta
     generatedBy: ai ? 'ai' : 'rules',
     localDate: facts.today,
   });
-  if (input.memberId === null) state.householdBriefingVersion = version;
+  if (input.memberId === null) {
+    state.householdBriefingVersion = version;
+    if (facts.ideaFromDiscover) state.ember.cachePut(discoverLineKey(briefing.id), '1', new Date(state.now().getTime() + 40 * 86_400_000).toISOString());
+  }
   app.bus.publish('assistant');
   return briefing;
 }

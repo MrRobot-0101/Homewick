@@ -39,12 +39,32 @@ export interface IcsEvent {
 }
 
 export const MAX_ICS_EVENTS = 5000;
+/** Most excluded dates one repeating event keeps (the latest ones): every read of the calendar carries them all. */
+export const MAX_EXDATES = 3000;
+/** Every birthday in the household's own feed repeats from this year (a leap year), not from the year of birth. */
+const BIRTHDAY_FROM_YEAR = 2000;
 const MAX_TITLE = 200;
 const MAX_LOCATION = 300;
 const MAX_DESCRIPTION = 5000;
 /** A UID longer than this is kept as a digest of itself, which still matches when the same calendar is read again. */
 export const MAX_UID_LENGTH = 500;
 const keptUid = (uid: string): string => (uid.length > MAX_UID_LENGTH ? `long-uid-${crypto.createHash('sha256').update(uid).digest('hex')}` : uid);
+
+/** A UID is one line of text: line breaks and other control characters are taken out. */
+const uidText = (uid: string): string => uid.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '');
+
+/** Answers each spelling of a zone once with the zone's own name (null when there is no such zone). */
+function zoneNames(): (zone: unknown) => string | null {
+  const known = new Map<unknown, string | null>();
+  return (zone) => {
+    let name = known.get(zone);
+    if (name === undefined) {
+      name = isValidTimezone(zone) ? new Intl.DateTimeFormat('en-GB', { timeZone: zone }).resolvedOptions().timeZone : null;
+      known.set(zone, name);
+    }
+    return name;
+  };
+}
 
 type ParsedDate = Date & { tz?: string; dateOnly?: boolean };
 interface ParsedEvent {
@@ -153,11 +173,13 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
   // Date-times with no zone are placed by node-ical in the file's first VTIMEZONE when it has one.
   const firstZone = components.find((c) => c.type === 'VTIMEZONE');
   const zoneId = firstZone ? (Array.isArray(firstZone.tzid) ? firstZone.tzid[firstZone.tzid.length - 1] : firstZone.tzid) : null;
-  const fileZone = isValidTimezone(zoneId) ? zoneId : null;
+  const properZone = zoneNames();
+  const fileZone = properZone(zoneId);
+  const homeZone = properZone(householdTz);
 
   /** The zone node-ical resolved a date-time in, or null when it fell back to the server clock. */
   const zoneUsed = (d: ParsedDate): string | null => {
-    if (d.tz) return isValidTimezone(d.tz) ? d.tz : null;
+    if (d.tz) return properZone(d.tz);
     return fileZone;
   };
   /** The real instant a parsed date-time stands for. */
@@ -202,7 +224,7 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
       const startFloat = allDay ? dayMs(start) : toFloat(eventZone, Date.parse(start));
       rrule = importRule(rawRules.get(baseUid) ?? ruleLine(e.rrule), allDay, eventZone);
       if (rrule) {
-        if (!allDay && zone && zone !== householdTz) tz = zone;
+        if (!allDay && zone && zone !== homeZone) tz = zone;
         /** An excluded/overridden occurrence, in the event's own start format. */
         const exclusion = (d: ParsedDate): string => {
           if (allDay) return d.dateOnly || !zoneUsed(d) ? localYmd(d) : floatToDate(toFloat(householdTz, d.getTime()));
@@ -213,14 +235,15 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
         const excluded = new Set<string>();
         for (const d of Object.values(e.exdate ?? {})) if (isDate(d)) excluded.add(exclusion(d));
         for (const o of Object.values(e.recurrences ?? {})) if (isDate(o?.recurrenceid)) excluded.add(exclusion(o.recurrenceid));
-        exdates = [...excluded].sort();
+        const dated = [...excluded].filter((x) => Number(x.slice(0, 4)) >= MIN_YEAR && Number(x.slice(0, 4)) <= MAX_YEAR);
+        exdates = dated.sort().slice(-MAX_EXDATES);
       }
     }
 
     // An event with no UID of its own gets one from its contents. The "hearth-" prefix is kept: these are stored,
     // so a file re-imported later matches what it brought in before instead of adding everything twice.
     const uid =
-      (keptUid(baseUid) || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
+      (keptUid(uidText(baseUid)) || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
       (overrideOf ? `#${overrideOf}` : '');
     return { uid, title, description, location, allDay, start, end, rrule, exdates, tz, reminders: remindersOf(e, allDay) };
   };
@@ -513,13 +536,14 @@ export function buildIcs(input: IcsExportInput): string {
 
   const categoryNames = new Map(input.categories.map((c) => [c.id, c.name]));
 
+  const properZone = zoneNames();
   const add = (e: EventRecord): void => {
-    const zoneName = e.tz ?? input.timezone;
+    const zoneName = properZone(e.tz ?? input.timezone) ?? input.timezone;
     const zone = UTC_ZONES.has(zoneName) ? null : zoneName;
     const created = new Date(e.createdAt);
     const updated = new Date(e.updatedAt);
     const data: ICalEventData = {
-      id: e.uid ?? `${e.id}@homewick`,
+      id: uidText(e.uid ?? '') || `${e.id}@homewick`,
       summary: e.title,
       stamp: updated,
       created,
@@ -553,9 +577,9 @@ export function buildIcs(input: IcsExportInput): string {
   for (const member of input.members) {
     const b = birthdayEvent(member, input.birthdayCategoryId);
     if (!b) continue;
-    // Calendar apps cope badly with very old (or placeholder) birth years; the yearly rhythm is all that matters.
+    // The feed gives the day and month only, not the year of birth.
     const leapDay = b.start.endsWith('-02-29');
-    const start = Number(b.start.slice(0, 4)) >= MIN_YEAR ? b.start : `${leapDay ? MIN_YEAR + 4 : MIN_YEAR}${b.start.slice(4)}`;
+    const start = `${BIRTHDAY_FROM_YEAR}${b.start.slice(4)}`;
     add({
       ...b,
       start,

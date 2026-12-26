@@ -649,6 +649,23 @@ describe('home: geocode', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('stops reading a reply that is far too long, and calls it one it cannot read', async () => {
+    let pulled = 0;
+    const endless = () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            if (++pulled > 100) c.close();
+            else c.enqueue(new TextEncoder().encode(' '.repeat(100_000)));
+          },
+        }),
+      );
+    stubFetch({ 'api.postcodes.io': endless });
+    const res = await t.api<GeocodeOutcome>('GET', '/api/geocode/lookup?q=BS1%204DJ');
+    expect(res.body.status).toBe('unavailable');
+    expect(pulled).toBeLessThan(30); // 2 MB of the 10 on offer
+  });
+
   it('finds places by name on a trusted device without a session, home country first, and caches them', async () => {
     const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
     const res = await anon('Bristol');
@@ -832,6 +849,15 @@ describe('home: bins', () => {
     expect(expandBinDates('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', '2026-10-15', '2026-10-15', '2026-11-12')).toEqual(['2026-10-15', '2026-10-29', '2026-11-12']);
   });
 
+  it('marks only the bins that were moved, not the others out the same day', async () => {
+    const recycling = await addBin({ name: 'Recycling', rrule: 'FREQ=WEEKLY;BYDAY=TU', startDate: '2026-12-01' });
+    await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=WE', startDate: '2026-12-02' });
+    await t.api('POST', '/api/bins/overrides', { binId: recycling.id, originalDate: '2026-12-22', newDate: '2026-12-23' });
+    const day = (await upcoming(40)).find((c) => c.date === '2026-12-23')!;
+    expect(day.moved).toBe(true);
+    expect(day.bins.map((b) => [b.name, b.moved ?? false])).toEqual([['Recycling', true], ['Food', false]]);
+  });
+
   it('moves and cancels single collections with overrides', async () => {
     const publish = vi.spyOn(t.app.bus, 'publish');
     const food = await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
@@ -889,6 +915,19 @@ describe('home: bins', () => {
     // Besides 'bins', only the Activity log hears about it (each change to a collection is logged).
     expect(publish.mock.calls.every(([topic]) => topic === 'bins' || topic === 'activity')).toBe(true);
     expect(publish.mock.calls.filter(([topic]) => topic === 'bins').length).toBe(11);
+  });
+
+  it('reads a bin that began very long ago, and keeps new ones to sensible dates and numbers', async () => {
+    // A bin saved with such a start date is still read: the dates asked about are jumped to.
+    expect(expandBinDates('FREQ=DAILY', '0100-01-01', '2026-12-06', '2026-12-09')).toEqual(['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    const input = { name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' };
+    expect((await t.api('POST', '/api/bins', { ...input, startDate: '0100-01-01' })).status).toBe(400);
+    const bin = await addBin(input);
+    expect((await t.api('PATCH', `/api/bins/${bin.id}`, { startDate: '0100-01-01' })).status).toBe(400);
+    for (let i = 1; i < 50; i++) await addBin(input);
+    const extra = await t.api<{ message: string }>('POST', '/api/bins', input);
+    expect(extra.status).toBe(400);
+    expect(extra.body.message).toContain('up to 50 bins');
   });
 
   it('lets only adults manage bins; everyone can see them', async () => {
@@ -1171,6 +1210,53 @@ describe('home: weather (MET Norway, the default provider)', () => {
     handler = () => metResponse();
     await t.api('GET', '/api/weather');
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts a period’s chance of rain for the day most of it falls in', () => {
+    // A dry Saturday, then rain from 03:00 on Sunday: six-hourly periods, as further ahead.
+    const step = (time: string, chance: number) => ({
+      time,
+      data: { instant: { details: { air_temperature: 8 } }, next_6_hours: { summary: { symbol_code: 'cloudy' }, details: { precipitation_amount: 0, probability_of_precipitation: chance } }, next_12_hours: { details: { probability_of_precipitation: chance } } },
+    });
+    const raw = { properties: { timeseries: [step('2026-12-12T06:00:00Z', 5), step('2026-12-12T12:00:00Z', 5), step('2026-12-12T18:00:00Z', 10), step('2026-12-12T22:00:00Z', 90), step('2026-12-13T03:00:00Z', 90), step('2026-12-13T09:00:00Z', 90)] } };
+    const w = parseMetNorway(raw, { latitude: 51.45, longitude: -2.59 }, 'Europe/London', 'metric', NOW);
+    expect(w.days.map((d) => d.precipitationChance)).toEqual([10, 90]);
+  });
+
+  it('keeps today’s high and low once the warm hours have passed, and late at night', async () => {
+    // Warmest at 15:00 on the first day, then cooling.
+    const answer = (start: string) => new Response(JSON.stringify(metFixture({ start, temp: (h) => (Date.parse(start) + h * HOUR === Date.parse('2026-12-06T15:00:00Z') ? 14 : 6) })), { headers: { 'content-type': 'application/json' } });
+    let from = '2026-12-06T14:00:00Z';
+    stubFetch({ 'api.met.no': () => answer(from) });
+    const today = async () => (await t.api<WeatherForecast>('GET', '/api/weather')).body.daily[0];
+    expect(await today()).toMatchObject({ date: '2026-12-06', tempMax: 14, tempMin: 6 });
+    for (const later of ['2026-12-06T21:00:00Z', '2026-12-06T23:00:00Z']) {
+      vi.setSystemTime(new Date(later));
+      from = later;
+      expect(await today()).toMatchObject({ date: '2026-12-06', tempMax: 14, tempMin: 6 });
+    }
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.hourly[0].time).toBe('2026-12-06T23:00:00.000Z');
+  });
+
+  it('asks again within hours, however far off the answer says it expires, and stops reading an oversized one', async () => {
+    let handler: Handler = () => metResponse({ expires: 'Fri, 01 Jan 2100 00:00:00 GMT' });
+    const fetchMock = stubFetch({ 'api.met.no': (u) => handler(u) });
+    await t.api('GET', '/api/weather');
+    advance(7 * HOUR);
+    handler = () => new Response(JSON.stringify({ ...(metFixture() as object), padding: 'x'.repeat(3 * 1024 * 1024) }));
+    const after = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(after).toMatchObject({ available: true, stale: true, fetchedAt: NOW });
+  });
+
+  it('gives a wall display the town but not the postcode', async () => {
+    stubFetch({ 'api.met.no': () => metResponse() });
+    const display = await displayCookie();
+    for (const [name, shown] of [['BS1 4DJ, Bristol', 'Bristol'], ['BS1, Bristol', 'Bristol'], ['BS1 4DJ', ''], ['Larkmoor, England', 'Larkmoor, England']]) {
+      expect((await t.api('PATCH', '/api/settings', { locationName: name, latitude: 51.4545, longitude: -2.5879 })).status).toBe(200);
+      expect((await as(display, 'GET', '/api/weather')).body.locationName).toBe(shown);
+      expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.locationName).toBe(name);
+    }
   });
 
   it('converts to imperial units', async () => {
@@ -1783,9 +1869,9 @@ describe('home: weather and location need no council', () => {
     else place = { name: 'Home', latitude: 53.5, longitude: -2.25 };
     expect(place).toBeTruthy();
     expect((await patch({ locationName: place.name, latitude: place.latitude, longitude: place.longitude })).status).toBe(200);
-    // What the wall display reads: the same forecast, for this place.
+    // What the wall display reads: the same forecast, for this place. It is named without any postcode.
     const forecast = (await as(await displayCookie(), 'GET', '/api/weather')).body as WeatherForecast;
-    expect(forecast).toMatchObject({ available: true, locationName: place.name });
+    expect(forecast).toMatchObject({ available: true, locationName: place.name.replace('BS1 4DJ, ', '') });
     expect(forecast.daily.length).toBeGreaterThan(0);
     const asked = urlsOf(fetchMock).filter((u) => u.hostname === 'api.met.no').at(-1)!;
     expect(Number(asked.searchParams.get('lat'))).toBeCloseTo(place.latitude, 1);

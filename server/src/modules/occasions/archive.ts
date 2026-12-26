@@ -12,11 +12,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { ArchivedGift, FormerMemberArchive, GiftStatus, ID } from '@homewick/shared';
 import { forbidden, newId, notFound, nowIso } from '../../core/util.js';
-import { GIFT_FILES, GIFT_STATUSES, type GiftRow } from './gifts.js';
+import { FILE_RECORD } from '../attachments/index.js';
+import { GIFT_FILES, GIFT_STATUSES, GIFT_TRASH, type BudgetRow, type GiftRow } from './gifts.js';
 import { nameOf, type NoteRow, type NoteStore } from './notes.js';
-import type { OccasionStore } from './occasions.js';
+import { OCCASION_TRASH, type OccasionStore } from './occasions.js';
 import { activity } from './platform.js';
 import { jsonStrings, memberViewer, type Viewer } from './state.js';
+import { WISH_TRASH } from './wishlists.js';
 
 interface FormerRow {
   id: string;
@@ -101,6 +103,35 @@ export function registerArchive(app: FastifyInstance, occasions: OccasionStore, 
 
   const dropFiles = (id: ID) => app.services.attachments?.removeFor(GIFT_FILES, id);
 
+  /**
+   * What is waiting in Recently deleted about someone who has left goes too: their presents (with any files deleted
+   * from those) and wishlist items, and the notes and budgets about them kept with a deleted occasion.
+   */
+  async function forgetDeleted(memberId: ID, giftIds: ID[]): Promise<void> {
+    const trash = app.services.trash;
+    if (!trash?.forget) return;
+    const theirs = new Set(giftIds);
+    await trash.forget(GIFT_TRASH, (snapshot) => {
+      const gift = (snapshot as { gift?: GiftRow } | null)?.gift;
+      if (gift?.recipient_type !== 'member' || gift.recipient_id !== memberId) return undefined;
+      theirs.add(gift.id);
+      return null;
+    });
+    await trash.forget(FILE_RECORD, (snapshot) => {
+      const row = (snapshot as { row?: { owner_type: string; owner_id: string } } | null)?.row;
+      return row?.owner_type === GIFT_FILES && theirs.has(row.owner_id) ? null : undefined;
+    });
+    await trash.forget(WISH_TRASH, (snapshot) => ((snapshot as { item?: { member_id: string } } | null)?.item?.member_id === memberId ? null : undefined));
+    await trash.forget(OCCASION_TRASH, (snapshot) => {
+      const s = snapshot as { notes?: NoteRow[]; links?: { budgets?: BudgetRow[] } } | null;
+      const about = new Set(notesAbout(memberId, s?.notes ?? []));
+      const budgets = s?.links?.budgets ?? [];
+      const keptBudgets = budgets.filter((b) => b.recipient_type !== 'member' || b.recipient_id !== memberId);
+      if (!about.size && keptBudgets.length === budgets.length) return undefined;
+      return { ...s, notes: (s!.notes ?? []).filter((n) => !about.has(n)), links: { ...s!.links, budgets: keptBudgets } };
+    });
+  }
+
   app.get('/api/occasions/archive', { config: { adult: true } }, async (req): Promise<FormerMemberArchive[]> => {
     const viewer = memberViewer(req);
     settle();
@@ -110,10 +141,13 @@ export function registerArchive(app: FastifyInstance, occasions: OccasionStore, 
     for (const f of q.formers.all() as FormerRow[]) {
       if (known.has(f.member_id)) continue;
       const gifts = (q.giftsFor.all(f.member_id) as GiftRow[]).filter((g) => canSee(g, viewer)).map(toArchived);
-      // Only notes this grown-up could read count (not one also kept from them).
-      const noteCount = notesAbout(f.member_id, allNotes).filter(
-        (n) => n.created_by === viewer.memberId || (!(n.visibility === 'adults-except' && jsonStrings(n.about_ids).includes(viewer.memberId)) && !jsonStrings(n.kept_from).includes(viewer.memberId)),
-      ).length;
+      // Only notes this grown-up could read count: not one kept from them, by the note or by what its occasion is about.
+      const noteCount = notesAbout(f.member_id, allNotes).filter((n) => {
+        const occasion = occasions.get(n.occasion_id);
+        if (occasion) return notes.canSee(n, occasion, viewer);
+        // The former member's own birthday has gone with them: the note's own rules still apply.
+        return n.created_by === viewer.memberId || (!(n.visibility === 'adults-except' && jsonStrings(n.about_ids).includes(viewer.memberId!)) && !jsonStrings(n.kept_from).includes(viewer.memberId!));
+      }).length;
       if (!gifts.length && !noteCount) continue;
       out.push({ id: f.id, name: f.name, removedAt: f.removed_at, gifts, noteCount });
     }
@@ -157,6 +191,7 @@ export function registerArchive(app: FastifyInstance, occasions: OccasionStore, 
       q.removeFormer.run(f.id);
     })();
     for (const g of gifts) dropFiles(g.id);
+    await forgetDeleted(f.member_id, gifts.map((g) => g.id));
     // No name: this is the record of a privacy deletion.
     activity(app, {
       action: 'deleted',

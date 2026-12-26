@@ -43,11 +43,11 @@ type FlatSettingsPatch = Pick<SettingsPatch, 'schoolHolidays' | 'interests' | 's
 
 /**
  * Saves household settings through `useUpdateSettings()` while showing the
- * change straight away; puts the old value back (and says why) if the save fails.
+ * change straight away; puts the old value back (and says why) if the save fails. With a `queue`, saves go one at a time.
  */
-export function useOptimisticSettings() {
+export function useOptimisticSettings(queue?: string) {
   const qc = useQueryClient();
-  const update = useUpdateSettings();
+  const update = useUpdateSettings(queue);
   const patch = (changes: FlatSettingsPatch, opts: { onSuccess?: () => void; onError?: () => void } = {}) => {
     const previous = qc.getQueryData<HouseholdSettings>(['settings']);
     if (previous) qc.setQueryData<HouseholdSettings>(['settings'], { ...previous, ...changes });

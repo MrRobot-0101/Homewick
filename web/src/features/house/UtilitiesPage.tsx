@@ -16,6 +16,7 @@ import { METER_KINDS, PAYMENT_METHODS, UTILITY_KINDS, fromNumber, inDays, meterM
 import { muchHigherThanUsual } from './readings';
 import { DateField, Fact, FieldRow, HousePage, IconTile, LoadError, MoneyField, MoreDetails, NotesField, NumberField, Pill, SelectField, SheetFooter, TextField, useFields } from './parts';
 import { UsageChart } from './UsageChart';
+import { isRefusal } from '../../lib/api';
 
 type Tab = 'providers' | 'meters';
 
@@ -209,7 +210,7 @@ function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void
   const renewals = useRenewals();
   const list = query.data;
   if (query.isPending) return <LoadingBlock label="Loading your providers…" />;
-  if (query.isError || !list) return <LoadError what="your providers" error={query.error} onRetry={() => void query.refetch()} />;
+  if (!list || isRefusal(query.error)) return <LoadError what="your providers" error={query.error} onRetry={() => void query.refetch()} />;
 
   const have = new Set(list.map((u) => u.kind));
   // Something already kept in Renewals (the TV licence, home insurance…) is not "still to add" here as well.
@@ -317,7 +318,7 @@ const READING_SOURCE_OPTIONS: { value: HouseReadingSource; label: string }[] = [
 ];
 const SOURCE_WORDS: Record<HouseReadingSource, string> = { manual: 'Read off the meter', photo: 'From a photo', 'smart-meter': 'Smart meter', supplier: 'From the supplier', estimate: 'Estimate' };
 const KIND_WORDS: Record<HouseReadingKind, string | null> = { reading: null, 'meter-change': 'New meter', correction: 'Correction' };
-const sortKey = (r: HouseReading) => `${r.date} ${r.time} ${r.createdAt}`;
+const sortKey = (r: HouseReading) => `${r.date} ${r.time} ${r.sortAt ?? r.createdAt}`;
 /** "Mon 7 Dec, 08:30" — the time only when it was kept (older readings are all at 12:00). */
 const when = (r: Pick<HouseReading, 'date' | 'time'>) => `${shortDate(r.date)}${r.time && r.time !== '12:00' ? `, ${r.time}` : ''}`;
 const usageWords = (r: HouseReading, unit: string) =>
@@ -684,7 +685,7 @@ function Meters() {
   const meters = query.data;
 
   if (query.isPending) return <LoadingBlock label="Loading your meters…" />;
-  if (query.isError || !meters) return <LoadError what="your meters" error={query.error} onRetry={() => void query.refetch()} />;
+  if (!meters || isRefusal(query.error)) return <LoadError what="your meters" error={query.error} onRetry={() => void query.refetch()} />;
 
   const have = new Set(meters.map((m) => m.kind));
   const missing = METER_KINDS.filter((k) => !have.has(k.value));

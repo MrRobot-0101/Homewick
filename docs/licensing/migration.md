@@ -15,6 +15,9 @@ edition; one set up later (for example by installing an older version now and th
 downgraded silently, and Settings → Licence says so: "Households that used Homewick before licensing keep every
 feature while the move to licences is arranged. Nothing changes yet."
 
+The transition is for self-hosted households only. On Homewick Cloud a household moves to Free when its
+subscription ends, even if it used Homewick before licensing.
+
 The transition flag is not a permanent entitlement: it only lasts until an approved end date is set in a release. Plus
 or a trial added during the transition simply takes over. New installations start on Free.
 

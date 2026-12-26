@@ -14,6 +14,7 @@
  * Routes (all under /api/house):
  *   GET    summary                                   → HouseSummary
  *   GET    settings · PATCH settings                 → HouseSettings
+ *   POST   rooms {name} · rooms/remove {name}        → HouseSettings               (one room on or off the list)
  *   POST   rooms/rename {from, to}                   → HouseSettings               (renames it on items and projects too)
  *   GET    checklist                                 → HouseChecklistItem[]
  *   POST   checklist {title}                         → HouseChecklistItem          (a custom line)
@@ -587,6 +588,8 @@ export interface HouseReading {
   /** Who saved it (null for readings from before this was kept, or from Homewick itself). */
   createdBy: ID | null;
   createdAt: IsoDateTime;
+  /** Where a correction sorts among readings of the same day and time: that of the reading it corrected. Absent: `createdAt`. */
+  sortAt?: IsoDateTime;
   /** Used since the reading before; null for the first reading, a meter change, or when the number went down. */
   usage: number | null;
   /** Days since the reading before. */

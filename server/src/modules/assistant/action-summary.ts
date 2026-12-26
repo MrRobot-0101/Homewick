@@ -19,6 +19,21 @@ function weeklyDays(rule: unknown): string | null {
   return `${joinList(days.map((d) => DAYS[d] + 's'))}${interval === 1 ? ' every week' : ` every ${interval} weeks`}`;
 }
 
+const EVERY: Record<string, string> = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' };
+
+/** A repeat rule in words. A rule with more to it than the words here can carry is shown as it is, so nothing is left out. */
+function repeatWords(rule: string): string {
+  const weekly = weeklyDays(rule);
+  if (weekly) return weekly;
+  const parts = new Map(rule.replace(/^RRULE:/i, '').toUpperCase().split(';').map((p) => p.split('=') as [string, string]));
+  const unit = EVERY[parts.get('FREQ') ?? ''];
+  const interval = Number(parts.get('INTERVAL') ?? 1);
+  const day = Number(parts.get('BYMONTHDAY') ?? 0);
+  const plain = [...parts.keys()].every((k) => ['FREQ', 'INTERVAL', 'BYMONTHDAY'].includes(k));
+  if (!unit || !plain || !Number.isInteger(interval) || interval < 1 || !Number.isInteger(day) || day < 0 || (day && unit !== 'month')) return rule;
+  return `every ${interval === 1 ? unit : `${interval} ${unit}s`}${day ? ` on day ${day}` : ''}`;
+}
+
 export function describeAction(tool: string, input: unknown, options: Options): string {
   const a = (input ?? {}) as Record<string, unknown>;
   // Whole, never cut short: the person is agreeing to exactly these words. The tool's schema has already limited their length.
@@ -60,7 +75,7 @@ export function describeAction(tool: string, input: unknown, options: Options): 
       headline = `Add “${str('title')}” to the calendar`;
       add(str('start') && `Start: ${day(a.start)}`);
       add(str('end') && `End: ${day(a.end)}`);
-      add(str('repeat') && `Repeats: ${weeklyDays(a.repeat) ?? str('repeat')}`);
+      add(str('repeat') && `Repeats: ${repeatWords(str('repeat'))}`);
       add(str('location') && `Location: ${str('location')}`);
       add(str('description') && `Notes: ${str('description')}`);
       if (Array.isArray(a.members) && a.members.length) add(`For ${joinList(a.members.map(String))}`);
@@ -89,6 +104,7 @@ export function describeAction(tool: string, input: unknown, options: Options): 
       add(a.hideFromChildren === true ? 'Hidden from the children' : '');
       break;
     }
+    case 'complete_chore': headline = `Mark the chore “${str('chore')}” as done`; add(str('member') && `Credited to ${str('member')}`); add(str('date') && day(a.date)); break;
     case 'mark_home_job_done': headline = `Mark “${str('job')}” as done`; add(str('date') && day(a.date)); add(money('cost')); add(str('who') && `By ${str('who')}`); add(str('notes') && `Notes: ${str('notes')}`); break;
     case 'update_event': {
       headline = `Update ${event}${scope}`;
@@ -97,7 +113,7 @@ export function describeAction(tool: string, input: unknown, options: Options): 
       if (days) add(`Repeat on ${days}${start ? ' at ' + start : ''}`);
       else {
         if (start) add(`Start: ${whole && options.recurring ? when(str('start'), true) : start}`);
-        if (a.repeat !== undefined) add(a.repeat === null || a.repeat === '' ? 'Make this a one-off event' : 'Change the repeating schedule');
+        if (a.repeat !== undefined) add(a.repeat === null || a.repeat === '' ? 'Make this a one-off event' : `Change how it repeats: ${repeatWords(str('repeat'))}`);
       }
       if (str('end')) add(`End: ${when(str('end'), Boolean(whole && options.recurring)) || 'change the end time'}`);
       if (a.title !== undefined) add(`Rename to “${str('title')}”`);
@@ -114,21 +130,39 @@ export function describeAction(tool: string, input: unknown, options: Options): 
       if (Array.isArray(a.meals)) for (const meal of a.meals) {
         if (!meal || typeof meal !== 'object') continue;
         const m = meal as Record<string, unknown>;
-        add(`${when(String(m.date ?? ''))}: ${String(m.slot ?? 'dinner')} — ${String(m.recipe ?? m.title ?? 'choose a meal')}${m.cook ? ', cooked by ' + String(m.cook) : ''}${Array.isArray(m.eaters) ? ', for ' + joinList(m.eaters.map(String)) : ''}`);
+        add(`${when(String(m.date ?? ''))}: ${String(m.slot ?? 'dinner')} — ${String(m.recipe ?? m.title ?? 'choose a meal')}${m.cook ? ', cooked by ' + String(m.cook) : ''}${Array.isArray(m.eaters) ? ', for ' + joinList(m.eaters.map(String)) : ''}${full(m.note) ? ', notes: ' + full(m.note) : ''}`);
       } else add(`Week of ${when(str('weekStart')) || 'this week'}`);
       break;
     }
     case 'mark_renewed': headline = `Mark ${str('renewal') || 'the renewal'} as renewed`; add(str('provider') && `With ${str('provider')}`); add(money('price')); add(str('nextRenewalDate') && `Next renewal: ${when(str('nextRenewalDate'))}`); break;
-    case 'update_vehicle': headline = `Update ${str('vehicle') || 'the vehicle'}`; if (num('batteryPercent') !== undefined) add(`Battery: ${num('batteryPercent')}%`); if (str('charging')) add(str('charging').replace(/-/g, ' ')); if (num('miles') !== undefined) add(`${num('miles')} miles`); if (str('done')) add(`Record ${str('done') === 'mot' ? 'MOT' : str('done')} as completed on ${when(str('doneOn') || options.today)}`); add(money('cost')); add(str('nextDate') && `Next due: ${when(str('nextDate'))}`); add(str('garage') && `At ${str('garage')}`); add(str('work') && `Work: ${str('work')}`); break;
+    case 'update_vehicle': headline = `Update ${str('vehicle') || 'the vehicle'}`; if (num('batteryPercent') !== undefined) add(`Battery: ${num('batteryPercent')}%`); if (str('charging')) add(str('charging').replace(/-/g, ' ')); if (num('miles') !== undefined) add(`${num('miles')} miles`); if (str('done')) add(`Record ${str('done') === 'mot' ? 'MOT' : str('done')} as completed on ${when(str('doneOn') || options.today)}`); if (!str('done') && str('doneOn') && num('miles') !== undefined) add(`Read on ${when(str('doneOn'))}`); add(money('cost')); add(str('nextDate') && `Next due: ${when(str('nextDate'))}`); add(str('garage') && `At ${str('garage')}`); add(str('work') && `Work: ${str('work')}`); break;
     case 'log_spending': headline = `Log ${money('amount')} spent on ${str('category') || 'the budget'}`; add(when(str('date') || options.today)); add(str('by') && `By ${str('by')}`); add(str('note')); break;
     case 'control_lights': headline = a.allOff === true ? `Turn off all lights ${str('room') ? 'in ' + str('room') : 'in the house'}` : `${a.on === false ? 'Turn off' : num('brightness') !== undefined ? 'Set' : 'Turn on'} ${str('light') || 'the lights'}${str('room') ? ' in ' + str('room') : ''}${num('brightness') !== undefined ? ' to ' + num('brightness') + '%' : ''}`; break;
     case 'run_scene': headline = `Run the “${str('scene')}” scene`; break;
     case 'set_heating': headline = `Adjust ${str('zone') || 'the heating and hot water'}`; if (num('target') !== undefined) add(`Target temperature: ${num('target')} degrees (home units)`); if (typeof a.boost === 'boolean') add(a.boost ? 'Boost for an hour' : 'Stop boosting'); if (typeof a.on === 'boolean') add(a.on ? 'Heating on' : 'Heating off'); if (typeof a.hotWater === 'boolean') add(a.hotWater ? 'Hot water on' : 'Hot water off'); break;
     case 'remember': headline = `Remember this ${a.for === 'household' ? 'for the household' : 'just for you'}`; add(str('note')); break;
-    case 'mark_pet_care': headline = `Tick off ${a.what === 'medicine' ? 'a medicine' : a.what === 'walked' ? 'a walk' : 'a meal'} for ${str('pet') || 'the pet'}`; add(str('which')); add(str('member') && `Credited to ${str('member')}`); break;
-    case 'log_meter_reading': headline = `Record a ${str('meter') || 'meter'} reading of ${num('value') ?? '?'}`; add(str('date') && when(str('date'))); add(str('kind') && str('kind') !== 'reading' ? `This is a ${str('kind').replace(/-/g, ' ')}` : ''); break;
-    case 'add_renewal': headline = `Add ${str('title') || 'a renewal'} to renewals and bills`; add(money('price')); add(str('renewalDate') && `Due: ${when(str('renewalDate'))}`); break;
-    case 'create_place_reminder': headline = `Remind ${str('member') || 'you'} when ${a.trigger === 'leave' ? 'leaving' : 'arriving at'} ${str('place') || 'a saved place'}`; add(str('text')); break;
+    case 'mark_pet_care': headline = `Tick off ${a.what === 'medicine' ? 'a medicine' : a.what === 'walked' ? 'a walk' : 'a meal'} for ${str('pet') || 'the pet'}`; add(str('which')); add(a.what === 'medicine' && /^\d{2}:\d{2}$/.test(str('time')) ? `The ${fmtTime(str('time'), options.timeFormat)} dose` : ''); add(str('member') && `Credited to ${str('member')}`); add(num('minutes') !== undefined ? `${num('minutes')} minutes` : ''); break;
+    case 'log_meter_reading': headline = `Record a ${str('meter') || 'meter'} reading of ${num('value') ?? '?'}`; add(str('date') && when(str('date'))); add(str('time') && `At ${/^\d{2}:\d{2}$/.test(str('time')) ? fmtTime(str('time'), options.timeFormat) : str('time')}`); add(str('kind') && str('kind') !== 'reading' ? `This is a ${str('kind').replace(/-/g, ' ')}` : ''); add(str('source') && `From: ${str('source').replace(/-/g, ' ')}`); add(str('newSerial') && `New meter number: ${str('newSerial')}`); add(str('note') && `Notes: ${str('note')}`); break;
+    case 'add_renewal': {
+      headline = `Add ${str('title') || 'a renewal'} to renewals and bills`;
+      add(str('kind') && `Type: ${str('kind').replace(/-/g, ' ')}`);
+      add(money('price') && `${money('price')}${str('pricePeriod') ? ` a ${str('pricePeriod')}` : ''}`);
+      add(str('renewalDate') && `Due: ${when(str('renewalDate'))}`);
+      add(str('provider') && `With ${str('provider')}`);
+      const months = num('repeatMonths');
+      add(a.repeatMonths === null ? 'Does not repeat' : months !== undefined ? `Repeats every ${months === 1 ? 'month' : `${months} months`}` : '');
+      add(typeof a.autoRenews === 'boolean' ? (a.autoRenews ? 'Renews by itself' : 'Does not renew by itself') : '');
+      add(str('notes') && `Notes: ${str('notes')}`);
+      if (Array.isArray(a.members) && a.members.length) add(`Looked after by ${joinList(a.members.map(String))}`);
+      break;
+    }
+    case 'create_place_reminder': {
+      headline = `Remind ${str('member') || 'you'} when ${a.trigger === 'leave' ? 'leaving' : 'arriving at'} ${str('place') || 'a saved place'}`;
+      add(str('text'));
+      add(str('list') && `Opens the list: ${str('list')}`);
+      add(a.repeat === true ? 'Every time' : '');
+      break;
+    }
     case 'forget': headline = 'Forget a note Ember has saved'; add(str('note') || str('id')); break;
     default: headline = 'Confirm the requested change';
   }

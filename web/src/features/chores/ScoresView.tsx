@@ -8,6 +8,7 @@ import { Avatar, EmptyState, LoadingBlock, SegmentedControl } from '../../ui';
 import { useLeaderboard } from './api';
 import { LoadError } from './LoadError';
 import { iso } from './util';
+import { isRefusal } from '../../lib/api';
 
 type Range = 'week' | 'month' | 'all';
 
@@ -63,7 +64,7 @@ export function ScoresView({ today }: { today: IsoDate }) {
 
   let body;
   if (board.isPending) body = <LoadingBlock label="Adding up the points…" />;
-  else if (board.isError) body = <LoadError error={board.error} onRetry={() => board.refetch()} />;
+  else if (!board.data || isRefusal(board.error)) body = <LoadError error={board.error} onRetry={() => board.refetch()} />;
   else if (!podium.length) {
     body = (
       <EmptyState icon="🏆" title="No points yet" />

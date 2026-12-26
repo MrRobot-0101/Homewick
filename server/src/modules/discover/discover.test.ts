@@ -13,6 +13,7 @@ import type {
 } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { addDays } from '../../core/util.js';
+import { displayCookie } from '../../test/scenario-kit.js';
 import { CATALOGUE } from './catalogue.js';
 import { analyseDays } from './days.js';
 import { classifyDeal, locationFromTitle, parseDealFeed, parsePrice } from './deals.js';
@@ -478,6 +479,11 @@ describe('Ticketmaster mapping', () => {
       expect(result.complete).toBe(false);
     });
 
+    it('refuses an answer far larger than a page of events', async () => {
+      stubFetch({ [TM_HOST]: () => json({ page: { totalPages: 1 }, padding: 'x'.repeat(9 * 1024 * 1024) }) });
+      await expect(fetchTicketmasterEvents(query)).rejects.toThrow(/too large/);
+    });
+
     it('stops after three pages and marks the window as partial', async () => {
       const fetchMock = stubFetch({ [TM_HOST]: (url) => json(page(Number(url.searchParams.get('page') ?? 0), 9, 100)) });
       const result = await fetchTicketmasterEvents(query);
@@ -537,6 +543,20 @@ describe('deal price parsing', () => {
     ['Now £99 instead of £80', { price: 99, wasPrice: null, currency: 'GBP' }], // a "was" lower than the price is nonsense
   ])('%s', (text, expected) => {
     expect(parsePrice(text)).toEqual(expected);
+  });
+
+  it.each([
+    'Farm park: adults £12, children £8',
+    'Adults £12 and children £8',
+    'Tickets £12/£8',
+    'Family day £12 – £8 each',
+    'Zoo: £12 adults, £8 children',
+  ])('two prices with words or a list between them are not "was" and "now": %s', (text) => {
+    expect(parsePrice(text)).toEqual({ price: 12, wasPrice: null, currency: 'GBP' });
+  });
+
+  it.each(['Now on: £120 £79', '£120 → £79', '£120 -> £79'])('two prices side by side still are: %s', (text) => {
+    expect(parsePrice(text)).toMatchObject({ price: 79, wasPrice: 120 });
   });
 
   it('uses the default currency only when none is stated', () => {
@@ -673,6 +693,21 @@ describe('deal feed parsing', () => {
 
   it('rejects documents that are not feeds', () => {
     expect(() => parseDealFeed('<html><body>Hello</body></html>', { feedUrl: RSS_URL, timezone: 'Europe/London' })).toThrow(/not an rss or atom feed/i);
+  });
+
+  it('keeps a deal whose end date has no time until the end of that day', () => {
+    const item = (end: string) => `<item><title>Day out ${end}</title><link>https://x.example.com/${encodeURIComponent(end)}</link><endDate>${end}</endDate></item>`;
+    const xml = `<rss><channel><title>x</title>${item('2026-12-31')}${item('31 December 2026')}${item('2026-06-30T12:00:00Z')}</channel></rss>`;
+    const { deals } = parseDealFeed(xml, { feedUrl: RSS_URL, timezone: 'Europe/London' });
+    expect(deals.map((d) => d.expiresAt)).toEqual(['2026-12-31T23:59:00.000Z', '2026-12-31T23:59:00.000Z', '2026-06-30T12:00:00.000Z']);
+  });
+
+  it('reads a large feed document quickly', () => {
+    const name = 'a'.repeat(1_000_000);
+    const xml = `<${name}>${'<b/><item/>'.repeat(20_000)}</${name}>`;
+    const began = performance.now();
+    expect(() => parseDealFeed(xml, { feedUrl: RSS_URL, timezone: 'Europe/London' })).toThrow(/not an rss or atom feed/i);
+    expect(performance.now() - began).toBeLessThan(3000);
   });
 
   it('flattens assorted HTML into text and finds places in titles', () => {
@@ -979,6 +1014,48 @@ describe('discover API', () => {
       expect([first.body, second.body]).toEqual([[], []]);
     });
 
+    it('gives a wall display distances in 5 km steps', async () => {
+      stubFetch({ [TM_HOST]: () => json(ticketmasterFixture()) });
+      await setKey();
+      const url = '/api/discover/events?from=2026-06-10&to=2026-06-30';
+      const exact = (await t.api<NearbyEvent[]>('GET', url)).body.map((e) => e.distanceKm);
+      const res = await t.app.inject({ method: 'GET', url, headers: { cookie: await displayCookie(t) } });
+      expect(res.statusCode).toBe(200);
+      const shown = (res.json() as NearbyEvent[]).map((e) => e.distanceKm);
+      expect(exact.some((km) => km !== null && km % 5 !== 0)).toBe(true);
+      for (const km of shown) if (km !== null) expect(km % 5).toBe(0);
+    });
+
+    it('limits how often requests for new dates reach the provider', async () => {
+      const fetchMock = stubFetch({ [TM_HOST]: () => json(ticketmasterFixture()) });
+      await setKey();
+      for (let i = 0; i < 30; i++) await t.api('GET', `/api/discover/events?from=${addDays('2026-07-01', i)}&to=${addDays('2026-07-01', i)}`);
+      expect(callsTo(fetchMock, TM_HOST)).toHaveLength(20);
+      vi.setSystemTime(new Date(NOW.getTime() + 61 * 60_000));
+      await t.api('GET', '/api/discover/events?from=2026-09-01&to=2026-09-02');
+      expect(callsTo(fetchMock, TM_HOST)).toHaveLength(21);
+    });
+
+    it('waits after a failure before asking for other dates', async () => {
+      const fetchMock = stubFetch({ [TM_HOST]: () => json({}, 429) });
+      await setKey();
+      await t.api('GET', '/api/discover/events?from=2026-07-01&to=2026-07-02');
+      await t.api('GET', '/api/discover/events?from=2026-08-01&to=2026-08-02');
+      expect(callsTo(fetchMock, TM_HOST)).toHaveLength(1);
+    });
+
+    it('does not fetch everything again when refresh is pressed twice', async () => {
+      const fetchMock = stubFetch({ [TM_HOST]: () => json(ticketmasterFixture()) });
+      await setKey();
+      await t.api('POST', '/api/discover/refresh');
+      const after = callsTo(fetchMock, TM_HOST).length;
+      await t.api('POST', '/api/discover/refresh');
+      expect(callsTo(fetchMock, TM_HOST)).toHaveLength(after);
+      vi.setSystemTime(new Date(NOW.getTime() + 6 * 60_000));
+      await t.api('POST', '/api/discover/refresh');
+      expect(callsTo(fetchMock, TM_HOST).length).toBeGreaterThan(after);
+    });
+
     it('validates its query', async () => {
       stubFetch({});
       expect((await t.api('GET', '/api/discover/events?from=tomorrow')).status).toBe(400);
@@ -1195,6 +1272,18 @@ describe('discover API', () => {
       // A mix: something for the evening and something for the two of you as well.
       expect(list.some((s) => s.kind === 'evening')).toBe(true);
       expect(list.some((s) => s.kind === 'night-away' && s.audience === 'couple')).toBe(true);
+    });
+
+    it('leaves the home’s name and the family’s interests out for a wall display', async () => {
+      stubFetch({});
+      await addFamily();
+      stubServices(t, { weather: forecast('sunny'), occurrences: [], holidays: [] });
+      await t.api('PATCH', '/api/settings', { interests: ['Castles'], locationName: 'Bristol', latitude: 51.4545, longitude: -2.5879 });
+      expect(JSON.stringify(await get())).toMatch(/Castles[\s\S]*near\+Bristol|near\+Bristol[\s\S]*Castles/);
+      const res = await t.app.inject({ method: 'GET', url: '/api/discover/suggestions', headers: { cookie: await displayCookie(t) } });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as Suggestion[]).length).toBeGreaterThan(0);
+      expect(res.body).not.toMatch(/your interest|near\+Bristol/);
     });
 
     it('pushes indoor ideas when it is going to be wet', async () => {
@@ -1453,6 +1542,21 @@ describe('discover API', () => {
       }
 
       expect((await t.api('POST', '/api/discover/suggestions/Not%20An%20Id!/dismiss')).status).toBe(400);
+    });
+
+    it('hides only what was on offer, and a child cannot hide the grown-ups’ ideas', async () => {
+      stubFetch({});
+      const finn = await t.addMember({ name: 'Finn', role: 'child' });
+      const asFinn = async (id: string) => (await t.app.inject({ method: 'POST', url: `/api/discover/suggestions/${id}/dismiss`, headers: { cookie: finn.cookie } })).statusCode;
+      const rows = () => (t.app.db.prepare('SELECT COUNT(*) AS n FROM discover_dismissed').get() as { n: number }).n;
+      expect(await asFinn('idea-date-night-in')).toBe(404);
+      for (const id of ['idea-made-up', 'event-0123456789abcd', 'offer-0123456789abcdef', 'something-else']) {
+        expect((await t.api('POST', `/api/discover/suggestions/${id}/dismiss`)).status, id).toBe(404);
+      }
+      expect(rows()).toBe(0);
+      expect(await asFinn('idea-jigsaw')).toBe(200);
+      expect((await t.api('POST', '/api/discover/suggestions/idea-date-night-in/dismiss')).status).toBe(200);
+      expect(rows()).toBe(2);
     });
 
     it('still has ideas with no weather, calendar, holidays, key, feeds or location', async () => {

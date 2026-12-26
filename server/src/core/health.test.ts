@@ -122,6 +122,18 @@ describe('integration health', () => {
     }
   });
 
+  it('counts Ember as set up when the provider keeps its own Anthropic key, and shows what went wrong', async () => {
+    const anthropic = async () => find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'anthropic')!;
+    t.app.db
+      .prepare("INSERT INTO ember_providers (id, kind, label, location, base_url, api_key, created_at, updated_at) VALUES ('own','anthropic','Anthropic','cloud','','sk-ant-api03-ownkey','2026-01-01','2026-01-01')")
+      .run();
+    expect((await anthropic()).status).toBe('unknown');
+    t.app.services.health!.report('anthropic', { status: 'error', ok: false, message: 'The Anthropic API key was turned down. Check it in Settings → Ember AI.' });
+    expect(await anthropic()).toMatchObject({ status: 'error', message: expect.stringContaining('turned down') });
+    t.app.db.prepare("UPDATE ember_providers SET enabled = 0 WHERE id = 'own'").run();
+    expect((await anthropic()).status).toBe('off');
+  });
+
   it('scrubs keys stored by Ember, Home Assistant, Google and Discover sources', async () => {
     const providerKey = 'providerkey-AAAA1111';
     const haToken = 'ha-token-BBBB2222';

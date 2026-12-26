@@ -1,7 +1,7 @@
 import { Check, MoreHorizontal, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
 import { format } from 'date-fns';
-import type { ID, MedicineAsNeeded, MedicineDoseDue, MedicineLog, MedicinesTodayPerson } from '@homewick/shared';
+import type { ID, IsoDate, MedicineAsNeeded, MedicineDoseDue, MedicineLog, MedicinesTodayPerson } from '@homewick/shared';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, IconButton } from '../../ui';
 import { dayLabel, timeLabel, todayIso } from '../pets/format';
@@ -20,14 +20,14 @@ const STATE: Record<MedicineDoseDue['state'], { label: string; tone: 'good' | 'w
 };
 
 /** One person's doses for today: a big "Taken" for each, and who logged what. */
-export function PersonToday({ person, logger, latestLogs, showAsNeeded = true, only }: { person: MedicinesTodayPerson; logger: Logger; latestLogs?: Map<ID, MedicineLog>; showAsNeeded?: boolean; only?: (d: MedicineDoseDue) => boolean }) {
+export function PersonToday({ person, date, logger, latestLogs, showAsNeeded = true, only }: { person: MedicinesTodayPerson; date?: IsoDate; logger: Logger; latestLogs?: Map<ID, MedicineLog>; showAsNeeded?: boolean; only?: (d: MedicineDoseDue) => boolean }) {
   const doses = only ? person.doses.filter(only) : person.doses;
   const asNeeded = showAsNeeded ? person.asNeeded : [];
   if (!doses.length && !asNeeded.length) return null;
   return (
     <ul className="meds-doses">
       {doses.map((d) => (
-        <DoseRow key={`${d.medicineId}:${d.time}`} dose={d} person={person} logger={logger} />
+        <DoseRow key={`${d.medicineId}:${d.time}`} dose={d} date={date} person={person} logger={logger} />
       ))}
       {asNeeded.map((a) => (
         <AsNeededRow key={a.medicineId} med={a} person={person} logger={logger} latest={latestLogs?.get(a.medicineId) ?? null} />
@@ -36,13 +36,13 @@ export function PersonToday({ person, logger, latestLogs, showAsNeeded = true, o
   );
 }
 
-function DoseRow({ dose, person, logger }: { dose: MedicineDoseDue; person: MedicinesTodayPerson; logger: Logger }) {
+function DoseRow({ dose, date, person, logger }: { dose: MedicineDoseDue; date?: IsoDate; person: MedicinesTodayPerson; logger: Logger }) {
   const tf = useSettings()?.timeFormat;
   const clock = useTimeFormatter();
   const { nameOf, whose } = usePeopleWords();
   const state = STATE[dose.state];
   const label = `${whose(dose.memberId)} ${dose.name}, ${timeLabel(dose.time, tf)}`;
-  const target = { medicineId: dose.medicineId, name: dose.name, whose: whose(dose.memberId), schedule: 'daily' as const, time: dose.time, canOverride: person.canOverride };
+  const target = { medicineId: dose.medicineId, name: dose.name, whose: whose(dose.memberId), schedule: 'daily' as const, time: dose.time, date, canOverride: person.canOverride };
   const open = dose.state !== 'taken' && dose.state !== 'skipped';
   const log = dose.log;
   return (

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Role } from '@homewick/shared';
 import { providerConfig } from '../../../core/config.js';
 import { addDays, localDate } from '../../../core/util.js';
-import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { noInternet } from '../../../test/scenario-kit.js';
 import '../../assistant/chat.js';
 import type { InjectFn } from '../../assistant/state.js';
@@ -150,7 +150,7 @@ describe('licensing at read time', () => {
     expect((await t.api('PUT', `/api/discover/local/${comedy.id}/saved`, { on: true })).status).toBe(404);
 
     // The household ICS feed leaves it out too.
-    const feeds = await t.api('GET', '/api/discover/feeds');
+    const feeds = await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN });
     const url = feeds.body.household.find((f: { key: string }) => f.key === 'local-events').url as string;
     const ics = await t.app.inject({ method: 'GET', url: new URL(url).pathname });
     expect(ics.statusCode).toBe(200);

@@ -467,21 +467,45 @@ export function continueRule(rule: string, usedOccurrences: number): string {
 }
 
 /**
- * When a series moves to a different time of day, carry a date-time UNTIL
- * along by the same amount so the final occurrence is not clipped (the UNTIL
- * day itself is left alone; date-only UNTILs need no change).
+ * When a series moves to a different time of day, keep its date-time UNTIL on the same last date, so that the dates it
+ * takes in stay the same. An UNTIL that is the last start itself follows it to the new time; one later in the day than
+ * the old start takes in that whole day; one earlier means the day before was the last. (Date-only UNTILs need no
+ * change.) Both starts are floating.
  */
-export function shiftUntilTime(rule: string, deltaFloatMs: number): string {
+export function shiftUntilTime(rule: string, oldStartFloat: number, newStartFloat: number): string {
   const parts = split(rule);
   const until = get(parts, 'UNTIL');
   const parsed = until === undefined ? null : parseUntil(until);
-  if (!parsed || parsed.dateOnly) return rule;
-  let shift = ((deltaFloatMs % DAY) + DAY) % DAY;
-  if (shift > DAY / 2) shift -= DAY;
-  if (shift === 0) return rule;
-  const moved = new Date(parsed.floatMs + shift).toISOString();
+  const timeOfDay = (ms: number): number => ((wholeSeconds(ms) % DAY) + DAY) % DAY;
+  const was = timeOfDay(oldStartFloat);
+  const is = timeOfDay(newStartFloat);
+  if (!parsed || parsed.dateOnly || was === is) return rule;
+  const at = timeOfDay(parsed.floatMs);
+  const day = parsed.floatMs - at;
+  const last = at === was ? day + is : (at > was ? day + DAY : day) - 1000;
+  const moved = new Date(last).toISOString();
   const value = `${moved.slice(0, 10).replace(/-/g, '')}T${moved.slice(11, 19).replace(/:/g, '')}Z`;
   return join(parts.map(([k, v]): [string, string] => (k === 'UNTIL' ? [k, value] : [k, v])));
+}
+
+/**
+ * A monthly or yearly rule may name the day (and month) of its first date ("BYMONTHDAY=5"), as calendar files often
+ * do. When that date moves, they move with it. Rules that pick their dates any other way are left as they are.
+ */
+export function moveNamedDay(rule: string, oldStartFloat: number, newStartFloat: number): string {
+  const parts = split(rule);
+  const freq = get(parts, 'FREQ');
+  if (freq !== 'MONTHLY' && freq !== 'YEARLY') return rule;
+  if (parts.some(([key]) => key in BY_LIMITS && key !== 'BYMONTHDAY' && key !== 'BYMONTH')) return rule;
+  const was = new Date(oldStartFloat);
+  const is = new Date(newStartFloat);
+  return join(
+    parts.map(([k, v]): [string, string] => {
+      if (k === 'BYMONTHDAY' && Number(v) === was.getUTCDate()) return [k, String(is.getUTCDate())];
+      if (k === 'BYMONTH' && freq === 'YEARLY' && Number(v) === was.getUTCMonth() + 1) return [k, String(is.getUTCMonth() + 1)];
+      return [k, v];
+    }),
+  );
 }
 
 /** The rule's UNTIL, if any. */

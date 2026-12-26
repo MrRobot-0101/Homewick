@@ -6,11 +6,11 @@ import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
 import type { IsoDate, MoneyCommitment, MoneyCommitmentDetail, MoneyMergeEntry, MoneyPriceChange, RegularPayment, RegularPaymentKind } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
-import { isFrequency, paymentDayOf, visibleTo, type Cmt, type Engine } from './engine.js';
+import { canBePrivate, isFrequency, paymentDayOf, visibleTo, type Cmt, type Engine } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';
 import { maskFor } from './views.js';
-import { addDays, gbp, monthlyPence, nextOccurrence, occurrences, toPence, toPounds, yearlyPence, type Schedule } from './maths.js';
-import { amount, checkMembers, MAX_PENCE, dayInMonth, frequency, isoDate, memberId, note, rescheduleFrom, scheduleFrom, webAddress } from './schemas.js';
+import { gbp, monthlyPence, nextOccurrence, toPence, toPounds, waitingStart, yearlyPence } from './maths.js';
+import { amount, checkMembers, MAX_PENCE, dayInMonth, frequency, isoDate, memberId, note, rescheduleFrom, scheduleFrom, startOf, webAddress } from './schemas.js';
 import { jsonStrings, paymentRef, refOf, type MergeRow, type PaymentRow, type PrefsRow, type PriceChangeRow } from './store.js';
 
 const PAYMENT_KINDS = ['direct-debit', 'standing-order', 'subscription', 'card', 'other'] as const satisfies readonly RegularPaymentKind[];
@@ -66,7 +66,7 @@ const changeSchema = z.object({
 });
 
 export interface Payments {
-  view(row: PaymentRow): RegularPayment;
+  view(row: PaymentRow, viewer: string | null): RegularPayment;
 }
 
 export function registerPayments(engine: Engine): Payments {
@@ -75,16 +75,16 @@ export function registerPayments(engine: Engine): Payments {
     get: db.prepare('SELECT * FROM money_payments WHERE id = ?'),
     insert: db.prepare(
       `INSERT INTO money_payments (id, name, kind, category, amount_pence, frequency, payment_day, anchor_date, account, member_ids, contract_end,
-         notice_days, ends_on, cancel_url, notes, essential, trial_ends, last_reviewed, linked_module, linked_id, archived, created_at, updated_at, starts_on)
+         notice_days, ends_on, cancel_url, notes, essential, trial_ends, last_reviewed, linked_module, linked_id, archived, created_at, updated_at, starts_on, start_noted)
        VALUES (@id, @name, @kind, @category, @amount_pence, @frequency, @payment_day, @anchor_date, @account, @member_ids, @contract_end,
-         @notice_days, @ends_on, @cancel_url, @notes, @essential, @trial_ends, @last_reviewed, @linked_module, @linked_id, @archived, @created_at, @updated_at, @starts_on)`,
+         @notice_days, @ends_on, @cancel_url, @notes, @essential, @trial_ends, @last_reviewed, @linked_module, @linked_id, @archived, @created_at, @updated_at, @starts_on, @start_noted)`,
     ),
     update: db.prepare(
       `UPDATE money_payments SET name = @name, kind = @kind, category = @category, amount_pence = @amount_pence, frequency = @frequency,
          payment_day = @payment_day, anchor_date = @anchor_date, account = @account, member_ids = @member_ids, contract_end = @contract_end,
          notice_days = @notice_days, ends_on = @ends_on, cancel_url = @cancel_url, notes = @notes, essential = @essential, trial_ends = @trial_ends,
          last_reviewed = @last_reviewed, linked_module = @linked_module, linked_id = @linked_id, archived = @archived, updated_at = @updated_at,
-         starts_on = @starts_on
+         starts_on = @starts_on, start_noted = @start_noted
        WHERE id = @id`,
     ),
     remove: db.prepare('DELETE FROM money_payments WHERE id = ?'),
@@ -115,7 +115,10 @@ export function registerPayments(engine: Engine): Payments {
     ),
   };
 
-  function view(r: PaymentRow): RegularPayment {
+  /** May this grown-up be told of a link to this cost? */
+  const linkShown = (ref: string, viewer: string | null): boolean => !canBePrivate(ref) || seenBy(viewer).some((c) => c.ref === ref);
+
+  function view(r: PaymentRow, viewer: string | null): RegularPayment {
     const freq = isFrequency(r.frequency) ? r.frequency : 'monthly';
     const members = engine.knownMembers();
     const today = engine.today();
@@ -138,8 +141,8 @@ export function registerPayments(engine: Engine): Payments {
       essential: r.essential === 1,
       trialEnds: r.trial_ends,
       lastReviewed: r.last_reviewed,
-      linked: r.linked_module && r.linked_id ? { module: r.linked_module, id: r.linked_id } : null,
-      startsOn: freq !== 'one-off' && r.starts_on && r.starts_on > today ? r.starts_on : null,
+      linked: r.linked_module && r.linked_id && linkShown(refOf(r.linked_module, r.linked_id), viewer) ? { module: r.linked_module, id: r.linked_id } : null,
+      startsOn: waitingStart(freq, r.starts_on, r.start_noted ?? r.updated_at, today),
       archived: r.archived === 1,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -181,16 +184,6 @@ export function registerPayments(engine: Engine): Payments {
     return engine.find(refOf(module, id)) ? { module, id } : null;
   }
 
-  /**
-   * The first payment of a payment that has not begun: the next date given, when the schedule would
-   * otherwise put payments between today and it (a monthly payment first taken in three months' time).
-   */
-  function startOf(frequency: string, anchor: string | null, day: number | null, today: IsoDate): string | null {
-    if (!anchor || frequency === 'one-off' || !isFrequency(frequency) || anchor <= today) return null;
-    const schedule: Schedule = { frequency, anchor, anchorDay: day };
-    return occurrences(schedule, today, addDays(anchor, -1)).length > 0 ? anchor : null;
-  }
-
   /** The costs this grown-up may see on their own line. To them, the rest do not exist. */
   const seenBy = (viewer: string | null): Cmt[] => engine.all().filter((c) => visibleTo(c.privateTo, viewer));
 
@@ -222,7 +215,7 @@ export function registerPayments(engine: Engine): Payments {
   app.get('/api/money/payments', { config: { adult: true } }, async (req): Promise<RegularPayment[]> => {
     const flag = (req.query as { includeArchived?: string }).includeArchived;
     engine.settle();
-    return engine.payments(flag === '1' || flag === 'true').map(view);
+    return engine.payments(flag === '1' || flag === 'true').map((r) => view(r, req.auth!.memberId));
   });
 
   app.post('/api/money/payments', { config: { adult: true } }, async (req): Promise<RegularPayment> => {
@@ -259,6 +252,7 @@ export function registerPayments(engine: Engine): Payments {
       created_at: now,
       updated_at: now,
       starts_on: startOf(freq, anchor, day, today),
+      start_noted: today,
     };
     q.insert.run(row);
     logActivity(app, req, {
@@ -269,12 +263,12 @@ export function registerPayments(engine: Engine): Payments {
       url: `/money/costs/${encodeURIComponent(paymentRef(row.id))}`,
     });
     engine.changed(linked?.module === 'renewals');
-    return view(row);
+    return view(row, req.auth!.memberId);
   });
 
   app.get('/api/money/payments/:id', { config: { adult: true } }, async (req): Promise<RegularPayment> => {
     engine.settle();
-    return view(getRow((req.params as { id: string }).id));
+    return view(getRow((req.params as { id: string }).id), req.auth!.memberId);
   });
 
   app.patch('/api/money/payments/:id', { config: { adult: true } }, async (req): Promise<RegularPayment> => {
@@ -283,16 +277,23 @@ export function registerPayments(engine: Engine): Payments {
     const patch = parse(patchSchema, req.body);
     const today = engine.today();
     const freq = patch.frequency ?? current.frequency;
+    const waiting = waitingStart(current.frequency, current.starts_on, current.start_noted ?? current.updated_at, today);
     const { anchor, day } = rescheduleFrom(
-      { frequency: current.frequency, anchor: current.anchor_date, day: current.payment_day },
+      { frequency: current.frequency, anchor: current.anchor_date, day: current.payment_day, startsOn: waiting },
       { frequency: patch.frequency, nextDate: patch.nextDate, day: patch.paymentDay },
       today,
     );
     if (freq === 'one-off' && !anchor) throw badRequest('nextDate: a one-off payment needs its date');
+    // Someone the linked cost is kept from is not told of the link, so their "not linked" leaves it as it is.
+    const held = current.linked_module && current.linked_id ? refOf(current.linked_module, current.linked_id) : null;
+    const unseen = held !== null && !linkShown(held, req.auth!.memberId);
     // Sending back the link the payment already has (as the form does) is no change, even when that cost has gone.
-    const sameLink = patch.linked !== undefined && (patch.linked === null ? !current.linked_module : patch.linked.module === current.linked_module && patch.linked.id === current.linked_id);
+    const sameLink =
+      patch.linked !== undefined &&
+      (patch.linked === null ? !held || unseen : patch.linked.module === current.linked_module && patch.linked.id === current.linked_id && !(unseen && engine.find(held!)));
     const linked = patch.linked === undefined || sameLink ? keptLink(current.linked_module, current.linked_id) : checkLinked(patch.linked, current.id, req.auth!.memberId);
     const amountPence = patch.amount === undefined ? current.amount_pence : toPence(patch.amount);
+    const sameDates = anchor === current.anchor_date && freq === current.frequency;
     const next: PaymentRow = {
       ...current,
       name: patch.name ?? current.name,
@@ -316,7 +317,9 @@ export function registerPayments(engine: Engine): Payments {
       linked_id: linked?.id ?? null,
       archived: patch.archived === undefined ? current.archived : patch.archived ? 1 : 0,
       updated_at: nowIso(),
-      starts_on: anchor === current.anchor_date && freq === current.frequency ? current.starts_on : startOf(freq, anchor, day, today),
+      starts_on: sameDates ? current.starts_on : startOf(freq, anchor, day, today),
+      // A new day of the month for one not started yet keeps the day it is judged from.
+      start_noted: sameDates || (waiting && patch.nextDate === undefined) ? current.start_noted : today,
     };
     db.transaction(() => {
       q.update.run(next);
@@ -349,7 +352,7 @@ export function registerPayments(engine: Engine): Payments {
       url: `/money/costs/${encodeURIComponent(paymentRef(next.id))}`,
     });
     engine.changed(current.linked_module === 'renewals' || next.linked_module === 'renewals');
-    return view(next);
+    return view(next, req.auth!.memberId);
   });
 
   app.delete('/api/money/payments/:id', { config: { adult: true } }, async (req): Promise<{ ok: true }> => {
@@ -372,7 +375,8 @@ export function registerPayments(engine: Engine): Payments {
     module: 'money',
     restore(snapshot) {
       const snap = snapshot as { payment: PaymentRow; changes: PriceChangeRow[] };
-      q.insert.run(snap.payment);
+      // A stored payment may not say which day its first date was given.
+      q.insert.run({ ...snap.payment, start_noted: snap.payment.start_noted ?? null });
       for (const c of snap.changes ?? []) q.insertChange.run(c);
       engine.changed(snap.payment.linked_module === 'renewals');
     },
@@ -386,7 +390,7 @@ export function registerPayments(engine: Engine): Payments {
     const row = getRow((req.params as { id: string }).id);
     q.setReviewed.run(engine.today(), nowIso(), row.id);
     engine.changed();
-    return view(getRow(row.id));
+    return view(getRow(row.id), req.auth!.memberId);
   });
 
   /* ────────────────────────────── Commitments ─────────────────────────────── */
@@ -508,7 +512,9 @@ export function registerPayments(engine: Engine): Payments {
     const all = engine.all();
     const seen = new Set(all.filter((c) => visibleTo(c.privateTo, viewer)).map((c) => c.ref));
     const hiddenRefs = new Set(all.filter((c) => !seen.has(c.ref)).map((c) => c.ref));
-    return (r) => !hiddenRefs.has(r.ref) && !(r.other_ref && hiddenRefs.has(r.other_ref));
+    // A present budget that is no longer reported (all spent, say) does not say who it was kept from: it stays unlisted.
+    const withheld = (ref: string) => hiddenRefs.has(ref) || (canBePrivate(ref) && !seen.has(ref));
+    return (r) => !withheld(r.ref) && !(r.other_ref && withheld(r.other_ref));
   }
 
   app.get('/api/money/merges', { config: { adult: true } }, async (req): Promise<MoneyMergeEntry[]> =>
@@ -605,14 +611,32 @@ export function registerPayments(engine: Engine): Payments {
       q.insertChange.run(row);
       if (!future && !laterApplied) engine.setPrice(c, newPence);
     })();
+    logActivity(app, req, {
+      action: 'updated',
+      recordType: 'money.cost',
+      recordId: c.ref,
+      summary: `${nameOf(app, req)} recorded a price change for ${c.label}: ${gbp(newPence)} from ${input.effectiveDate.split('-').reverse().join('/')}`,
+      changes: [moneyChange('Price', base, newPence)],
+      url: `/money/costs/${encodeURIComponent(c.ref)}`,
+      onlyFor: audienceFor(c),
+    });
     engine.changed(c.kind === 'renewal');
-    return engine.priceChangeView(findOr404(c.ref, seenBy(req.auth!.memberId)), row, base);
+    return { ...engine.priceChangeView(findOr404(c.ref, seenBy(req.auth!.memberId)), row, base), priceUpdated: !future && !laterApplied };
   });
 
   app.delete('/api/money/price-changes/:id', { config: { adult: true } }, async (req): Promise<{ ok: true }> => {
     const row = q.change.get((req.params as { id: string }).id) as PriceChangeRow | undefined;
     if (!row) throw notFound('No such price change');
     q.removeChange.run(row.id);
+    const c = engine.find(row.ref);
+    logActivity(app, req, {
+      action: 'deleted',
+      recordType: 'money.cost',
+      recordId: row.ref,
+      summary: `${nameOf(app, req)} removed a price change${c ? ` for ${c.label}` : ''}: ${gbp(row.new_pence)} from ${row.effective_date.split('-').reverse().join('/')}`,
+      url: c ? `/money/costs/${encodeURIComponent(row.ref)}` : '/money/costs',
+      onlyFor: audienceFor(c),
+    });
     engine.changed();
     return { ok: true };
   });

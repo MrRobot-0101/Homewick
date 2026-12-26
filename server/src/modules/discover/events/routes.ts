@@ -106,8 +106,9 @@ export function feedDescription(e: EventRow, sources: { label: string; url: stri
   lines.push(`Category: ${e.categories.map((c) => CATEGORY_LABELS[c]).join(', ')}`);
   const where = [e.venue, e.address && e.address !== e.venue ? e.address : ''].filter(Boolean).join(', ');
   if (where) lines.push(`Venue: ${where}`);
+  const money = (n: number) => `${({ GBP: '£', EUR: '€', USD: '$' } as Record<string, string>)[e.currency] ?? `${e.currency} `}${n.toFixed(2)}`;
   if (e.free) lines.push('Price: Free');
-  else if (e.priceMin !== null) lines.push(`Price: from £${e.priceMin.toFixed(2)}${e.priceMax !== null && e.priceMax > e.priceMin ? ` to £${e.priceMax.toFixed(2)}` : ''}`);
+  else if (e.priceMin !== null) lines.push(`Price: from ${money(e.priceMin)}${e.priceMax !== null && e.priceMax > e.priceMin ? ` to ${money(e.priceMax)}` : ''}`);
   else if (e.priceText) lines.push(`Price: ${e.priceText}`);
   if (e.priceText && e.priceMin !== null) lines.push(`Prices: ${e.priceText}`);
   if (!e.allDay && !e.endUtc) lines.push('Finish time not given by the source.');
@@ -143,7 +144,12 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   /* ── Lists ── */
 
-  app.get('/api/discover/local', async (req): Promise<LocalEventPage> => svc.list(parse(listQuery, req.query), viewerOf(req)));
+  app.get('/api/discover/local', async (req): Promise<LocalEventPage> => {
+    const q = parse(listQuery, req.query);
+    // Up to a month asked for by its dates, with no limit, is a calendar month: cutting it would empty its last days.
+    const month = q.limit === undefined && !!q.from && !!q.to && q.to <= addDays(q.from, 31);
+    return svc.list(q, viewerOf(req), month ? Infinity : undefined);
+  });
 
   app.get('/api/discover/local/:id', async (req): Promise<LocalEvent> => {
     const { id } = parse(idParams, req.params);
@@ -157,7 +163,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
       const memberId = memberOnly(req);
       const { id } = parse(idParams, req.params);
       const { on } = parse(markBody, req.body ?? {});
-      if (!svc.visibleGet(id)) throw notFound('That event is no longer listed');
+      if (!svc.get(id, viewerOf(req))) throw notFound('That event is no longer listed');
       svc.store.setMark(id, memberId, mark, on, nowIso());
       app.bus.publish('discover');
       return svc.get(id, viewerOf(req))!;
@@ -190,7 +196,8 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     const memberId = memberOnly(req);
     const { id } = parse(idParams, req.params);
     const input = parse(calendarBody, req.body ?? {});
-    const e = svc.visibleGet(id);
+    // Only an event this person may see: a child cannot add an adults-only listing.
+    const e = svc.get(id, viewerOf(req)) ? svc.visibleGet(id) : null;
     if (!e) throw notFound('That event is no longer listed');
     if (e.status === 'cancelled') throw badRequest('That event has been cancelled');
     if (!app.services.calendar) throw httpError(503, 'calendar_unavailable', 'The calendar is not available right now');
@@ -244,7 +251,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   app.get('/api/discover/prefs', async (req): Promise<DiscoverPrefs> => {
     const p = svc.prefs();
     // Wall displays never get the home location.
-    return req.auth?.role === 'display' ? { ...p, home: { ...p.home, latitude: null, longitude: null } } : p;
+    return req.auth?.role === 'display' ? { ...p, home: { ...p.home, label: '', latitude: null, longitude: null } } : p;
   });
 
   app.put('/api/discover/prefs', { config: { adult: true } }, async (req): Promise<DiscoverPrefs> => {
@@ -304,7 +311,8 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     const household: DiscoverFeedLink[] = [];
     const categories: DiscoverFeedLink[] = [];
     const extra: DiscoverFeedLink[] = [];
-    const live = canCreate() ? tokens.household() : tokens.liveHousehold();
+    // Reading never makes a link: a new one takes the admin's PIN (the rotate route).
+    const live = tokens.liveHousehold();
     if (live) {
       const t = live.token;
       household.push({ key: 'local-events', label: localFeedName, url: feedUrl(req, t, 'local-events') });
@@ -324,7 +332,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   app.get('/api/discover/feeds', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => feedsInfo(req));
 
   // Settings → Private calendar links: what exists, on every plan, without making anything.
-  app.get('/api/discover/feeds/links', { config: { admin: true } }, async (req): Promise<DiscoverFeedLinksView> => {
+  app.get('/api/discover/feeds/links', { config: { admin: true, whileOff: true } }, async (req): Promise<DiscoverFeedLinksView> => {
     const me = memberOnly(req);
     const live = tokens.liveHousehold();
     const names = new Map(app.listMembers().map((m) => [m.id, m.name]));
@@ -349,7 +357,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     return feedsInfo(req);
   });
 
-  app.delete('/api/discover/feeds/personal', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
+  app.delete('/api/discover/feeds/personal', { config: { admin: true, whileOff: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const memberId = memberOnly(req);
     const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     tokens.rotate('member', memberId, false);
@@ -358,7 +366,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   });
 
   // Someone else's personal link (made before links were admin-only, or by another admin): an admin can switch it off.
-  app.delete<{ Params: { memberId: string } }>('/api/discover/feeds/personal/:memberId', { config: { admin: true } }, async (req): Promise<{ ok: true }> => {
+  app.delete<{ Params: { memberId: string } }>('/api/discover/feeds/personal/:memberId', { config: { admin: true, whileOff: true } }, async (req): Promise<{ ok: true }> => {
     const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     const who = app.listMembers().find((m) => m.id === req.params.memberId);
     if (!who) throw notFound('No such family member');
@@ -378,7 +386,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   });
 
   // Turn the household addresses off until an admin makes new ones (personal links are not affected).
-  app.delete('/api/discover/feeds/household', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
+  app.delete('/api/discover/feeds/household', { config: { admin: true, whileOff: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     tokens.rotate('household', null, false);
     feedEvent(req, 'discover-feed-revoked', `${parent.name} switched the household Discover calendar links off`);
@@ -387,7 +395,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   });
 
   // The household addresses are replaced when someone stops being an admin (unless switched off). A removed person's
-  // own link goes with them (discover_feed_tokens).
+  // own link goes with them (discover_feed_tokens); someone who stays but is no longer an admin has theirs switched off.
   const replaceHouseholdLinks = (name: string) => {
     if (!tokens.liveHousehold()) return;
     tokens.rotate('household', null, true);
@@ -415,7 +423,9 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     if (name !== undefined) replaceHouseholdLinks(name);
   });
   app.services.members?.onRoleChanged?.((memberId, { from }) => {
-    if (from === 'admin') replaceHouseholdLinks(app.getMember(memberId).name);
+    if (from !== 'admin') return;
+    tokens.rotate('member', memberId, false);
+    replaceHouseholdLinks(app.getMember(memberId).name);
   });
 
   const sendIcs = (reply: import('fastify').FastifyReply, body: string, file: string) =>
@@ -429,7 +439,8 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   app.get<{ Params: { token: string; file: string } }>('/ical/discover/:token/:file', { config: { public: true } }, async (req, reply) => {
     const m = /^([a-z0-9-]{1,40})\.ics$/.exec(req.params.file);
     const tok = tokens.verify(req.params.token);
-    if (!m || !tok) throw notFound('Not found');
+    // With Discover switched off its addresses answer nothing; they work again when it is switched back on.
+    if (!m || !tok || !app.moduleEnabled('discover')) throw notFound('Not found');
     const key = m[1];
     const tz = svc.tz();
     const from = addDays(svc.today(), -7);

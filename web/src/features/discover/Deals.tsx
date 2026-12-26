@@ -12,6 +12,7 @@ import { FilterChips } from './FilterChips';
 import { DEAL_KIND_EMOJI, DEAL_KIND_LABEL, expiryInfo, formatMoney, safeUrl, savingPercent } from './format';
 import { QueryError } from './states';
 import { oneOf, useUrlState } from './urlState';
+import { isRefusal } from '../../lib/api';
 
 type KindFilter = 'all' | Exclude<DealKind, 'other'>;
 const KIND_FILTERS: readonly KindFilter[] = ['all', 'night-away', 'day-out', 'dining', 'theatre'];
@@ -54,7 +55,7 @@ export function Deals() {
 
       {deals.isPending ? (
         <LoadingBlock label="Checking for deals…" />
-      ) : deals.isError ? (
+      ) : !deals.data || isRefusal(deals.error) ? (
         <QueryError title="Couldn't load deals" error={deals.error} onRetry={() => deals.refetch()} retrying={deals.isFetching} />
       ) : live.length === 0 ? (
         kind !== 'all' && !noFeeds ? (

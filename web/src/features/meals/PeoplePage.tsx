@@ -6,9 +6,10 @@ import { useMembers, useSettings } from '../../lib/hooks';
 import { useModuleEnabled } from '../../shell/areas';
 import { Avatar, Button, Card, EmptyState, Field, LoadingBlock, Modal, Page, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { useFoodPrefs, useLists, useMealSettings, useRecipes, useSaveFoodPrefs, useSaveMealSettings } from './api';
-import { ALLERGENS, DIET_LABEL, DIETS, FLAG_LABEL } from './format';
+import { ALLERGENS, DIET_LABEL, DIETS, FLAG_LABEL, changedPrefs, prefsForm } from './format';
 import { Group, LABEL_CAVEAT, MealsTabs, Pill, ToggleChip, WordList } from './parts';
 import { DietarySharingSwitch, useDietarySharing } from '../assistant/DietarySharing';
+import { readFailed } from '../../lib/api';
 
 /** Children of this age and over choose their own diet (matches the server). */
 const OWN_DIET_AGE = 12;
@@ -49,7 +50,7 @@ export function FoodPeople() {
   return (
     <>
       {prefs.isLoading && <LoadingBlock />}
-      {prefs.isError && <EmptyState icon="🥗" title="This would not load" body="Check your connection and try again." action={<Button onClick={() => prefs.refetch()}>Try again</Button>} />}
+      {readFailed(prefs) && <EmptyState icon="🥗" title="This would not load" body="Check your connection and try again." action={<Button onClick={() => prefs.refetch()}>Try again</Button>} />}
       {prefs.data && members.length === 0 && <EmptyState icon="🥗" title="No family members yet" body="Add the family in Settings first." />}
 
       {prefs.data && (
@@ -114,13 +115,15 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
   const [other, setOther] = useState<string[]>(prefs?.otherAllergies ?? []);
   const [dislikes, setDislikes] = useState<string[]>(prefs?.dislikes ?? []);
   const [notes, setNotes] = useState(prefs?.notes ?? '');
+  /** As they were when the sheet opened; `prefs` follows what others save meanwhile. */
+  const [opened] = useState(() => prefsForm(prefs));
 
   const flip = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
   const hints = DIETS.filter((d) => d.hint && diets.includes(d.value));
 
   const submit = () =>
     save.mutate(
-      { memberId: member.id, input: canChangeHealth ? { diets, allergies, otherAllergies: other, dislikes, notes: notes.trim() } : canChangeDiet ? { diets, dislikes } : { dislikes } },
+      { memberId: member.id, input: changedPrefs(opened, { diets, allergies, otherAllergies: other, dislikes, notes: notes.trim() }, prefsForm(prefs)) },
       {
         onSuccess: () => {
           onClose();

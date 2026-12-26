@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { BellRing, EyeOff, LocateFixed, Pause, Play, Radio, Smartphone } from 'lucide-react';
 import clsx from 'clsx';
-import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, TravelMode } from '@homewick/shared';
+import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, LocationUpdate, MemberLocation, TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { sameSession } from '../../lib/sessionOwner';
@@ -24,10 +24,11 @@ import {
   useSaveLocationSettings,
   useSetChildSharing,
 } from './data';
-import { PositionError, currentPosition, isNativeShell, toLocationUpdate, useDevicePermission, type DevicePermission } from './device';
+import { MAX_ACCURACY_M, PositionError, currentPosition, isNativeShell, toLocationUpdate, useDevicePermission, type DevicePermission } from './device';
 import { LoadProblem, LocNote } from './parts';
 import { PlacesManager } from './PlacesManager';
 import { PlaceRemindersManager } from './PlaceRemindersManager';
+import { isRefusal } from '../../lib/api';
 import './location.css';
 
 /**
@@ -175,7 +176,7 @@ function RetentionPanel() {
         <div className="loc-more__body">
           {settings.isPending ? (
             <LoadingBlock label="Loading…" />
-          ) : settings.isError ? (
+          ) : !settings.data || isRefusal(settings.error) ? (
             <LoadProblem what="this setting" onRetry={() => settings.refetch()} />
           ) : (
             <Field label="Keep each person's latest position for at most" hint="Applies to everyone.">
@@ -207,8 +208,23 @@ const BLOCKED_HELP = isNativeShell()
   ? "Allow Location for Homewick in your phone's Settings."
   : "Allow Location in this browser's site settings.";
 
+const ROUGH_POSITION = 'Your device only knows roughly where you are, so this was not saved. Turn on precise location and try again.';
+const NOT_SAVED = 'Your position was not saved. Try again in a moment.';
+
 const UNSUPPORTED_HELP =
   "Needs an https address.";
+
+/**
+ * Whether the position the server answered with is the one just sent. Otherwise it kept an earlier answer: a later
+ * one, or the one shown before. A time ahead of the server's own is brought back to it, so it may be a little earlier.
+ */
+function wasKept(sent: LocationUpdate, stored: MemberLocation | null, shownBefore: string | undefined): boolean {
+  if (!stored) return false;
+  if (stored.latitude !== sent.latitude || stored.longitude !== sent.longitude) return false;
+  const at = Date.parse(stored.recordedAt);
+  const sentAt = Date.parse(sent.recordedAt ?? stored.recordedAt);
+  return at === sentAt || (at < sentAt && stored.recordedAt !== shownBefore);
+}
 
 export function SharingPanel() {
   const { me } = useAuth();
@@ -231,17 +247,24 @@ export function SharingPanel() {
   const blocked = problem === 'denied' || permission === 'denied';
   const unsupported = problem === 'unsupported' || permission === 'unsupported';
 
+  /** Send a position, saying whether it was kept. */
+  const send = async (pos: GeolocationPosition): Promise<'sent' | 'rough' | 'not-saved'> => {
+    if (pos.coords.accuracy > MAX_ACCURACY_M) return 'rough';
+    const update = toLocationUpdate(pos);
+    const stored = await sendLocation({ ...update, forMember: me?.id });
+    qc.invalidateQueries({ queryKey: ['locations'] });
+    return wasKept(update, stored, mine?.recordedAt) ? 'sent' : 'not-saved';
+  };
+
   /** Read this device's position (this is what may show the browser's prompt) and send it. */
-  const reportOnce = async (): Promise<'sent' | 'denied' | 'unsupported' | 'unavailable' | 'signed-out'> => {
+  const reportOnce = async (): Promise<'sent' | 'rough' | 'not-saved' | 'denied' | 'unsupported' | 'unavailable' | 'signed-out'> => {
     // The wait for the device (or for an answer to its question) can outlast the person who tapped.
     const still = sameSession();
     try {
       const pos = await currentPosition();
       if (!still()) return 'signed-out';
       setProblem(null);
-      await sendLocation({ ...toLocationUpdate(pos), forMember: me?.id });
-      qc.invalidateQueries({ queryKey: ['locations'] });
-      return 'sent';
+      return await send(pos);
     } catch (err) {
       if (err instanceof PositionError) {
         setProblem(err.reason);
@@ -270,9 +293,9 @@ export function SharingPanel() {
       await save.mutateAsync({ sharing: true, forMember: me?.id });
       if (!still()) return;
       if (pos) {
-        await sendLocation({ ...toLocationUpdate(pos), forMember: me?.id });
-        qc.invalidateQueries({ queryKey: ['locations'] });
-        toast('Location sharing is on', 'success');
+        const result = await send(pos);
+        if (result === 'sent') toast('Location sharing is on', 'success');
+        else toast(`Sharing is on. ${result === 'rough' ? ROUGH_POSITION : NOT_SAVED}`);
       } else {
         toast("Sharing is on. Couldn't find you yet.");
       }
@@ -301,6 +324,8 @@ export function SharingPanel() {
     try {
       const result = await reportOnce();
       if (result === 'sent') toast('Location updated', 'success');
+      else if (result === 'rough') toast(ROUGH_POSITION);
+      else if (result === 'not-saved') toast(NOT_SAVED);
       else if (result === 'unavailable') toast("Couldn't find you just now");
     } catch (err) {
       toastError(err);

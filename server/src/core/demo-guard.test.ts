@@ -134,6 +134,9 @@ describe('the demo household stays usable for the next visitor', () => {
       ['POST', '/api/admin/ember/providers'],
       ['PUT', '/api/admin/ember/safety'],
       ['POST', '/api/licence/import'],
+      ['PATCH', '/api/discover/admin/sources/any'],
+      ['PUT', '/api/vehicles/dvla/key'],
+      ['DELETE', '/api/vehicles/dvla/key'],
     ] as const) {
       const r = await call(method, url, { parentPin: TEST_PIN });
       expect(r.status, `${method} ${url}`).toBe(403);
@@ -143,8 +146,16 @@ describe('the demo household stays usable for the next visitor', () => {
 
   it('settings of the wrong shape are refused, so the sign-in page keeps working', async () => {
     expect((await call('PATCH', '/api/settings', { householdName: { not: 'a name' } })).status).toBe(400);
-    expect((await call('PATCH', '/api/settings', { integrations: { dealFeeds: null } })).status).toBe(400);
+    expect((await call('PATCH', '/api/settings', { integrations: { dealFeeds: null } })).status).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/api/auth/status' })).statusCode).toBe(200);
+  });
+
+  it('outside services, their keys and which areas are on stay as they are', async () => {
+    for (const body of [{ integrations: { dealFeeds: [] } }, { disabledModules: ['money'] }]) {
+      const r = await call('PATCH', '/api/settings', body);
+      expect([r.status, r.body.error], JSON.stringify(body)).toEqual([403, 'demo']);
+    }
+    expect(((await call('GET', '/api/settings')).body as { disabledModules: string[] }).disabledModules).toEqual([]);
   });
 
   it('the everyday things can still be tried', async () => {
@@ -172,4 +183,37 @@ describe('the demo household stays usable for the next visitor', () => {
     // The household's own first device (made by setup) is never touched.
     expect((app.db.prepare("SELECT COUNT(*) AS n FROM devices WHERE requested_via = 'setup'").get() as { n: number }).n).toBe(1);
   });
+
+  it('a browser someone is signed in on is kept before any number of newer ones nobody is', () => {
+    const now = Date.now();
+    const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString();
+    const add = app.db.prepare("INSERT INTO devices (id, kind, name, user_agent, status, token_hash, requested_via, requested_at, approved_at, last_active_at) VALUES (?, 'member', 'Visitor', '', 'approved', ?, 'demo', ?, ?, ?)");
+    add.run('signed-in', 'h-signed-in', at(5), at(5), at(5));
+    app.db.prepare("INSERT INTO sessions (id, token_hash, role, device_id, created_at, last_seen_at, expires_at) VALUES ('a-visit', 'h-a-visit', 'child', 'signed-in', ?, ?, ?)").run(at(5), at(5), at(-60));
+    for (let i = 0; i < 8; i++) add.run(`newer-${i}`, `h-newer-${i}`, at(0), at(0), at(0));
+    sweepDemoDevices(app, now, 3);
+    expect(app.db.prepare("SELECT COUNT(*) AS n FROM devices WHERE id = 'signed-in'").get()).toEqual({ n: 1 });
+    expect(app.db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE id = 'a-visit'").get()).toEqual({ n: 1 });
+  });
+});
+
+describe('each visitor keeps their own place', () => {
+  const visit = (from: string) => app.inject({ method: 'GET', url: '/api/auth/status', remoteAddress: from });
+
+  it('wrong PINs for a sample person never pause them on everyone’s device', async () => {
+    const id = ((await call('GET', '/api/members')).body as unknown as { id: string; name: string }[]).find((m) => m.name === 'Kate')!.id;
+    const browsers: string[] = [];
+    for (let i = 0; i < 4; i++) browsers.push(cookieFrom(await visit('198.51.100.10')));
+    const signIn = (browser: string, pin: string) => app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: browser }, payload: { memberId: id, pin } });
+    for (const browser of browsers.slice(0, 3)) for (let i = 0; i < 5; i++) await signIn(browser, '111111');
+    expect((await signIn(browsers[0]!, TEST_PIN)).statusCode).toBe(429);
+    expect((await signIn(browsers[3]!, TEST_PIN)).statusCode).toBe(200);
+  }, 30_000);
+
+  it('one network can only have so many new browsers trusted in an hour', async () => {
+    const trusted = async (from: string) => (await visit(from)).json().device.status as string;
+    for (let i = 0; i < 200; i++) expect(await trusted('198.51.100.20')).toBe('approved');
+    expect(await trusted('198.51.100.20')).toBe('none');
+    expect(await trusted('198.51.100.21')).toBe('approved');
+  }, 30_000);
 });

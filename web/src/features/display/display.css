@@ -950,7 +950,7 @@
   overflow-wrap: anywhere;
 }
 .wd-item__qty { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding-left: 0.4em; font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); white-space: nowrap; }
-.wd-item:active .wd-item__tick { border-color: var(--success); }
+button.wd-item:active .wd-item__tick { border-color: var(--success); }
 .wd-item__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .wd-item__qty--under { max-width: none; margin: 0; padding: 0; }
 .wd-item.is-done .wd-item__tick { background: var(--success); border-color: var(--success); }

@@ -305,6 +305,8 @@ export interface OccasionRouteDeps {
   viewAll(cores: OccasionCore[], req: import('fastify').FastifyRequest): OccasionView[];
   /** Called when an occasion or person goes, so presents and budgets can follow. */
   onOccasionDeleted(id: ID): void;
+  /** A one-off's date has gone into another year: its presents and budgets go with it. */
+  onOccasionYearChanged(id: ID, from: number, to: number): void;
   onPersonDeleted(id: ID): void;
   notes: NoteStore;
   snapshotLinks(occasionId: ID): { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] };
@@ -521,7 +523,7 @@ export function registerOccasionRoutes(app: FastifyInstance, deps: OccasionRoute
     if (aboutMe && !memberIds.includes(me) && somethingKept(id, me)) throw badRequest('This one is about you, so someone else has to take you off it');
     const same = (a: ID[], b: ID[]) => a.length === b.length && a.every((id) => b.includes(id));
     const peopleChanged = !same(memberIds, current.memberIds) || !same(personIds, current.personIds);
-    q.updateItem.run({
+    const next = {
       id,
       title: patch.title ?? row.title,
       icon: patch.icon ?? row.icon,
@@ -534,7 +536,14 @@ export function registerOccasionRoutes(app: FastifyInstance, deps: OccasionRoute
       for_everyone: peopleChanged ? (memberIds.length === 0 && personIds.length === 0 ? 1 : 0) : row.for_everyone,
       remind_days_before: patch.remindDaysBefore === undefined ? row.remind_days_before : JSON.stringify(tidyReminders(patch.remindDaysBefore)),
       notes: row.notes,
-    });
+    };
+    db.transaction(() => {
+      q.updateItem.run(next);
+      // A one-off has one set of presents and budgets, whichever year it is put off (or brought forward) to.
+      if (current.repeat === 'once' && repeat === 'once' && yearOf(next.date) !== yearOf(current.date)) {
+        deps.onOccasionYearChanged(id, yearOf(current.date), yearOf(next.date));
+      }
+    })();
     const after = store.require(id);
     // What was written before anyone new is put on was not written while they were on it.
     if (!after.forEveryone && after.memberIds.some((m) => current.forEveryone || !current.memberIds.includes(m))) {

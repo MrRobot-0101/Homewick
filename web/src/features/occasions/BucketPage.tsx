@@ -10,6 +10,7 @@ import { Attachments } from '../attachments/Attachments';
 import { useBucket, useBucketDone, useDeleteBucket, useSaveBucket, useVoteBucket } from './api';
 import { BUCKET_CATEGORIES, SEASONS, bucketCategory, bucketTarget, fullDate, isDate, useToday } from './format';
 import { Choice, FormError, Group, LoadError, Tabs } from './parts';
+import { readFailed } from '../../lib/api';
 
 type BucketTarget = { item?: BucketListItem } | null;
 type When = 'none' | 'season' | 'date';
@@ -61,7 +62,7 @@ function BucketEditor({ target, onClose }: { target: BucketTarget; onClose: () =
   };
   const del = async () => {
     if (!editing) return;
-    if (!(await confirmDialog({ title: `Take “${editing.title}” off the list?`, body: editing.doneOn ? 'Its photos go too.' : undefined, confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Take “${editing.title}” off the list?`, body: 'You can put it back from Recently deleted. Any photos still take up storage until it is deleted for good there.', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: () => { toast('Removed'); onClose(); }, onError: toastError });
   };
 
@@ -145,7 +146,7 @@ function BucketEditor({ target, onClose }: { target: BucketTarget; onClose: () =
 }
 
 /** "We did it!" — when, and a line about how it went. Photos are added on the card afterwards. */
-function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onClose: () => void; onDone: () => void }) {
+export function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onClose: () => void; onDone: () => void }) {
   const today = useToday();
   const done = useBucketDone();
   const [date, setDate] = useState(today);
@@ -154,7 +155,10 @@ function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onC
   useEffect(() => {
     if (!open) return;
     setDate(today);
-    setNotes('');
+    // Ticked off before and put back on the list: the line about how it went is there to keep or change.
+    setNotes(item?.doneNotes ?? '');
+    // Filled in as the sheet opens, never over what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, today]);
   const valid = isDate(date) && date <= today;
   const submit = (e: FormEvent) => {
@@ -323,7 +327,7 @@ export function BucketPage() {
       <SegmentedControl value={tab} onChange={setTab} options={[{ value: 'todo', label: `To do${todo.length ? ` (${todo.length})` : ''}` }, { value: 'done', label: `Done${done.length ? ` (${done.length})` : ''}` }]} />
       {query.isPending ? (
         <LoadingBlock label="Unrolling the list…" />
-      ) : query.isError ? (
+      ) : readFailed(query) ? (
         <LoadError what="the bucket list" onRetry={() => void query.refetch()} />
       ) : tab === 'todo' ? (
         todo.length === 0 ? (

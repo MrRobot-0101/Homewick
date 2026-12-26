@@ -31,7 +31,8 @@ Cloud has switched it on, an admin can restore one from **Settings → Backups**
 Homewick Cloud support. The household goes back to how it was then, Homewick
 restarts and everyone signs in again; PINs, roles, trusted devices, wall displays,
 calendar links and the subscription stay as they are now, and sharing and
-consents switched off since the backup stay off. Up to three restores a day. What a
+consents switched off since the backup stay off. Wall display layouts and panels
+come back from the backup. Up to three restores a day. What a
 restore replaces is kept for 7 days, so support can put it back. Everything
 below is for households that run Homewick themselves.
 
@@ -60,6 +61,9 @@ going under **Settings → Backups** (admins only).
     size and SHA-256 checksum of every file;
   - `verified.json`: written only once the copy has been checked;
   - `README.txt`: a short note on restoring it.
+
+  No one's current position is kept in a backup. After a restore it fills in
+  again when their phone next reports it.
 
   A photo that has not changed since the previous backup is hard-linked to the
   previous backup's copy instead of being copied again, so a week of nightly
@@ -245,15 +249,26 @@ restores it. That takes a minute or two, longer with many photos. Then everyone
 signs in again.
 
 - The household goes back to how it was then, photos and documents included.
-  Everyone's PIN and role, the trusted devices, the wall displays, invites, the
-  calendar feed addresses and the licence stay as they are now.
+  Everyone's PIN and role, the trusted devices, the wall displays and their
+  settings, invites, the calendar feed addresses and the licence stay as they are
+  now.
+- Wall display layouts and panels come back from the backup. A panel is left out
+  only if none of your wall displays may show that part of Homewick now.
 - Sharing and consents switched off since the backup stay off: location sharing,
-  showing whether someone is home, Ember's privacy note and allergy sharing, a
-  child's approval to use Ember, and carers taken off someone's medicines.
-  Location sharing is also off for anyone whose role (grown-up or child) differs
-  from the backup.
-- Someone removed since the backup comes back without a PIN and is not an admin.
-  Send them a PIN reset link, or remove them again.
+  showing whether someone is home, Homewick learning about a child, Ember's
+  privacy note and allergy sharing, a child's approval to use Ember, and carers taken off
+  someone's medicines. Location sharing is also off for anyone whose role
+  (grown-up or child) differs from the backup.
+- Limits set since the backup stay too: what a child or wall display can use in
+  the smart home; who Ember is off for and what it may help with; the
+  household's Ember and privacy switches, AI services, extra safety rules and
+  blocked words; files taken back from the children; medicine names kept out of
+  reminders; and whether a child may log their own doses.
+- A Google Calendar disconnected, or moved to another account, since the backup
+  needs connecting again. If sending to Google is off now it stays off, and
+  calendars unticked since stay unticked.
+- Someone removed since the backup comes back, is not an admin, and can't sign
+  in until you send them a PIN reset link. Or remove them again.
 - **The data it replaces is kept for 7 days**, in a folder called
   `restore/rollback-…` inside the data folder. The Backups page gives its exact
   name. To go back to it, use the commands below with that folder as the backup.
@@ -724,9 +739,13 @@ sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /v
   sign themselves back in.
 - **Over the household you were running** (one of your current admins is in the
   backup), trusted devices, PINs, roles, invites, wall displays and calendar feed
-  addresses stay as they were just before the restore. Sharing and consents
-  switched off since the backup stay off. Someone removed since comes back
-  without a PIN and is not an admin.
+  addresses stay as they were just before the restore. Sharing, consents and
+  limits switched off since the backup stay off, as listed under
+  [Restoring from Settings](#restoring-from-settings). Wall display layouts and
+  panels come back from the backup; a panel is left out only if none of your wall
+  displays may show that part of Homewick now. Someone removed since comes back,
+  is not an admin, and can't sign in until you send them a PIN reset link. Or
+  remove them again.
 - **Otherwise** (a new install, a damaged database, or none of your current admins
   in the backup), they are as the backup has them. Unused invite and PIN reset
   links stop working and the family calendar gets a new address: add it to

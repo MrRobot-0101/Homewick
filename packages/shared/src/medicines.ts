@@ -127,6 +127,8 @@ export interface MedicineLogInput {
   time?: string | null;
   /** When it was taken: now, or earlier today. */
   at?: IsoDateTime;
+  /** The day of the scheduled dose being logged. Refused (409 `out_of_date`) once it is another day. */
+  date?: IsoDate;
   note?: string;
   /** As needed, past the gap or the 24-hour most: only the person themself (a grown-up) or a grown-up carer, with a reason. */
   override?: boolean;

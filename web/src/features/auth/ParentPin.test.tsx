@@ -1,6 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+
+const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
+/** What the box on screen was last given. */
+const box = vi.hoisted(() => ({ open: false, title: '', close: () => {}, cancel: () => {}, type: (_pin: string) => {} }));
+vi.mock('../../ui', () => ({
+  Modal: ({ open, title, onClose, children }: { open: boolean; title?: string; onClose: () => void; children: ReactNode }) => {
+    Object.assign(box, { open, title, close: onClose });
+    return open ? <>{children}</> : null;
+  },
+  Field: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TextInput: ({ onChange }: { onChange: (e: { target: { value: string } }) => void }) => ((box.type = (value) => onChange({ target: { value } })), null),
+  Button: ({ children, onClick }: { children: string; onClick?: () => void }) => (onClick && (box.cancel = onClick), null),
+}));
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { ApiRequestError } from '../../lib/api';
-import { withParentPinIfAsked } from './ParentPin';
+import { PIN_WAIT_MS, ParentPinHost, withParentPin, withParentPinIfAsked } from './ParentPin';
 
 const refused = (code: string) => new ApiRequestError(403, code, 'No');
 
@@ -21,5 +38,47 @@ describe('asking for the PIN only when the server does', () => {
   it('passes every other refusal on', async () => {
     const err = refused('managed_by_cloud');
     await expect(withParentPinIfAsked({ title: 'Save?' }, () => Promise.reject(err))).rejects.toBe(err);
+  });
+});
+
+describe('closing the box once the PIN has been sent', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** The box open with a PIN sent, and the change not yet answered. */
+  async function sent(title: string) {
+    const root = createRoot(page.container());
+    await act(async () => root.render(<ParentPinHost />));
+    let answer!: (value: string) => void;
+    const told = vi.fn();
+    await act(async () => void withParentPin({ title }, () => new Promise<string>((r) => (answer = r))).then(told, (err: Error) => told(err.message)));
+    await act(async () => box.type('1234'));
+    await act(async () => void page.propsOf<{ onSubmit(e: unknown): void }>('form').onSubmit({ preventDefault: () => undefined }));
+    return { root, told, answer: (value: string) => act(async () => answer(value)) };
+  }
+
+  it('does not report it cancelled: the box waits for the answer', async () => {
+    const { root, told, answer } = await sent('Make a link?');
+    await act(async () => box.cancel());
+    await act(async () => box.close());
+    expect(told).not.toHaveBeenCalled();
+    expect(box.open).toBe(true);
+    await answer('the link');
+    expect(told).toHaveBeenCalledWith('the link');
+    expect(box.open).toBe(false);
+    await act(async () => root.unmount());
+  });
+
+  it('can be closed when no answer comes, saying it may still go through; a late one leaves the next box alone', async () => {
+    vi.useFakeTimers();
+    const { root, told, answer } = await sent('Remove the device?');
+    await act(async () => void vi.advanceTimersByTime(PIN_WAIT_MS));
+    await act(async () => box.close());
+    expect(told).toHaveBeenCalledWith(expect.stringContaining('may still go through'));
+    expect(box.open).toBe(false);
+    await act(async () => void withParentPin({ title: 'Add someone?' }, async () => 'added'));
+    await answer('late');
+    expect(box.open).toBe(true);
+    expect(box.title).toBe('Add someone?');
+    await act(async () => root.unmount());
   });
 });

@@ -18,7 +18,9 @@
  *  - the details go through the same per-council rules the app uses (packages/shared/src/council.ts), so a value the
  *    app would refuse is refused here too;
  *  - it prints the council, whether it worked, how many collections and bin types came back, and the first date.
- *    It never prints the property, the postcode or anything the council sent beyond bin names and dates.
+ *    It never prints the property, the postcode or anything the council sent beyond bin names and dates;
+ *  - the helper is shut away as the server does it (the data folder, backups, .env files and the properties file are
+ *    hidden from it), it says how well that worked, and COUNCIL_BINS_REQUIRE_ISOLATION=1 applies here too.
  *
  * What a pass shows: the helper still understood that council's website for that property today. It does not
  * show the dates are right. Compare the first date with the council's own page, by eye, and only then record the
@@ -28,6 +30,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { capabilityFor, validateCouncilInput, type CouncilInputValues } from '@homewick/shared';
+import { backupDirFor } from '../src/core/backup.js';
+import { loadConfig } from '../src/core/config.js';
 import { createHelper } from '../src/modules/home/council/helper.js';
 import { snapshotCouncils } from '../src/modules/home/council/list.js';
 import { LookupFailure, failureMessage, normaliseCollections } from '../src/modules/home/council/types.js';
@@ -74,11 +78,21 @@ const checked = validateCouncilInput(cap, values, { urlHost: host });
 if (!checked.ok) stop(`The approved property does not fit this council's rules: ${checked.message.split(':')[0]} box.`);
 const details = { ...(checked as Extract<typeof checked, { ok: true }>).values, addressLabel: '' };
 
-const helper = createHelper({ python: arg('python') ?? process.env.COUNCIL_BINS_PYTHON ?? '', webdriver: arg('webdriver') ?? process.env.COUNCIL_BINS_WEBDRIVER ?? '', timeoutMs: 120_000 });
+const config = loadConfig();
+const helper = createHelper(
+  {
+    python: arg('python') ?? config.councilBinsPython,
+    webdriver: arg('webdriver') ?? config.councilBinsWebdriver,
+    timeoutMs: 120_000,
+    requireIsolation: config.councilBinsRequireIsolation,
+    hide: [config.dataDir, backupDirFor(config.dataDir), path.join(repoRoot, '.env'), path.join(repoRoot, 'server', '.env'), resolvedFile],
+  },
+  (message, detail) => console.log(detail ? `${message}: ${detail}` : message),
+);
 const today = new Date().toISOString().slice(0, 10);
 try {
   const probe = await helper.probe();
-  if (!probe.available) stop('The council helper is not installed here (see docs/INTEGRATIONS.md).');
+  if (!probe.available) stop('The council helper is not installed here, or may not be used (see any line above, and docs/INTEGRATIONS.md).');
   const rows = normaliseCollections(await helper.run(entry!, details, 'Europe/London'), today);
   state[councilId as string] = new Date().toISOString();
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2));

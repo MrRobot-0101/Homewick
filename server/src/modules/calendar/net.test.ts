@@ -51,6 +51,20 @@ describe('calendar feed fetching', () => {
     await expect(fetchCalendarText('https://calendar.example.com/a.ics')).resolves.toHaveLength(MAX_FEED_BYTES - 10);
   });
 
+  it('says what to do when an http address with a password cannot be read over https', async () => {
+    const read = (address: string) => fetchCalendarText(address);
+    const needsHttps = /password in it, so Homewick only reads it over https.*https address/;
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('fetch failed'))));
+    await expect(read('http://sam:word@calendar.example.com:8080/a.ics')).rejects.toThrow(needsHttps);
+    // An address already on https, or with no password, is reported as ever.
+    await expect(read('https://sam:word@calendar.example.com/a.ics')).rejects.toThrow('Could not reach calendar.example.com');
+    await expect(read('http://calendar.example.com/a.ics')).rejects.toThrow('Could not reach calendar.example.com');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    await expect(read('http://sam:word@calendar.example.com/a.ics')).rejects.toThrow(needsHttps);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })));
+    await expect(read('http://sam:word@calendar.example.com/a.ics')).rejects.toThrow(/refused access/);
+  });
+
   it('still tidies webcal addresses and refuses local ones', () => {
     expect(normaliseFeedUrl('webcal://calendar.example.com/a.ics#x')).toBe('https://calendar.example.com/a.ics');
     expect(() => normaliseFeedUrl('http://[64:ff9b::a9fe:a9fe]/')).toThrow();

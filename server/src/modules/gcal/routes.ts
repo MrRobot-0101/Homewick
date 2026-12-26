@@ -311,18 +311,24 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     const existing = new Map(gs.linksOf(account.id).map((l) => [l.googleCalendarId, l]));
 
     const wanted = body.links.map((input) => {
-      const calendar = calendars.get(input.googleCalendarId);
-      if (!calendar) throw badRequest("One of those calendars isn't in your Google account any more");
       const before = existing.get(input.googleCalendarId);
-      const direction = input.direction ?? before?.direction ?? (calendar.writable ? 'two-way' : 'import-only');
+      const listed = calendars.get(input.googleCalendarId);
+      if (!listed && !before) throw badRequest("One of those calendars isn't in your Google account any more");
+      // A calendar already linked that Google no longer lists is kept as it is, so that the others can still be changed.
+      const calendar = listed ?? { id: before!.googleCalendarId, name: before!.name, accessRole: before!.accessRole, writable: before!.direction === 'two-way' };
+      let direction = input.direction ?? before?.direction ?? (calendar.writable ? 'two-way' : 'import-only');
+      // One that was two-way and is now view-only goes one way; only asking for two-way afresh is refused.
+      const stoodDown = direction === 'two-way' && !calendar.writable && before?.direction === 'two-way';
+      if (stoodDown) direction = 'import-only';
       if (direction === 'two-way' && !calendar.writable) {
-        throw badRequest(`Google only lets you look at "${calendar.name}", so Homewick can show it but not change it — choose "Google to Homewick only"`);
+        throw badRequest(`Google only lets you look at "${calendar.name}", so Homewick can show it but not change it — choose "Into Homewick only"`);
       }
-      const pushTarget = input.pushTarget ?? before?.pushTarget ?? false;
+      const pushTarget = !stoodDown && (input.pushTarget ?? before?.pushTarget ?? false);
       if (pushTarget && direction !== 'two-way') throw badRequest(`"${calendar.name}" would need to sync both ways before new Homewick events can go there`);
       const categoryId = input.categoryId !== undefined ? input.categoryId : (before?.categoryId ?? null);
       if (categoryId !== null && !cal.category(categoryId)) throw badRequest('That category does not exist');
-      const memberIds = [...new Set(input.memberIds ?? before?.memberIds ?? [account.memberId])];
+      // Someone since removed from the family drops off a calendar's stored people.
+      const memberIds = [...new Set(input.memberIds ?? before?.memberIds.filter((id) => members.has(id)) ?? [account.memberId])];
       if (memberIds.some((id) => !members.has(id))) throw badRequest('One of the people chosen for a calendar is not in the family');
       return {
         before,

@@ -21,12 +21,13 @@ import type {
 import { badRequest, forbidden, httpError, keyedQueue, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { costSplitSchema, loadShares, redivide, replaceShares, resolveSplit, sharesTotal, toPence, type StoredSplit } from '../guests/shares.js';
 import { countryList, daysBetween, isRealDate, longDate } from './rules.js';
-import { snapshotTrip, trashPut, tripsActivity, type BookingSnapshot } from './platform.js';
+import { checkIdeaRoom, snapshotTrip, trashPut, tripsActivity, type BookingSnapshot } from './platform.js';
 import {
   BOOKING_TYPES,
   BUDGET_CATEGORIES,
   DOCUMENT_TYPES,
   PACKING_CATEGORIES,
+  TRIP_PACKING_MAX,
   TRIP_STATUSES,
   bookingTitle,
   ids,
@@ -175,11 +176,14 @@ const spendFields = {
 };
 const spendSchema = z.object(spendFields).partial();
 
+/** A date written with hyphens, such as 12-03-2024 or 2024-03-12: not part of a document number. */
+const DATE_IN_FIGURES = /(?<!\d)(?:(?:0?[1-9]|[12]\d|3[01])-(?:0?[1-9]|1[0-2])-(?:19|20)\d\d|(?:19|20)\d\d-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01]))(?!\d)/g;
+
 /**
  * Homewick never keeps passport (or licence, or visa) numbers. A run of 8 or more digits, or a letter or two
  * followed by 7 or more digits, looks like one: the save is refused with a friendly word rather than stored.
  */
-export const looksLikeDocumentNumber = (value: string): boolean => /(^|[^A-Za-z0-9])([A-Za-z]{1,2}\s?)?\d(?:[\s-]?\d){6,}([^A-Za-z0-9]|$)/.test(value);
+export const looksLikeDocumentNumber = (value: string): boolean => /(^|[^A-Za-z0-9])([A-Za-z]{1,2}\s?)?\d(?:[\s-]?\d){6,}([^A-Za-z0-9]|$)/.test(value.replace(DATE_IN_FIGURES, '/'));
 const textWithoutNumbers = (max: number) => text(max).refine((value) => !looksLikeDocumentNumber(value), 'Homewick doesn’t keep passport or document numbers — please leave the number out');
 
 const documentFields = {
@@ -727,6 +731,7 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     const me = memberOf(req);
     const input = parse(ideaCreate, req.body);
     checkIdeaCost(req, input.cost);
+    checkIdeaRoom(db, trip.id);
     const row: IdeaRow = {
       id: newId(),
       trip_id: trip.id,
@@ -755,7 +760,8 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
       ...current,
       title: patch.title ?? current.title,
       url: patch.url ?? current.url,
-      cost: patch.cost === undefined ? current.cost : patch.cost === null ? null : money(patch.cost),
+      // A child is not told the cost, so an empty one sent by a child leaves a grown-up's figure as it is.
+      cost: patch.cost === undefined || !isAdultViewer(viewerOf(req)) ? current.cost : patch.cost === null ? null : money(patch.cost),
       notes: patch.notes ?? current.notes,
     };
     updateIdea.run(next);
@@ -847,6 +853,8 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     if (memberId !== null && memberId !== memberOf(req)) throw forbidden('You can only change your own packing list and the shared one');
   }
 
+  const packingFull = () => badRequest(`This trip’s packing lists are full (${TRIP_PACKING_MAX} things). Remove some to add more.`);
+
   /** Who is going: everyone when nobody was named, otherwise the named people still in the family. */
   function goingIds(trip: TripRow): ID[] {
     const everyone = app.listMembers().map((m) => m.id);
@@ -860,6 +868,7 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     const memberId = input.memberId ?? null;
     if (memberId) checkMembers([memberId], 'memberId');
     canPackFor(req, memberId);
+    if ((q.packing.all(trip.id) as PackingRow[]).length >= TRIP_PACKING_MAX) throw packingFull();
     const row: PackingRow = {
       id: newId(),
       trip_id: trip.id,
@@ -910,7 +919,8 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     }
 
     const key = (memberId: ID | null, name: string) => `${memberId ?? ''}|${name.trim().toLowerCase()}`;
-    const have = new Set((q.packing.all(trip.id) as PackingRow[]).map((p) => key(p.member_id, p.name)));
+    const existing = q.packing.all(trip.id) as PackingRow[];
+    const have = new Set(existing.map((p) => key(p.member_id, p.name)));
     let sort = (maxSort.get(trip.id) as { n: number }).n;
     let added = 0;
     const now = nowIso();
@@ -918,6 +928,8 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
       for (const item of wanted) {
         const k = key(item.memberId, item.name);
         if (have.has(k)) continue;
+        // All of it or none: the change is undone when the list has no room left.
+        if (existing.length + added >= TRIP_PACKING_MAX) throw packingFull();
         have.add(k);
         insertPacking.run({
           id: newId(),

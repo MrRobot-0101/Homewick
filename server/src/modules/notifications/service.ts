@@ -1,8 +1,9 @@
+import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, withAreas } from '../../core/devices.js';
 import { moduleForKind } from '../../core/modules.js';
 import https from 'node:https';
 import webpush from 'web-push';
 import type { FastifyInstance } from 'fastify';
-import type { AppNotification, ID, NotificationActionId, NotificationActResult, NotificationOutcome, NotificationPrefs } from '@homewick/shared';
+import type { AppNotification, ID, ModuleKey, NotificationActionId, NotificationActResult, NotificationOutcome, NotificationPrefs } from '@homewick/shared';
 import type { FastifyRequest } from 'fastify';
 import { subjectHandler, typesForTopic, type SubjectState } from '../../core/notification-subjects.js';
 import type { Services } from '../../core/types.js';
@@ -114,6 +115,8 @@ export function getRuntime(app: FastifyInstance): NotificationsRuntime {
 
 const PUSH_TTL_SECONDS = 24 * 60 * 60;
 const PUSH_TIMEOUT_MS = 10_000;
+/** How many of one notification's pushes are on their way at once. */
+const PUSHES_AT_ONCE = 6;
 /** Changes come in bursts (tick, points, activity): look once they settle. */
 const SWEEP_DELAY_MS = 200;
 /** A device with Homewick open takes its own notifications down in this time, so it does not need a push for it. */
@@ -235,25 +238,29 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
   function pushAll(jobs: { sub: SubscriptionRow; payload: PushPayload }[], urgency: 'normal' | 'high', ttl: number): Promise<PushOutcome> {
     const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0, byEndpoint: new Map() };
     if (!jobs.length) return Promise.resolve(outcome);
-    const p = Promise.all(
-      jobs.map(async ({ sub, payload }) => {
-        const result = await pushOne(sub, JSON.stringify(payload), urgency, ttl).catch(() => 'failed' as const);
-        if (result === 'sent') {
-          bookkeeping('delivery', () => {
-            const now = nowIso();
-            if (!payload.clearOnly) {
-              store.recordDelivery(payload.id, sub, now);
-              // Settled while this was on its way: the clearing push went round without this device, so it goes again.
-              const row = store.anyById(payload.id);
-              if (row?.ended_at && (row.outcome === 'done' || row.outcome === 'gone')) clearSoon(row.id);
-            }
-            for (const id of payload.clear ?? []) store.closeDelivery(id, sub.id, now);
-          });
-        }
-        outcome[result === 'rejected' ? 'failed' : result] += 1;
-        outcome.byEndpoint.set(sub.endpoint, result);
-      }),
-    ).then(
+    const one = async ({ sub, payload }: (typeof jobs)[number]) => {
+      const result = await pushOne(sub, JSON.stringify(payload), urgency, ttl).catch(() => 'failed' as const);
+      if (result === 'sent') {
+        bookkeeping('delivery', () => {
+          const now = nowIso();
+          if (!payload.clearOnly) {
+            store.recordDelivery(payload.id, sub, now);
+            // Settled while this was on its way: the clearing push went round without this device, so it goes again.
+            const row = store.anyById(payload.id);
+            if (row?.ended_at && (row.outcome === 'done' || row.outcome === 'gone')) clearSoon(row.id);
+          }
+          for (const id of payload.clear ?? []) store.closeDelivery(id, sub.id, now);
+        });
+      }
+      outcome[result === 'rejected' ? 'failed' : result] += 1;
+      outcome.byEndpoint.set(sub.endpoint, result);
+    };
+    let next = 0;
+    const worker = async () => {
+      // Nothing new is started once the server is closing.
+      while (next < jobs.length && !closed) await one(jobs[next++]!);
+    };
+    const p = Promise.all(Array.from({ length: Math.min(PUSHES_AT_ONCE, jobs.length) }, worker)).then(
       () => outcome,
       () => outcome,
     );
@@ -278,6 +285,18 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     inFlight.add(p);
     void p.finally(() => inFlight.delete(p));
     return p;
+  }
+
+  /** The same areas the server lets that screen open (null: all of them). */
+  function displayShows(config: string | null, area: ModuleKey): boolean {
+    let chosen = DEFAULT_DISPLAY_CONFIG;
+    try {
+      if (config) chosen = cleanDisplayConfig(JSON.parse(config));
+    } catch {
+      /* unreadable settings count as the usual ones, as when it signs in */
+    }
+    const { areas } = withAreas(app, chosen);
+    return areas === null || areas.includes(area);
   }
 
   function dispatch(input: NotifyInput, opts: DispatchOptions = {}): DispatchResult {
@@ -326,7 +345,11 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     // Wall displays have no member: they only hear household-wide news, and never a repeat of a deduped one.
     if (!targeted && (created.length > 0 || !dedupeKey)) {
       const displayId = created[0]?.id ?? newId();
-      for (const sub of store.displaySubscriptions(now)) jobs.push({ sub, payload: payload(displayId) });
+      const area = moduleForKind(input.kind);
+      for (const sub of store.displaySubscriptions(now)) {
+        if (area && !displayShows(sub.display_config, area)) continue;
+        jobs.push({ sub, payload: payload(displayId) });
+      }
     }
     const urgency = input.kind === 'event' || input.kind === 'bin' || input.kind === 'chore' ? 'high' : 'normal';
     return { created, pushed: pushAll(jobs, urgency, Math.min(PUSH_TTL_SECONDS, Math.max(1, Math.floor(opts.ttlSeconds ?? PUSH_TTL_SECONDS)))) };

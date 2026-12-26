@@ -325,7 +325,7 @@ describe('Nobody else sees part of a reply', () => {
     expect(types(reply)).toEqual(['start', 'delta', 'confirm', 'done']);
     expect(reply.raw).not.toContain('explicit');
     const waiting = state.ember.openPending(kid.member.id, new Date().toISOString());
-    expect(waiting.map((p) => p.summary)).toEqual(['Tick off a medicine for the pet. Metacam']);
+    expect(waiting.map((p) => p.summary)).toEqual(['Tick off a medicine for the pet. Metacam. The 08:00 dose']);
   });
 
   it('a grown-up sees what Ember did as it happens, in full', async () => {

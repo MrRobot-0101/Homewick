@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { parseISO } from 'date-fns';
 import { ChevronRight, History } from 'lucide-react';
 import { labelInName, type Photo } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Card } from '../../ui';
 import { Skeleton } from './parts';
 
-function describe(photo: Photo, now: Date): { title: string; ago: string } {
-  const taken = new Date(photo.takenAt ?? photo.createdAt);
+export function describe(photo: Photo, now: Date): { title: string; ago: string } {
+  const taken = parseISO(photo.memoryDate ?? photo.takenAt ?? photo.createdAt);
   if (Number.isNaN(taken.getTime())) return { title: 'A memory', ago: '' };
   const year = taken.getFullYear();
-  const years = now.getFullYear() - year;
+  const years = now.getFullYear() - (photo.memoryYear ?? year);
   const sameDay = taken.getMonth() === now.getMonth() && taken.getDate() === now.getDate();
   if (years <= 0) return { title: sameDay ? 'Earlier today' : 'Earlier this year', ago: '' };
   return {

@@ -9,7 +9,8 @@
  */
 import type { ID, IsoDate, PlanMode, PlanRequest, PlanTravelMode } from '@homewick/shared';
 import { addDays, isCalendarDay, weekday } from '../../../core/util.js';
-import { KM_PER_MILE, reachKm } from './travel.js';
+import { whenRange } from '../events/service.js';
+import { KM_PER_MILE, minutesForKm } from './travel.js';
 
 export interface IntentMember {
   id: ID;
@@ -34,6 +35,8 @@ const NUMBERS: Record<string, number> = {
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const num = (s: string | undefined): number | null => {
   if (!s) return null;
   const t = s.toLowerCase();
@@ -49,16 +52,18 @@ const isTravelTime = (minutes: number): boolean => minutes >= 5 && minutes <= 24
 const MAX_DAYS_AHEAD = 366;
 const MAX_MODES = 6;
 
-/** "five", "5", "5pm", "17:00", "half five" → minutes after midnight (afternoon assumed for 1–7 without am/pm). */
+/** "five", "5", "5pm", "17:00", "half five", "noon" → minutes after midnight (afternoon assumed for 1–7 without am/pm). */
 export function clockFrom(text: string): number | null {
   const t = text.toLowerCase().trim();
-  const half = /^half\s+(\w+)$/.exec(t);
+  if (t === 'noon' || t === 'midday') return 720;
+  const half = /^half\s+(?:past\s+)?(\w+?)\s*(am|pm)?$/.exec(t);
   if (half) {
     const h = num(half[1]);
-    return h === null ? null : clockFrom(String(h)) === null ? null : clockFrom(String(h))! + 30;
+    const hour = h === null ? null : clockFrom(`${h}${half[2] ?? ''}`);
+    return hour === null ? null : hour + 30;
   }
   const m = /^(\w+?)(?::(\d{2}))?\s*(am|pm|o'clock)?$/.exec(t);
-  if (!m) return t === 'noon' || t === 'midday' ? 720 : null;
+  if (!m) return null;
   let h = num(m[1]);
   if (h === null || h > 24 || !Number.isInteger(h)) return null;
   const min = m[2] ? Number(m[2]) : 0;
@@ -81,7 +86,39 @@ function nextWeekday(today: IsoDate, target: number, forceNext: boolean): IsoDat
   return addDays(today, diff);
 }
 
-const MODE_WORDS: [RegExp, PlanMode][] = [
+/**
+ * "Free" asks for a free day out unless it is about something else: someone's time ("we are free", "free on Saturday",
+ * "free time"), what is left out ("gluten free", "car-free") or one extra ("free parking"). "Free Saturday" or "free
+ * weekend" is someone's time after "a", "have", "got", a person or a word such as "our" or "next", or with nothing but a comma
+ * or the end after it.
+ */
+function wantsFree(text: string, names: string[]): boolean {
+  const who = ['everyone', 'everybody', 'mum', 'dad', 'gran', 'grandma', 'grandad', ...names.map(escapeRegExp)].join('|');
+  const when = String.raw`(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|weekend|week|day|morning|afternoon|evening)`;
+  // "A free day out" and "Saturday free entry" are still about money.
+  const paidWords = 'out|outings?|trips?|things?|stuff|events?|fun|activit|entry|admission|museums?|places?|of charge';
+  const paid = `(?! (?:${paidWords}))`;
+  // So is "something free on Saturday", and "what's on free this weekend".
+  const thing = String.raw`(?<!\b(?:something|anything|somewhere|anywhere|nothing|for|things?|stuff|ones?|events?|museums?|galler(?:y|ies)|places?|activit(?:y|ies)|entry|admission|it|that|what|on|out)(?:'s| is| are)? )`;
+  const person = `we|they|you|i|he|she|us|my|our|next|another|family|kids|children|${who}`;
+  return [
+    /\S-free\b|\bfree-(?!entry\b)\w+/,
+    /\b(?:gluten|dairy|lactose|wheat|meat|pork|nut|peanut|egg|sugar|alcohol|caffeine|allergen|plastic|smoke|step|car|traffic|stress|hassle|screen|crowd|queue) free\b/,
+    /\bfree (?:time|play|up|from|range|of(?! charge)|and easy|(?:car )?parking|wi-?fi|toilets?|refills?|cancellation|delivery|(?:school )?meals?)\b/,
+    /\b(?:feel|run|running|roam|roaming|set|break) free\b|\b(?:kids?|children|under[- ]?\d+s?) (?:go|goes|eat) free\b/,
+    /(?:\bnot|n't)(?: (?:have|need) to)?(?: be)?(?: necessarily)? free\b/,
+    String.raw`\b(?:(?:we|they|you|i)'(?:re|m|ll be)|(?:he|she|${who})'s|(?:are|is|am|will) (?:we|you|they|he|she|i|${who})|(?:we|you|they|he|she|i|us|family|kids|children|${who}) (?:are|is|am|will be|can be))(?: (?:all|both|also|finally|totally|completely|actually|still|now))? free\b`,
+    String.raw`\b${when}(?:'s| is)? free\b${paid}`,
+    String.raw`${thing}\bfree (?:on|this|next|from|until|till|after|before|all|at)(?: the| of)? (?:${when}|school|work|lunch|noon|midday|half|\d)`,
+    // "We have a free Saturday morning", but not "a free weekend walk".
+    String.raw`(?<=\b(?:a|have|got|${person}) )free ${when}\b(?! (?:(?:morning|afternoon|evening) )?(?:${paidWords}|ideas?|days? out|walks?|family))`,
+    // "Free Saturday morning, what shall we do?"
+    String.raw`${thing}\bfree ${when}(?: (?:(?:on|this|next) )?${when})?(?=\s*(?:[,.;:?!()–—-]|$))`,
+  ].reduce<string>((rest, use) => rest.replace(new RegExp(use, 'g'), ' '), text).search(/\bfree\b|\bno (?:extra )?spending\b/) >= 0;
+}
+
+/** Words that ask for a kind of plan. Free days out has a reader of its own (`wantsFree`). */
+const MODE_WORDS: [RegExp | null, PlanMode][] = [
   [/\bsurprise me\b/, 'surprise-me'],
   [/\b(try something new|something (?:new|different)|somewhere (?:new|different))\b/, 'try-something-new'],
   [/\bhidden gems?\b/, 'hidden-gems'],
@@ -99,7 +136,8 @@ const MODE_WORDS: [RegExp, PlanMode][] = [
   [/\bperfect timing\b/, 'perfect-timing'],
   [/\bmagic window\b|\bwhen are we (?:all )?free\b/, 'magic-window'],
   [/\bon a budget\b|\bcheap\b/, 'on-a-budget'],
-  [/\bfree days? out\b|\bfor free\b|\bno (?:extra )?spending\b/, 'free-days-out'],
+  // "Step-free" and "gluten free" are about something else.
+  [null, 'free-days-out'],
   [/\bdeals?\b|\boffers?\b/, 'deal-hunter'],
   [/\blast chance\b/, 'last-chance'],
   [/\brainy day\b|\bif it rains\b|\bindoors?\b/, 'rainy-day'],
@@ -115,6 +153,24 @@ const MODE_WORDS: [RegExp, PlanMode][] = [
   [/\bremember when\b/, 'remember-when'],
   [/\bour year\b/, 'our-year-together'],
 ];
+
+/**
+ * A window from only one end of it, in minutes. A start in the afternoon or evening runs to the end of the evening,
+ * not to a six o'clock that has nearly come; a finish early in the morning gets the hours just before it.
+ */
+export function windowFrom(start: number | null, end: number | null, asked: { evening?: boolean; dateNight?: boolean } = {}): { start: number; end: number } {
+  if (start !== null && end !== null) return { start, end };
+  if (start !== null) {
+    if (start < 15 * 60) return { start, end: 18 * 60 };
+    if (asked.dateNight) return { start, end: 23 * 60 };
+    // Late afternoon is an early evening out; from five, or for tonight, it is the whole evening.
+    // A start after the end is too late to plan from: the caller turns such a window down.
+    return { start, end: start < 17 * 60 && !asked.evening ? 20 * 60 : 22 * 60 + 30 };
+  }
+  const close = end ?? 18 * 60;
+  if (asked.evening && close > 18 * 60) return { start: 18 * 60, end: close };
+  return { start: close > 9 * 60 + 30 ? 9 * 60 + 30 : Math.max(0, close - 120), end: close };
+}
 
 export function readIntent(raw: string, today: IsoDate, members: IntentMember[], me: ID | null, transport: PlanTravelMode): Intent {
   const text = raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ');
@@ -140,19 +196,23 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
     const word = dayMatch[1]!;
     if (word === 'today' || word === 'tonight') patch.date = today;
     else if (word === 'tomorrow') patch.date = addDays(today, 1);
-    else if (word === 'this weekend' || word === 'next weekend') {
-      const sat = nextWeekday(today, 6, word === 'next weekend');
-      const sun = weekday(today) === 0 && word === 'this weekend' ? today : addDays(sat, 1);
-      patch.date = weekday(today) === 0 && word === 'this weekend' ? today : sat;
-      ambiguousDay = weekday(today) === 0 && word === 'this weekend' ? null : [sat, sun];
+    else if (word === 'next weekend') {
+      // The same two days the "Next weekend" filter in Discover shows.
+      const next = whenRange('next-weekend', today)!;
+      patch.date = next.from;
+      ambiguousDay = [next.from, next.to];
+    } else if (word === 'this weekend') {
+      const sat = nextWeekday(today, 6, false);
+      patch.date = weekday(today) === 0 ? today : sat;
+      ambiguousDay = weekday(today) === 0 ? null : [sat, addDays(sat, 1)];
     } else patch.date = nextWeekday(today, DAY_NAMES.indexOf(dayMatch[3]!), dayMatch[2]?.trim() === 'next');
     said.add('date');
   }
 
   /* ── Who ── */
-  const named = members.filter((m) => new RegExp(`\\b${m.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text));
+  const named = members.filter((m) => new RegExp(`\\b${escapeRegExp(m.name.toLowerCase())}\\b`).test(text));
   const countMatch = /\b(?:the |just )?(\w+) of us\b/.exec(text) ?? /\b(?:party|group) of (\w+)\b/.exec(text) ?? /\b(\w+) (?:people|of them)\b/.exec(text);
-  const adultsKids = /\b(\w+) adults?(?: and (\w+) (?:kids|children|child))?\b/.exec(text);
+  const adultsKids = /\b(\w+) adults?(?:(?:,| and| plus| &)? (?:our |the )?(\w+) (?:kids?|children|child))?\b/.exec(text);
   if (/\bjust (?:me|myself)\b|\bon my own\b|\bsolo\b/.test(text) && me) {
     patch.memberIds = [me];
     said.add('people');
@@ -166,15 +226,22 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   const count = countMatch ? num(countMatch[1]) : null;
   const adults = adultsKids ? num(adultsKids[1]) : null;
   const kids = adultsKids ? (num(adultsKids[2]) ?? 0) : 0;
+  const children = members.filter((m) => m.role === 'child').map((m) => m.id);
+  // "…and the kids" next to a count means the household's children as well.
+  const theKids = /(?:\b(?:with|and|plus)|&) (?:the|our) (?:kids|children)\b/.test(text);
+  // "Two of us and 2 kids": children counted apart from the others.
+  const more = num(/(?:\b(?:and|plus)|&) (?:our |the )?(\w+) (?:kids?|children|child)\b/.exec(text)?.[1]) ?? 0;
   if (adults !== null && isHeadcount(adults) && isHeadcount(kids)) {
     patch.guests = { adults: 0, children: 0, childAges: [] };
-    (patch as { _party?: { adults: number; kids: number } })._party = { adults, kids };
+    setParty(patch, { adults, kids, ...(theKids && !kids ? { household: children } : {}) });
     said.add('people');
   } else if (count && count >= 1 && isHeadcount(count - (me ? 1 : 0)) && !patch.memberIds) {
-    (patch as { _party?: { adults: number; kids: number } })._party = { adults: count, kids: 0 };
+    // "Four of us with the kids", when the household has fewer grown-ups than that: the children are among the four.
+    const inCount = /\bwith (?:the|our) (?:kids|children)\b/.test(text) && count > members.length - children.length ? children.length : 0;
+    setParty(patch, { adults: Math.max(1, count - inCount), kids: isHeadcount(more) ? more : 0, ...(theKids && !more ? { household: children } : {}) });
     said.add('people');
   } else if (/\b(?:with|and) the kids\b|\bthe children\b/.test(text)) {
-    patch.memberIds = [...new Set([...(patch.memberIds ?? (me ? [me] : [])), ...members.filter((m) => m.role === 'child').map((m) => m.id)])];
+    patch.memberIds = [...new Set([...(patch.memberIds ?? (me ? [me] : [])), ...children])];
     said.add('people');
   }
 
@@ -183,7 +250,9 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   const money = /£\s?((?:\d{1,3}(?:,\d{3}){1,3}|\d+)(?:\.\d{1,2})?)|\b((?:\d{1,3}(?:,\d{3}){1,3}|\d+)(?:\.\d{1,2})?) ?(?:quid|pounds)\b/.exec(text);
   const pence = money ? Math.round(Number((money[1] ?? money[2])!.replace(/,/g, '')) * 100) : null;
   const budget = pence !== null && pence <= MAX_BUDGET_MINOR ? pence : null;
-  if (/\b(?:for )?free\b|\bno (?:extra )?(?:spending|money)\b|\bnothing to spend\b/.test(text) && budget === null) {
+  // Only words about having nothing to spend set a £0 limit. "Free" on its own may be about time or food, and a free
+  // day out still has its journey to pay for: that is the free-days-out mode (below).
+  if (/\bno (?:extra )?(?:spending|money)\b|\bnothing to spend\b/.test(text) && budget === null) {
     patch.budgetMinor = 0;
     said.add('budget');
   } else if (budget !== null) {
@@ -192,26 +261,6 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   }
 
   /* ── Travel ── */
-  const minutes = /\b(?:no more than|under|within|at most|max(?:imum)?|less than|up to) (\w+|half an|an) ?(hours?|hrs?|minutes?|mins?)\b/.exec(text) ?? /\b(\w+) (minutes?|mins?|hours?) (?:each way|away|drive|journey|travel)/.exec(text);
-  const n = !minutes ? null : minutes[1] === 'half an' ? 0.5 : minutes[1] === 'an' ? 1 : num(minutes[1]);
-  const journey = n === null ? null : Math.round(/^h/.test(minutes![2]!) ? n * 60 : n);
-  if (journey !== null && isTravelTime(journey)) {
-    patch.maxTravelMinutes = journey;
-    said.add('travel');
-  } else {
-    const dist = /\b(?:within|under|no more than|less than) (\d+) ?(km|kilometres?|miles?)\b/.exec(text);
-    if (dist) {
-      const km = Number(dist[1]) * (/^mile/.test(dist[2]!) ? KM_PER_MILE : 1);
-      // Approximate minutes for that distance by the household's usual way of travelling; shown as an estimate.
-      const reach = reachKm(60, transport);
-      const estimate = Math.max(10, Math.round((km / reach) * 60));
-      if (isTravelTime(estimate)) {
-        distanceKm = km;
-        patch.maxTravelMinutes = estimate;
-        said.add('travel');
-      }
-    }
-  }
   if (/\bby (?:bus|train|public transport)\b|\bon the (?:bus|train)\b|\bno car\b/.test(text)) {
     patch.transport = 'public-transport';
     said.add('transport');
@@ -226,22 +275,45 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
     said.add('transport');
   }
 
+  const minutes = /\b(?:no more than|under|within|at most|max(?:imum)?|less than|up to) (\d+\.\d+|\w+|half an|an) ?(hours?|hrs?|minutes?|mins?)\b/.exec(text) ?? /\b(\d+\.\d+|\w+) (minutes?|mins?|hours?) (?:each way|away|drive|journey|travel)/.exec(text);
+  const n = !minutes ? null : minutes[1] === 'half an' ? 0.5 : minutes[1] === 'an' ? 1 : num(minutes[1]);
+  const journey = n === null ? null : Math.round(/^h/.test(minutes![2]!) ? n * 60 : n);
+  if (journey !== null && isTravelTime(journey)) {
+    patch.maxTravelMinutes = journey;
+    said.add('travel');
+  } else {
+    const dist = /\b(?:within|under|no more than|less than) (\d+(?:\.\d+)?) ?(km|kilometres?|miles?)\b/.exec(text);
+    if (dist) {
+      const km = Number(dist[1]) * (/^mile/.test(dist[2]!) ? KM_PER_MILE : 1);
+      // Minutes for that distance, worked out as journeys are (by the way of travelling named, or the usual one); shown as an estimate.
+      const estimate = Math.max(10, minutesForKm(km, patch.transport ?? transport));
+      if (isTravelTime(estimate)) {
+        distanceKm = km;
+        patch.maxTravelMinutes = estimate;
+        said.add('travel');
+      }
+    }
+  }
   /* ── When in the day ── */
-  const back = /\b(?:home|back) (?:by|before|for) ([\w:]+(?: ?(?:am|pm))?|half \w+|noon|midday)\b/.exec(text) ?? /\b(?:need|have) to be (?:home|back) (?:by|for) ([\w:]+(?: ?(?:am|pm))?)\b/.exec(text) ?? /\buntil ([\w:]+ ?(?:am|pm)?)\b/.exec(text);
-  const from = /\b(?:from|after|leave at|leaving at|start(?:ing)? at) ([\w:]+(?: ?(?:am|pm))?)\b/.exec(text);
+  const at = String.raw`((?:half (?:past )?\w+|noon|midday|[\w:]+)(?: ?(?:am|pm))?)`;
+  const find = (before: string) => new RegExp(String.raw`\b(?:${before}) ${at}\b`).exec(text);
+  const back = find('(?:home|back) (?:by|before|for)') ?? find('(?:need|have) to be (?:home|back) (?:by|for)') ?? find('until');
+  const from = find('from|after|leave at|leaving at|start(?:ing)? at');
   let start: number | null = from ? clockFrom(from[1]!) : null;
   let end: number | null = back ? clockFrom(back[1]!) : null;
+  const saidEnd = end;
   if (start !== null && from && !/pm/.test(from[1]!) && start >= 13 * 60 && start <= 19 * 60 && /\bmorning\b/.test(text)) start -= 12 * 60;
   if (/\bmorning\b/.test(text)) { start ??= 9 * 60 + 30; end ??= 13 * 60; }
   if (/\bafternoon\b/.test(text)) { start ??= 13 * 60; end ??= 17 * 60 + 30; }
   if (/\b(?:evening|tonight)\b/.test(text)) { start ??= 18 * 60; end ??= 22 * 60 + 30; }
   if (/\ball day\b|\bday out\b/.test(text)) { start ??= 9 * 60 + 30; end ??= 18 * 60; }
+  // "Home by 8" with no am or pm is the evening when the morning would leave no time out.
+  if (saidEnd !== null && saidEnd < 12 * 60 && !/[ap]m/.test(back![1]!) && !/\bmorning\b/.test(text) && (start === null ? saidEnd < 10 * 60 + 30 : saidEnd <= start)) end = saidEnd + 12 * 60;
   if (start !== null || end !== null) {
-    const opens = start ?? 9 * 60 + 30;
-    // "From 7pm" runs to the end of the evening, not to a six o'clock that has already passed.
-    const closes = end ?? (opens < 18 * 60 ? 18 * 60 : 22 * 60 + 30);
-    // The form needs the end to be after the start.
-    if (opens < closes) {
+    const dateNight = /\bdate night\b/.test(text);
+    const { start: opens, end: closes } = windowFrom(start, end, { dateNight, evening: dateNight });
+    // The form needs the end to be after the start. A finish too early for an ordinary day says nothing about a start.
+    if (opens < closes && (start !== null || closes > 9 * 60 + 30)) {
       patch.window = { start: hhmm(opens), end: hhmm(closes) };
       said.add('window');
     }
@@ -269,7 +341,8 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
     patch.novelty = 'familiar';
     said.add('novelty');
   }
-  const modes = MODE_WORDS.filter(([re]) => re.test(text)).map(([, m]) => m);
+  const free = wantsFree(text, members.map((m) => m.name.toLowerCase()));
+  const modes = MODE_WORDS.filter(([re]) => (re ? re.test(text) : free)).map(([, m]) => m);
   // "Something different" is already novelty; "deals" in "no deals" is not a request.
   // "A free day out" and "a mystery day out" are those modes, not a big day out as well.
   if (modes.length) patch.modes = [...new Set(modes)].filter((m) => !(m === 'deal-hunter' && /\bno deals?\b/.test(text)) && !(m === 'big-day-out' && (modes.includes('free-days-out') || modes.includes('mystery-day-out')))).slice(0, MAX_MODES);
@@ -277,13 +350,26 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   return { patch, said, ambiguousDay, distanceKm };
 }
 
+export interface Party {
+  adults: number;
+  kids: number;
+  /** The household's own children, when "the kids" are coming too. Empty when none are in the family list. */
+  household?: ID[];
+}
+
+type WithParty = Partial<PlanRequest> & { _party?: Party };
+
+function setParty(patch: Partial<PlanRequest>, party: Party): void {
+  (patch as WithParty)._party = party;
+}
+
 /** The headcount the reader found, when it found one ("two of us", "2 adults and 3 kids"). */
-export function partyFromIntent(i: Intent): { adults: number; kids: number } | null {
-  return (i.patch as { _party?: { adults: number; kids: number } })._party ?? null;
+export function partyFromIntent(i: Intent): Party | null {
+  return (i.patch as WithParty)._party ?? null;
 }
 
 export function stripPrivate(patch: Partial<PlanRequest>): Partial<PlanRequest> {
-  const { _party, ...rest } = patch as Partial<PlanRequest> & { _party?: unknown };
+  const { _party, ...rest } = patch as WithParty;
   void _party;
   return rest;
 }
