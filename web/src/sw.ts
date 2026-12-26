@@ -33,6 +33,7 @@ import {
 } from './pwa/shared';
 import { answerEndsCopy, apiRequestIsCacheable, copyToKeep, copyToServe, endsAtUpdate, responseIsCacheable } from './pwa/cachePolicy';
 import { reconcileAlbumCopies } from './pwa/albumCopies';
+import { inTurn } from './pwa/noticeTurns';
 
 import {
   ACT_TIMEOUT_MS,
@@ -226,8 +227,8 @@ const pushPorts: PushPorts = {
   get maxActions() {
     return maxActions();
   },
-  show: (title, options) => self.registration.showNotification(title, options as NotificationOptions),
-  list: async () => (await self.registration.getNotifications()).map(wrap),
+  show: (title, options) => inTurn(() => self.registration.showNotification(title, options as NotificationOptions)),
+  list: async () => (await inTurn(() => self.registration.getNotifications())).map(wrap),
   windowVisible: async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some((c) => c.visibilityState === 'visible'),
   setBadge: async (count) => {
     const nav = self.navigator as WorkerNavigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
@@ -279,7 +280,7 @@ self.addEventListener('notificationclick', (event) => {
     },
     // Not after everything has been taken down (someone signed out while the press was on its way).
     show: async (title, options) => {
-      if (swept === since) await self.registration.showNotification(title, options as NotificationOptions);
+      if (swept === since) await inTurn(() => self.registration.showNotification(title, options as NotificationOptions));
     },
     open: openFromNotification,
   };

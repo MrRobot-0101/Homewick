@@ -6,6 +6,7 @@
 import type { NotificationsShowingInput, NotificationsShowingResult } from '@homewick/shared';
 import { api } from '../lib/api';
 import { MSG_OWN_CLOSE } from './shared';
+import { inTurn } from './noticeTurns';
 import { SHOWING_PATH, chooseToClose, noticeIdOf, planShowing } from './notices';
 
 let running: Promise<void> | null = null;
@@ -15,7 +16,7 @@ async function syncNow(): Promise<void> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   const reg = await navigator.serviceWorker.getRegistration();
   if (!reg || typeof reg.getNotifications !== 'function') return;
-  const shown = await reg.getNotifications();
+  const shown = await inTurn(() => reg.getNotifications());
   const plan = planShowing(shown);
   // Nothing of ours on the screen: no request.
   if (!plan.ids.length && !plan.settled.length) return;

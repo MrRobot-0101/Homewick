@@ -68,6 +68,10 @@ This update is about getting the small things right: dates, totals, half-finishe
 - Pet feeds and medicines are ticked for the right time of day, and a corrected meter reading keeps its own date.
 - "What Ember knows about me" takes commas and decimals.
 
+**Reminders on the screen**
+
+- A reminder that arrives just as Homewick is opened goes from the screen once the job is done, like any other.
+
 **When the signal is poor**
 
 - The open app shows its saved copies instead of loading for ever, and pages stay on screen when the signal drops.
