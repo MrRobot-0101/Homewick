@@ -170,6 +170,7 @@ const EXCLUDED_TABLES = new Set([
   '_migrations', // listed in household.json → migrations
   'home_weather_cache',
   'discover_event_cache',
+  'discover_postcodes', // where venues are, looked up from public postcode data
   'discover_feed_cache',
   'location_geocode_cache',
   'location_last', // live whereabouts are not a record

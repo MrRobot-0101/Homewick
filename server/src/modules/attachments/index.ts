@@ -205,6 +205,14 @@ const mod: HomewickModule = {
         CREATE INDEX attachments_uploader_idx ON attachments(uploaded_by);
       `,
     },
+    {
+      // When this home began writing activity lines that say by themselves who may see them. See lineStillOpen.
+      id: 'attachments-003-lines-since',
+      sql: `
+        INSERT INTO attachments_settings (key, value, updated_at)
+        VALUES ('lines_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+      `,
+    },
   ],
 
   register(app) {
@@ -238,7 +246,7 @@ const mod: HomewickModule = {
 
     /** Guards registered by other modules through `app.services.attachments.guard`. A guard that throws counts as "no". */
     type GuardCheck = (ownerType: string, ownerId: string, viewer: Viewer, access: 'read' | 'write') => boolean;
-    const guards: { prefix: string; check: GuardCheck; childrenMayChange: boolean; onlyFor?: (ownerType: string, ownerId: string) => ID[] | null }[] = [];
+    const guards: { prefix: string; check: GuardCheck; childrenMayChange: boolean; checkEarlierLines: boolean; onlyFor?: (ownerType: string, ownerId: string) => ID[] | null; recordSeenBy?: (ownerType: string, ownerId: string, viewer: Viewer) => boolean }[] = [];
     /** A prefix ending in "." covers a whole area; any other names one kind of record exactly. */
     const guardsFor = (ownerType: string) => guards.filter((g) => (g.prefix.endsWith('.') ? ownerType.startsWith(g.prefix) : ownerType === g.prefix));
     const guardsAllow = (viewer: Viewer, ownerType: string, ownerId: string, access: 'read' | 'write' = 'read'): boolean => {
@@ -277,18 +285,34 @@ const mod: HomewickModule = {
 
     /**
      * Who may see a line about this file outside its record (activity log, recently deleted, search):
-     * grown-ups only for grown-up areas and unshared paperwork, and never anyone a record guard hides it from.
+     * grown-ups only for grown-up areas and unshared paperwork, and never anyone the record is kept from.
      * A private record's line names its own people, so that someone who joins the household later is left out too.
+     * Where the files are for fewer people than the record (`recordSeenBy`), search and Recently deleted ask the
+     * guard again each time they are read; stored activity lines use `lineVisibility`.
      */
     const visibilityOf = (r: Pick<AttachmentRow, 'owner_type' | 'owner_id' | 'children_can_see'>): Visibility => {
-      const hiddenFrom = guardsFor(r.owner_type).length
+      const own = guardsFor(r.owner_type);
+      const sees = (viewer: Viewer): boolean => own.every((g) => (g.recordSeenBy ?? g.check)(r.owner_type, r.owner_id, viewer, 'read'));
+      const hiddenFrom = own.length
         ? app
             .listMembers()
-            .filter((m) => !guardsAllow({ role: m.role, memberId: m.id }, r.owner_type, r.owner_id))
+            .filter((m) => !sees({ role: m.role, memberId: m.id }))
             .map((m) => m.id)
         : [];
       const only = onlyFor(r);
       return { adultOnly: isGrownUpArea(r.owner_type) || (isPaperwork(r.owner_type) && r.children_can_see !== 1), hiddenFrom, ...(only ? { memberIds: only } : {}) };
+    };
+
+    /**
+     * The visibility stored with an activity line, which has to hold once the file has gone. Where the files are for
+     * fewer people than the record: grown-ups only, unless a child may see them; then the line names who may.
+     */
+    const lineVisibility = (r: AttachmentRow): Visibility => {
+      const v = visibilityOf(r);
+      if (!guardsFor(r.owner_type).some((g) => g.recordSeenBy)) return v;
+      const allowed = app.listMembers().filter((m) => guardsAllow({ role: m.role, memberId: m.id }, r.owner_type, r.owner_id));
+      if (!allowed.some((m) => m.role === 'child')) return { ...v, adultOnly: true };
+      return { ...v, memberIds: allowed.map((m) => m.id) };
     };
 
     /** …and the grown-up parts of the house are closed to children. */
@@ -335,6 +359,25 @@ const mod: HomewickModule = {
 
     /* ─────────────── Activity log ─────────────── */
 
+    /**
+     * Who may see a file can depend on whose record it is on, so a child's activity log asks again about each line:
+     * where its record's guard says so (`checkEarlierLines`), the child has to be able to see the file now. Once a
+     * file has gone for good, a line keeps to what was stored with it; lines from before `lines_since` are left out.
+     */
+    const linesSince = (db.prepare("SELECT value FROM attachments_settings WHERE key = 'lines_since'").get() as { value: string } | undefined)?.value ?? '';
+    const lineStillOpen = (viewer: Viewer, id: string | null, at: string): boolean => {
+      if (viewer.role !== 'child') return true;
+      if (!id) return false;
+      let row = rowById(id);
+      if (!row) {
+        const kept = db.prepare('SELECT snapshot FROM platform_trash WHERE record_type = ? AND record_id = ?').get(FILE_RECORD, id) as { snapshot: string } | undefined;
+        row = kept ? (JSON.parse(kept.snapshot) as FileSnapshot).row : undefined;
+      }
+      if (!row) return at >= linesSince;
+      return !guardsFor(row.owner_type).some((g) => g.checkEarlierLines) || guardsAllow(viewer, row.owner_type, row.owner_id);
+    };
+    app.services.activity?.screen?.(FILE_RECORD, lineStillOpen);
+
     const record = (
       actor: Actor,
       action: string,
@@ -351,7 +394,7 @@ const mod: HomewickModule = {
         changes,
         url: action === 'deleted' ? null : `/files/${r.id}`,
         actor,
-        ...visibilityOf(r),
+        ...lineVisibility(r),
       });
 
     /* ─────────────── List & counts ─────────────── */
@@ -645,7 +688,9 @@ const mod: HomewickModule = {
         if (only) return only;
         const members = app.listMembers();
         const now = members.filter((m) => guardsAllow({ role: m.role, memberId: m.id }, row.owner_type, row.owner_id)).map((m) => m.id);
-        return now.length && now.length < members.length ? now : null;
+        // Nobody at all: the record has gone or is in Recently deleted itself. The grown-ups are left, as saved.
+        if (!now.length) return members.filter((m) => grownUp(m.role)).map((m) => m.id);
+        return now.length < members.length ? now : null;
       },
       restore(snapshot, by) {
         const { row } = snapshot as FileSnapshot;
@@ -834,7 +879,14 @@ const mod: HomewickModule = {
 
     app.services.attachments = {
       guard(prefix, check, opts) {
-        guards.push({ prefix, check, childrenMayChange: opts?.childrenMayChange === true, onlyFor: opts?.onlyFor });
+        guards.push({
+          prefix,
+          check,
+          childrenMayChange: opts?.childrenMayChange === true,
+          checkEarlierLines: opts?.checkEarlierLines === true,
+          onlyFor: opts?.onlyFor,
+          recordSeenBy: opts?.recordSeenBy,
+        });
       },
       removeFor(ownerType, ownerId) {
         const ids = (db.prepare('SELECT id FROM attachments WHERE owner_type = ? AND owner_id = ?').all(ownerType, ownerId) as { id: string }[]).map((r) => r.id);

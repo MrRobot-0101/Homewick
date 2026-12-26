@@ -36,8 +36,11 @@
  *   - a backup every day after BACKUP_TIME (the host staggers it), kept for CLOUD_KEEP_DAYS days; the admin
  *     cannot switch them off or change how long they are kept;
  *   - HOMEWICK_BACKUP_QUOTA_BYTES is the household's backup allowance, apart from its data allowance: the
- *     oldest backups are removed to make room, the newest verified one never; a household whose data alone
- *     is larger than the allowance gets a clear failure, not a full disk;
+ *     oldest backups are removed to make room, but never the newest verified one, nor the newest verified one of
+ *     today or of either of the two days before (household dates). A backup that would not fit without removing one
+ *     of those is not made, and nothing is removed; so is one for a household whose data alone is larger than the
+ *     allowance. Admins are told when backups start going before the keeping rule would have removed them, and when
+ *     those kept take more than the allowance. The backup made before an update is made whatever the allowance;
  *   - at most CLOUD_MANUAL_PER_DAY backups by hand in any 24 hours;
  *   - an admin can restore one of these local backups, confirmed with their PIN (core/restore.ts). A self-hosted
  *     household can too, once its owner has set HOMEWICK_RESTORE_IN_APP=1; otherwise the page shows the commands.
@@ -159,6 +162,10 @@ export const PRE_UPGRADE_KEEP = 2;
 /** Homewick Cloud: days of daily backups kept, and backups by hand allowed in any 24 hours. */
 export const CLOUD_KEEP_DAYS = 7;
 export const CLOUD_MANUAL_PER_DAY = 3;
+/** Homewick Cloud: making room never removes the newest verified backup of today or of the days before, this many in all. */
+export const CLOUD_PROTECTED_DAYS = 3;
+const NO_ROOM =
+  'No backup was made. Backups from the last three days are kept, and the backup allowance has no room for another. Deleting photos you don’t need, then deleting them for good in Recently deleted, helps within a few days. Or contact Homewick Cloud support.';
 /** Free space to leave on the backup disk, on top of what the backup needs. */
 export const SPACE_MARGIN = 256 * 1024 * 1024;
 
@@ -1165,9 +1172,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     }
   }
 
-  /** `just`: the backup made a moment ago, which stays whatever dates the other folders give. */
-  async function prune(just?: string): Promise<string[]> {
-    const onDisk = await scanBackups(dir);
+  /** The backups on disk that the household's own keeping rule keeps, whatever room they take. */
+  function keptByRule(onDisk: OnDiskBackup[]): Set<string> {
     const s = settings();
     const { keep } = planRetention(
       onDisk.map((b) => ({ name: b.name, createdAt: b.manifest.createdAt, verified: !!b.verifiedAt, kind: b.manifest.kind })),
@@ -1181,7 +1187,16 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       const newest = onDisk.find((b) => b.verifiedAt)?.name;
       for (const b of onDisk) if (b.name !== newest && b.manifest.createdAt < cutoff) keep.delete(b.name);
     }
+    return keep;
+  }
+
+  /** `just`: the backup made a moment ago, which stays whatever dates the other folders give. */
+  async function prune(just?: string): Promise<string[]> {
+    const onDisk = await scanBackups(dir);
+    const keep = keptByRule(onDisk);
     if (just) keep.add(just);
+    // With an allowance on Homewick Cloud, what making room keeps stays here too.
+    if (cloud && control.quotaBytes !== null) for (const name of recentDays(onDisk)) keep.add(name);
     const removed: string[] = [];
     for (const b of onDisk) {
       if (keep.has(b.name)) continue;
@@ -1234,7 +1249,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     q.finishRun.run(state, nowIso(), name, size, count, message, id);
     if (state === 'verified') {
       await prune(name!).catch((err) => app.log.warn({ err }, 'backup retention failed'));
-      if (control.quotaBytes !== null) await fitQuota(control.quotaBytes).catch((err) => app.log.warn({ err }, 'backup allowance check failed'));
+      if (control.quotaBytes !== null) await fitQuota(control.quotaBytes, name!).catch((err) => app.log.warn({ err }, 'backup allowance check failed'));
       // The nightly run has no route to announce it; this lets a "didn't work" notice end now, not at the five-minute check.
       app.bus.publish('settings');
     } else {
@@ -1270,23 +1285,25 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     return toTest(q.lastTest.get() as TestRow);
   }
 
-  async function diskBytes(fresh = false): Promise<number> {
-    if (!fresh && sizeCache && Date.now() - sizeCache.at < 5 * 60_000) return sizeCache.bytes;
-    const seen = new Set<string>();
-    let total = 0;
-    for (const b of await scanBackups(dir)) {
-      for (const f of await listFiles(path.join(dir, b.name))) {
-        try {
-          const st = await fsp.stat(f.abs);
-          const key = `${st.dev}:${st.ino}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          total += st.size;
-        } catch {
-          /* gone meanwhile */
-        }
+  /** Each file in a backup's folder, by the disk's own number for it: a photo hard-linked between backups is one file. */
+  async function filesIn(name: string): Promise<Map<string, number>> {
+    const found = new Map<string, number>();
+    for (const f of await listFiles(path.join(dir, name))) {
+      try {
+        const st = await fsp.stat(f.abs);
+        found.set(`${st.dev}:${st.ino}`, st.size);
+      } catch {
+        /* gone meanwhile */
       }
     }
+    return found;
+  }
+
+  async function diskBytes(fresh = false): Promise<number> {
+    if (!fresh && sizeCache && Date.now() - sizeCache.at < 5 * 60_000) return sizeCache.bytes;
+    const seen = new Map<string, number>();
+    for (const b of await scanBackups(dir)) for (const [file, size] of await filesIn(b.name)) seen.set(file, size);
+    const total = [...seen.values()].reduce((n, size) => n + size, 0);
     sizeCache = { at: Date.now(), bytes: total };
     return total;
   }
@@ -1301,19 +1318,98 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     return bytes;
   }
 
-  /** Remove the oldest backups until `bytes` more would fit the allowance. Never the newest verified one. */
-  async function shrinkTo(quota: number, extra: number): Promise<void> {
-    for (;;) {
-      if ((await diskBytes(true)) + extra <= quota) return;
-      const onDisk = await scanBackups(dir);
-      const newest = onDisk.find((b) => b.verifiedAt)?.name;
-      const oldestFirst = onDisk.filter((b) => b.name !== newest).reverse();
-      // Ordinary backups go before the ones made ahead of an update.
-      const victim = oldestFirst.find((b) => b.manifest.kind !== 'pre-upgrade') ?? oldestFirst[0];
-      if (!victim) return;
-      await fsp.rm(path.join(dir, victim.name), { recursive: true, force: true });
-      app.log.info(`Removed backup ${victim.name} to stay within the backup allowance`);
+  /** The newest verified backup of today and of each of the days before, by household date. */
+  function recentDays(onDisk: OnDiskBackup[]): Set<string> {
+    const zone = tz();
+    const today = localDate(zone);
+    const days = new Set(Array.from({ length: CLOUD_PROTECTED_DAYS }, (_, i) => addDays(today, -i)));
+    const found = new Set<string>();
+    // Newest first, so the first one met on a day is that day's newest.
+    for (const b of onDisk) if (b.verifiedAt && days.delete(localDate(zone, new Date(b.manifest.createdAt)))) found.add(b.name);
+    return found;
+  }
+
+  /**
+   * Remove the oldest backups until `extra` more bytes would fit the allowance. Never the newest verified one, `just`,
+   * or one of the last days'. With `extra`, a backup is about to be made: when it can't fit beside those, this throws
+   * before anything is removed. Returns whether it now fits.
+   */
+  async function shrinkTo(quota: number, extra: number, just?: string): Promise<boolean> {
+    const onDisk = await scanBackups(dir);
+    // What the folder takes, and what it would take without some of the backups: a file goes only with its last backup.
+    const files = new Map<string, Map<string, number>>();
+    const links = new Map<string, number>();
+    let used = 0;
+    const put = (name: string) => {
+      for (const [file, size] of files.get(name)!) {
+        const n = links.get(file) ?? 0;
+        if (n === 0) used += size;
+        links.set(file, n + 1);
+      }
+    };
+    const take = (name: string) => {
+      for (const [file, size] of files.get(name)!) {
+        const n = links.get(file)! - 1;
+        if (n === 0) used -= size;
+        links.set(file, n);
+      }
+    };
+    for (const b of onDisk) {
+      files.set(b.name, await filesIn(b.name));
+      put(b.name);
     }
+    const fits = () => used + extra <= quota;
+    if (fits()) return true;
+
+    const recent = recentDays(onDisk);
+    const newest = onDisk.find((b) => b.verifiedAt)?.name;
+    const oldestFirst = onDisk.filter((b) => b.name !== newest && b.name !== just && !recent.has(b.name)).reverse();
+    // Ordinary backups go before the ones made ahead of an update.
+    const removable = [...oldestFirst.filter((b) => b.manifest.kind !== 'pre-upgrade'), ...oldestFirst.filter((b) => b.manifest.kind === 'pre-upgrade')];
+
+    // Settled before anything is deleted. With no backup from the last days there is nothing to refuse for: the new
+    // one is made, and the one before it goes once the new one has verified.
+    if (extra > 0 && recent.size > 0) {
+      for (const b of removable) take(b.name);
+      if (!fits()) throw new Error(NO_ROOM);
+      for (const b of removable) put(b.name);
+    }
+    const gone: string[] = [];
+    for (const b of removable) {
+      if (fits()) break;
+      take(b.name);
+      gone.push(b.name);
+    }
+    // Some share nearly all their files, so removing them freed little: each that still fits beside the rest stays.
+    const removed = [...gone].reverse().filter((name) => {
+      put(name);
+      if (fits()) return false;
+      take(name);
+      return true;
+    });
+    const due = keptByRule(onDisk);
+    for (const name of removed) {
+      await fsp.rm(path.join(dir, name), { recursive: true, force: true });
+      app.log.info(`Removed backup ${name} to stay within the backup allowance`);
+    }
+    if (removed.some((name) => due.has(name))) noteRemovedEarly();
+    return fits();
+  }
+
+  /**
+   * Admins are told when backups start going early, not every night that they do: again only after a week
+   * with none removed early.
+   */
+  function noteRemovedEarly(): void {
+    const today = localDate(tz());
+    const last = (q.getSetting.get('removed-early-on') as { value: string } | undefined)?.value;
+    q.setSetting.run('removed-early-on', today);
+    if (last && addDays(last, CLOUD_KEEP_DAYS) >= today) return;
+    alertAdmins(
+      'An older backup was removed early',
+      `To stay within the backup allowance, a backup was removed before its ${CLOUD_KEEP_DAYS} days were up. The newest from each of the last three days is kept.`,
+      `backup-removed-early:${today}`,
+    );
   }
 
   async function makeRoom(quota: number): Promise<void> {
@@ -1326,9 +1422,17 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     sizeCache = null;
   }
 
-  async function fitQuota(quota: number): Promise<void> {
-    await shrinkTo(quota, 0);
+  /** After a backup: it may have come out larger than expected, or the one before it may be free to go now. */
+  async function fitQuota(quota: number, just: string): Promise<void> {
+    const fits = await shrinkTo(quota, 0, just);
     sizeCache = null;
+    if (fits) return;
+    app.log.warn('The backups that are always kept take more than the backup allowance');
+    alertAdmins(
+      'Backups are over the allowance',
+      'Your newest backups take more than the backup allowance. They have been kept. Delete photos you don’t need, then delete them for good in Recently deleted, or contact Homewick Cloud support.',
+      `backup-over-allowance:${localDate(tz())}`,
+    );
   }
 
   function restoreInfo(): Omit<HomeRestore, 'keepDays' | 'command'> {

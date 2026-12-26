@@ -32,7 +32,8 @@ by the server on every request; the app only explains it.
 | Switch nightly backups off, restore a backup, set or remove the backup passphrase, or let a wall display show more areas | yes, with PIN | no | no | no |
 | Keep fewer backups, or keep Ember chats, deleted things or the activity log for less time | yes, with PIN | no | no | no |
 | Disconnect Home Assistant | yes; with PIN if its set-up is deleted too | no | no | no |
-| Add, change or remove the AI service Ember uses | yes | no | no | no |
+| Add, change or remove the AI service Ember uses | yes; with PIN if it weakens the content check for children | no | no | no |
+| Make Ember less protective of children: remove a blocked word, lift a restricted category, weaken the content check, raise message allowances where there are children, or give children a tool, area or cloud AI back | yes, with PIN | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
 | See offers and deals | yes | yes | no | yes, never codes |
 | Turn on a child's location sharing, or learning about a child | yes | no | no (the child can turn either off) | no |

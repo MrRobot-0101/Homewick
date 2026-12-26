@@ -120,6 +120,10 @@ Set limits under **Spending and limits**:
 - under *More settings*: the longest message Ember reads, the longest reply, the conversation history
   sent, background (briefing) requests a day, tool rounds a message, and requests at once.
 
+In a home with children, raising the number of messages a day for each person needs your PIN, as it raises it
+for children too. So does allowing cloud AI providers again while a child who has Ember has not been set to local
+AI only by an admin (the child's own choice does not count, as they can switch it off).
+
 How the limits work:
 
 - **Hard limits.** Before every paid call, Ember reserves the most it could cost. If that would pass a
@@ -153,6 +157,8 @@ How the limits work:
   approving again.
 - Per person (under *Limits for…*): AI messages a day, *Only local AI*, and which areas Ember can help
   with.
+- Switching a child on needs your PIN, and so does giving them more: more
+  messages a day, another area, or cloud AI again.
 - With children, Ember never handles money, anyone's location, browsing for events, deleting, or
   settings, and a reply never appears bit by bit: it is checked in full, look-ups included, before any
   of it is shown.
@@ -211,12 +217,16 @@ provider answers. They can't be switched off.
   words, because notifications show on lock screens. Admins can tap it to read the chat; adults are
   told to ask an admin. A child trying again straight away doesn't send another alert for 10 minutes.
   The alerts can't be switched off.
-- **Restricted categories:** add categories for children, or for everyone (for example gambling).
+- **Restricted categories:** add categories for children, or for everyone (for example gambling). Taking
+  one away from children needs your PIN.
 - **Provider moderation (optional):** also check messages with a moderation service, such as OpenAI's.
   *Children only chat with AI when moderation works* makes it a requirement: if the service can't be
   reached, children get built-in answers only. With moderation on, an earlier message that hasn't been
   checked (one written while only a local model could be used, say) is checked before it first goes to a
   cloud provider. If it is stopped, or can't be checked, it is left out of what the AI reads.
+- **Your PIN** is needed to weaken this check for children: no longer requiring it, giving the
+  moderation service a new key, or changing, switching off or removing the service so that their messages are checked
+  differently or not at all.
 
 ## Blocked words and phrases
 
@@ -224,6 +234,7 @@ provider answers. They can't be switched off.
 - Matching ignores capitals, accents, look-alike letters, spacing and number swaps, and only matches
   whole words, so "ass" won't block "class". Regular expressions aren't accepted.
 - They add to the core rules; they can't loosen them.
+- Removing one needs your PIN, whether it is for children or for everyone.
 - **Try a message** shows what Ember would do with a message, as a child or a grown-up. Nothing typed
   there is saved.
 
@@ -262,7 +273,8 @@ Ember works through tools, always as the person asking and with their own permis
 - **Money** and **Smart home** are off until you switch them on. Smart home covers lights, scenes and
   heating; locks, alarms and garage doors are never available.
 - There are no tools for databases, shell commands, code, arbitrary web requests, or medical records.
-- *Every tool* lets you switch individual tools off. Each tool also has an hourly limit.
+- *Every tool* lets you switch individual tools off. Each tool also has an hourly limit. Switching a tool
+  that children may use back on needs your PIN.
 
 ## Planning things to do
 
@@ -474,7 +486,7 @@ planning a day that includes you can still tell something from the ideas and rea
   numbers or log-ins), routines and favourite seasons. Access needs and memberships are only ever what you choose.
   Plans use some of these so far: the interests and food dislikes of everyone going and, for the person planning,
   how they get about, longest journey, avoiding crowds, an easy energy level and step-free or short-walk needs.
-  The rest are saved but not yet used in plans.
+  The rest are saved but not yet used in plans, and the page marks them "Not used in plans yet".
 - **What Ember picked up**: topics from your feedback, saves, plans, ideas you opened and matching calendar
   activities (the rules under "Personalised ideas" above). Shown in words (a little, some, a lot), with where each
   came from. Correct, pin or forget any of them. Weak signals fade over 180 days; doing nothing is never read as a

@@ -228,17 +228,17 @@ export const PROVIDERS: ProviderDefinition[] = [
     licence: {
       status: 'approved',
       summary:
-        'Free, open-source service. Great Britain postcode data comes from the ONS Postcode Directory and OS Open data under the Open Government Licence v3.0, commercial use included, with attribution. Northern Ireland (BT) postcodes are licensed differently and are handled by a separate entry.',
+        'Free, open-source service. Great Britain postcode data comes from the ONS Postcode Directory and OS Open data under the Open Government Licence v3.0, commercial use included, with attribution. Northern Ireland (BT) postcodes are licensed differently and are handled by a separate entry. Also used to place the venues of Homewick Cloud catalogue listings: only venue postcodes are sent, and each postcode and its position is kept.',
       documentation: ['https://postcodes.io/about', 'https://www.ons.gov.uk/methodology/geography/licences', 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/'],
       reviewedOn: '2026-12-12',
     },
-    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: null, redistribution: true, aiSummaries: true, spokenBriefings: true },
     attribution: {
       text: 'Contains OS data © Crown copyright and database right; contains Royal Mail data © Royal Mail copyright and database right; source: Office for National Statistics, Open Government Licence v3.0',
       url: 'https://www.ons.gov.uk/methodology/geography/licences',
       licence: 'OGL v3.0',
     },
-    rateLimit: { summary: 'No published hard limit; Homewick caches answers for 24 hours and allows 30 uncached searches a minute per client.' },
+    rateLimit: { summary: 'No published hard limit; Homewick caches searches for 24 hours and allows 30 uncached searches a minute per client; venue postcodes go up to 100 in one request and are asked once.' },
     requestIdentification: 'The Homewick User-Agent.',
     enabledByDefault: true,
   },

@@ -4,13 +4,20 @@ import type { ReactNode } from 'react';
 /** Opening a photo by its address when the album on this device is older than the photo. */
 
 const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
-const seen = vi.hoisted(() => ({ shown: [] as string[] }));
+const seen = vi.hoisted(() => ({
+  shown: [] as string[],
+  buttons: {} as Record<string, () => void>,
+  select: undefined as unknown as (photo: { id: string }) => void,
+  pick: undefined as unknown as (album: object, photos: object[], stay: number) => void,
+  from: undefined as unknown as { photos: { id: string }[] },
+  said: [] as string[],
+}));
 vi.mock('../../lib/auth', () => ({ useAuth: () => ({ me: { id: 'me' }, isAdult: true, isAdmin: false }) }));
-vi.mock('../../ui', () => ({ Button: () => null, EmptyState: () => null, IconButton: () => null, LoadingBlock: () => null, Page: ({ children }: { children: ReactNode }) => children }));
+vi.mock('../../ui', () => ({ toast: (m: string) => void seen.said.push(m), toastError: () => undefined, Button: () => null, EmptyState: () => null, IconButton: (p: { label: string; onClick(): void }) => ((seen.buttons[p.label] = p.onClick), null), LoadingBlock: () => null, Page: ({ children }: { children: ReactNode }) => children }));
 vi.mock('./AlbumForm', () => ({ AlbumForm: () => null }));
-vi.mock('./AlbumPicker', () => ({ AlbumPicker: () => null }));
+vi.mock('./AlbumPicker', () => ({ AlbumPicker: (p: { from: typeof seen.from; onPick: typeof seen.pick }) => ((seen.from = p.from), (seen.pick = p.onPick), null) }));
 vi.mock('./Menu', () => ({ Menu: () => null }));
-vi.mock('./PhotoGrid', () => ({ PhotoGrid: () => null }));
+vi.mock('./PhotoGrid', () => ({ PhotoGrid: (p: { onLongPress: typeof seen.select }) => ((seen.select = p.onLongPress), null) }));
 vi.mock('./UploadPanel', () => ({ UploadPanel: () => null }));
 vi.mock('./uploads', () => ({ enqueueUploads: () => 0 }));
 vi.mock('./Lightbox', () => ({ Lightbox: (p: { photoId: string }) => (seen.shown.push(p.photoId), null) }));
@@ -67,5 +74,36 @@ describe('a photo added since the album was last looked at', () => {
     const path = await openAt('gone');
     await until(act, () => path() === '/photos/a1');
     expect(seen.shown).toEqual([]);
+  });
+});
+
+describe('moving several photos into a private album', () => {
+  it('moves those that may go and says how many stayed', async () => {
+    seen.said.length = 0;
+    const moved: string[] = [];
+    vi.stubGlobal('navigator', { userAgent: 'test' });
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      if (init.method === 'PATCH') moved.push(path);
+      return Response.json(album('mine', 'theirs'));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    client.setQueryData(keys.detail('a1'), album('mine', 'theirs'));
+    await act(async () =>
+      createRoot(page.container()).render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/photos/a1']}>
+            <Routes>
+              <Route path="/photos/:albumId" element={<AlbumPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => seen.select({ id: 'mine' }));
+    expect(seen.from.photos.map((p) => p.id)).toEqual(['mine']);
+    await act(async () => seen.pick({ id: 'p1', title: 'Secret', private: true }, [{ id: 'mine' }], 1));
+    await until(act, () => seen.said.length > 0);
+    expect(moved).toEqual(['/api/photos/mine']);
+    expect(seen.said).toEqual(['1 photo moved to Secret. 1 photo stayed here']);
   });
 });

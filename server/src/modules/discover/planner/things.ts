@@ -51,6 +51,8 @@ export interface ThingsQuery {
 }
 
 export interface EventInput {
+  /** Its distance is only approximate and nobody picked a journey limit: too far lowers it, but does not leave it out. */
+  keepFar?: boolean;
   event: LocalEvent;
   /** The provider allows AI use of the listing. */
   ai: boolean;
@@ -512,7 +514,8 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
     if (!inWindow(toMin(e.startTime))) return null;
     if (q.start && toMin(q.start) >= 17 * 60) return null;
   }
-  if (e.distanceKm !== null && e.distanceKm > ctx.maxKm) return null;
+  // A distance worked out from a postcode only rules a listing out when somebody picked how far to go.
+  if (e.distanceKm !== null && e.distanceKm > ctx.maxKm && !input.keepFar) return null;
   if (typeof e.ageMin === 'number' && e.ageMin > 0 && ctx.party.childAges.some((a) => a < 0 || a < e.ageMin!)) return null;
   if (typeof e.ageMin === 'number' && e.ageMin >= 18 && ctx.party.childAges.length) return null;
   const indoor = e.categories.includes('cinema') || e.categories.includes('comedy-theatre') ? true : e.categories.includes('outdoor') || e.categories.includes('fireworks-illuminations') ? false : null;
@@ -591,9 +594,16 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
   };
 }
 
+/** Which of two showings of a film to offer: the nearer (a known distance before an unknown one), then the sooner. */
+function nearerShowing(a: Scored, b: Scored): number {
+  const km = (c: Scored) => c.distanceKm ?? Number.POSITIVE_INFINITY;
+  return (km(a) === km(b) ? 0 : km(a) - km(b)) || (a.times[0] ?? '99').localeCompare(b.times[0] ?? '99');
+}
+
 /**
  * Rank everything the household has for this question. Showings of one film (or one event) on the same day collapse
- * into one candidate with all its times. Then a little variety: a third museum or a fourth takeaway in a row slides down.
+ * into one candidate with all its times; a film at several cinemas is offered at the nearest, with that cinema's own
+ * times, distance and score. Then a little variety: a third museum or a fourth takeaway in a row slides down.
  */
 export function rankThings(q: ThingsQuery, ctx: ThingsContext): ThingsResult {
   const dates = datesBetween(q.from, q.to);
@@ -605,12 +615,25 @@ export function rankThings(q: ThingsQuery, ctx: ThingsContext): ThingsResult {
   }
   let withheld = 0;
   const byShowing = new Map<string, Scored>();
+  const venueOf = new Map<Scored, string>();
   for (const input of ctx.events) {
     if (!input.picks) { withheld++; continue; }
     const c = scoreEventCandidate(input, q, ctx, dateSet);
     if (!c) continue;
     const key = `${c.name.toLowerCase()}|${c.date}|${c.town ?? ''}`;
     const prior = byShowing.get(key);
+    const venue = input.event.venue.trim().toLowerCase();
+    venueOf.set(c, venue);
+    if (prior && input.event.categories.includes('cinema')) {
+      const keep = nearerShowing(c, prior) < 0 ? c : prior;
+      // Times are joined only for one cinema: another cinema's times are not offered under this one.
+      if (venue && venue === venueOf.get(prior) && !c.allDay && !prior.allDay) {
+        keep.times = [...new Set([...prior.times, ...c.times])].sort();
+        keep.score = Math.max(prior.score, c.score);
+      }
+      byShowing.set(key, keep);
+      continue;
+    }
     if (prior && !c.allDay && !prior.allDay) {
       prior.times = [...new Set([...prior.times, ...c.times])].sort();
       prior.score = Math.max(prior.score, c.score);

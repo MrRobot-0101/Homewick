@@ -361,9 +361,13 @@ const mod: HomewickModule = {
     app.addHook('onReady', async () => {
       const files = app.services.attachments;
       if (!files?.guard) throw new Error('occasions: the attachments service is missing, so files on presents cannot be kept private');
-      // Files on a present (a receipt) follow the present: invisible to anyone who may not see it, and changed
-      // only by a grown-up who can see it or by the child whose own idea it is.
-      files.guard(GIFT_FILES, (_ownerType, ownerId, viewer, access) => (access === 'write' ? gifts.canChangeFiles(ownerId, viewer) : gifts.canSeeId(ownerId, viewer)), { childrenMayChange: true });
+      // Files on a present (a receipt) are for the grown-ups who can see it and for the child whose own idea it is.
+      // To anyone else they are not there, in earlier activity lines too.
+      files.guard(GIFT_FILES, (_ownerType, ownerId, viewer) => gifts.canUseFiles(ownerId, viewer), {
+        childrenMayChange: true,
+        checkEarlierLines: true,
+        recordSeenBy: (_ownerType, ownerId, viewer) => gifts.canSeeId(ownerId, viewer),
+      });
       // Bucket-list photos: everyone can look; a grown-up or the child who suggested it can change them.
       // Those of an item in Recently deleted wait with it.
       files.guard(BUCKET_FILES, (_ownerType, ownerId, viewer, access) => bucket.exists(ownerId) && (access === 'read' || bucket.canChangeFiles(ownerId, viewer)), { childrenMayChange: true });

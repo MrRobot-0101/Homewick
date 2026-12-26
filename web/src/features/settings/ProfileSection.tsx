@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { KeyRound, LogOut } from 'lucide-react';
 import type { Member, MemberInput } from '@homewick/shared';
 import { api } from '../../lib/api';
@@ -96,16 +96,22 @@ function DetailsForm({ me }: { me: Member }) {
           <FormGroup label="Colour">
             <ColorPicker value={d.color} onChange={(color) => draft.set({ color })} colors={withCurrent(SWATCHES, d.color)} />
           </FormGroup>
-          <Field label="Birthday" hint="Optional." error={birthdayError}>
-            <span className="set-inline">
-              <TextInput type="date" value={d.birthday} max={today} onChange={(e) => draft.set({ birthday: e.target.value })} />
-              {d.birthday && (
-                <Button variant="ghost" onClick={() => draft.set({ birthday: '' })}>
-                  Clear
-                </Button>
-              )}
-            </span>
-          </Field>
+          {me.role === 'child' ? (
+            <FormGroup label="Birthday" hint="Ask a family admin to change your birthday.">
+              <span>{me.birthday ? format(parseISO(me.birthday), 'd MMMM yyyy') : 'Not added yet'}</span>
+            </FormGroup>
+          ) : (
+            <Field label="Birthday" hint="Optional." error={birthdayError}>
+              <span className="set-inline">
+                <TextInput type="date" value={d.birthday} max={today} onChange={(e) => draft.set({ birthday: e.target.value })} />
+                {d.birthday && (
+                  <Button variant="ghost" onClick={() => draft.set({ birthday: '' })}>
+                    Clear
+                  </Button>
+                )}
+              </span>
+            </Field>
+          )}
           <SaveRow dirty={draft.dirty} saving={save.isPending} disabled={Boolean(nameError || birthdayError)} onDiscard={draft.reset} />
         </form>
       </Panel>

@@ -164,13 +164,17 @@ export function asListing(lead: LocalEvent, s: LocalEventShowing): LocalEvent {
   };
 }
 
-/** Every listing a card stands for (its lead and the others), soonest first. A card with no others gives just itself. */
+/**
+ * Every listing a card stands for (its lead and the others): nearest venue first (one with no known distance last),
+ * then soonest. A card with no others gives just itself.
+ */
 export function listingsOf(e: LocalEvent): LocalEvent[] {
   if (!e.alsoAt?.length) return [e];
   const { alsoAt: _others, ...self } = e;
   void _others;
   const all: LocalEvent[] = [self, ...e.alsoAt.map((s) => asListing(e, s))];
-  return all.sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.venue.localeCompare(b.venue));
+  const km = (l: LocalEvent) => l.distanceKm ?? Number.MAX_VALUE;
+  return all.sort((a, b) => km(a) - km(b) || a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.venue.localeCompare(b.venue));
 }
 
 /** Keep hide and its Undo in a single transaction (the API accepts up to 100 IDs). */

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, deviceOnly, pairDisplayOn, pinFor, TEST_PIN } from '../test/helpers.js';
 import { cloudLicence, TEST_KEYS } from '../test/licence-fixtures.js';
-import { backupControl, CLOUD_MANUAL_PER_DAY, scanBackups, sha256File } from './backup.js';
+import { backupControl, CLOUD_MANUAL_PER_DAY, makeVerifiedBackup, scanBackups, sha256File } from './backup.js';
 import { applyPendingRestore, readHistory, RESTORES_PER_DAY, restoreRoot, stageRestore, unknownSchema } from './restore.js';
 import type { CloudOptions } from './licensing/service.js';
 
@@ -150,7 +150,11 @@ describe('Homewick Cloud: daily backups', () => {
     const one = (await api(h, 'GET', '/api/admin/backups')).body.totalBytes as number;
     // Room for the first backup and a little more: a changed photo each time pushes the oldest out.
     ctl.quotaBytes = one + 12_000;
+    // Four days apart, so that no backup of the last three days is in the way.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const began = Date.now();
     for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(began + (i + 1) * 4 * 86_400_000);
       fs.writeFileSync(path.join(h.dataDir, 'photos', 'album', `new-${i}.jpg`), Buffer.alloc(1000, i + 10));
       expect((await ctl.run('nightly')).state).toBe('verified');
       const onDisk = await scanBackups(ctl.dir);
@@ -183,6 +187,169 @@ describe('Homewick Cloud: daily backups', () => {
     for (let i = 0; i < CLOUD_MANUAL_PER_DAY; i++) insert.run(`m${i}`, new Date().toISOString());
     const res = await api(h, 'POST', '/api/admin/backups/run');
     expect([res.status, res.body.error]).toEqual([429, 'rate_limited']);
+  });
+});
+
+describe('Homewick Cloud: the backup allowance keeps the last three days', () => {
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+  const photo = (h: House, name: string, bytes: number, fill: number) => fs.writeFileSync(path.join(h.dataDir, 'photos', 'album', name), Buffer.alloc(bytes, fill));
+  const names = async (h: House) => (await scanBackups(backupControl(h.app).dir)).map((b) => b.name);
+  /** The day of each backup on disk, newest first. */
+  const days = async (h: House) => (await names(h)).map((n) => n.slice('homewick-backup-'.length, 'homewick-backup-2026-06-01'.length));
+  const used = async (h: House) => {
+    const dir = backupControl(h.app).dir;
+    const seen = new Map<number, number>();
+    for (const name of await names(h)) {
+      for (const f of fs.readdirSync(path.join(dir, name), { recursive: true }) as string[]) {
+        const st = fs.statSync(path.join(dir, name, f));
+        if (st.isFile()) seen.set(st.ino, st.size);
+      }
+    }
+    return [...seen.values()].reduce((a, b) => a + b, 0);
+  };
+  /** About what one more backup of an unchanged household takes: its database. */
+  const database = (h: House) => Number(h.app.db.pragma('page_count', { simple: true })) * Number(h.app.db.pragma('page_size', { simple: true }));
+  const notices = (h: House, key: string) => h.app.db.prepare('SELECT title, body FROM notifications WHERE dedupe_key LIKE ?').all(`${key}:%`) as { title: string; body: string }[];
+  const run = async (h: House, iso: string) => {
+    at(iso);
+    return backupControl(h.app).run('nightly');
+  };
+  async function began(): Promise<House> {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    at('2026-06-01T12:00:00Z');
+    return household();
+  }
+  /** One backup on each of the 8th, 9th and 10th, then no room for a fourth. */
+  async function threeDays(): Promise<House> {
+    const h = await began();
+    for (const day of ['08', '09', '10']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    backupControl(h.app).quotaBytes = (await used(h)) + database(h) / 2;
+    return h;
+  }
+
+  it('refuses a backup rather than remove one of the last three days, and tells admins once', async () => {
+    const h = await threeDays();
+    const before = await names(h);
+    for (const time of ['09:00', '15:00']) {
+      const failed = await run(h, `2026-06-10T${time}:00Z`);
+      expect(failed.state).toBe('failed');
+      expect(failed.message).toMatch(/last three days are kept.*Recently deleted.*Homewick Cloud support\.$/);
+      expect(await names(h)).toEqual(before);
+    }
+    expect(notices(h, 'backup-failed')).toHaveLength(1);
+    expect(notices(h, 'backup-removed-early')).toHaveLength(0);
+    const o = (await backupControl(h.app).overview()) as BackupOverview;
+    expect(o.health).toBe('error');
+    expect(o.healthMessage).toMatch(/last three days are kept/);
+  });
+
+  it('removes a backup once it is older than that, and says it went early', async () => {
+    const h = await threeDays();
+    expect((await run(h, '2026-06-11T03:00:00Z')).state).toBe('verified');
+    expect(await days(h)).toEqual(['2026-06-11', '2026-06-10', '2026-06-09']);
+    expect(notices(h, 'backup-removed-early')).toHaveLength(1);
+  });
+
+  it('tells admins once while backups keep going early, and again only after a week with none', async () => {
+    const h = await threeDays();
+    const room = backupControl(h.app).quotaBytes!;
+    for (const day of ['11', '12', '13', '14']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    expect(await days(h)).toEqual(['2026-06-14', '2026-06-13', '2026-06-12']);
+    expect(notices(h, 'backup-removed-early')).toHaveLength(1);
+    backupControl(h.app).quotaBytes = room * 10;
+    for (let day = 15; day <= 22; day++) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    expect(notices(h, 'backup-removed-early')).toHaveLength(1);
+    backupControl(h.app).quotaBytes = room;
+    expect((await run(h, '2026-06-23T03:00:00Z')).state).toBe('verified');
+    expect(notices(h, 'backup-removed-early')).toHaveLength(2);
+  });
+
+  it('keeps a backup from each of the last three days after several updates in one day', async () => {
+    const h = await began();
+    const beforeUpdate = async (iso: string) => {
+      at(iso);
+      const stamp = iso.slice(0, 19).replace('T', '-').replace(/:/g, '');
+      await makeVerifiedBackup({ db: h.app.db, dataDir: h.dataDir, backupDir: backupControl(h.app).dir, kind: 'pre-upgrade', localStamp: stamp });
+    };
+    for (const day of ['07', '08']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    await beforeUpdate('2026-06-08T12:00:00Z');
+    expect((await run(h, '2026-06-09T03:00:00Z')).state).toBe('verified');
+    await beforeUpdate('2026-06-09T12:00:00Z');
+    await beforeUpdate('2026-06-09T15:00:00Z');
+    backupControl(h.app).quotaBytes = (await used(h)) - database(h) * 1.5;
+    expect((await run(h, '2026-06-10T03:00:00Z')).state).toBe('verified');
+    expect([...new Set(await days(h))]).toEqual(['2026-06-10', '2026-06-09', '2026-06-08']);
+  });
+
+  it('starts again by itself after days with no room, when only one backup fits', async () => {
+    const h = await began();
+    expect((await run(h, '2026-06-10T03:00:00Z')).state).toBe('verified');
+    backupControl(h.app).quotaBytes = (await used(h)) + 1000;
+    for (const day of ['11', '12']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('failed');
+    expect(await days(h)).toEqual(['2026-06-10']);
+    expect((await run(h, '2026-06-13T03:00:00Z')).state).toBe('verified');
+    expect(await days(h)).toEqual(['2026-06-13']);
+  });
+
+  it('removes an earlier backup of the same day, but never that day’s newest', async () => {
+    const h = await began();
+    for (const day of ['08', '09', '10']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    backupControl(h.app).quotaBytes = (await used(h)) + database(h) * 1.5;
+    expect((await run(h, '2026-06-10T09:00:00Z')).state).toBe('verified');
+    const [second] = await names(h);
+    expect((await run(h, '2026-06-10T15:00:00Z')).state).toBe('verified');
+    expect((await days(h)).filter((d) => d === '2026-06-10')).toHaveLength(2);
+    expect(await names(h)).toContain(second);
+    expect(await days(h)).toContain('2026-06-09');
+    expect(await days(h)).toContain('2026-06-08');
+  });
+
+  it('counts days in the household’s time zone', async () => {
+    for (const [timezone, kept] of [
+      ['Europe/London', true],
+      ['Atlantic/Azores', false],
+    ] as const) {
+      const h = await began();
+      // 00:30 on the 8th in London, 23:30 on the 7th in the Azores.
+      for (const iso of ['2026-06-07T23:30:00Z', '2026-06-09T12:00:00Z']) expect((await run(h, iso)).state).toBe('verified');
+      const [, early] = await names(h);
+      h.app.settings.patch({ timezone });
+      backupControl(h.app).quotaBytes = (await used(h)) + database(h) / 2;
+      const next = await run(h, '2026-06-10T12:00:00Z');
+      expect(next.state, timezone).toBe(kept ? 'failed' : 'verified');
+      expect((await names(h)).includes(early!), timezone).toBe(kept);
+    }
+  });
+
+  it('leaves a backup that shares nearly everything, when removing another is enough', async () => {
+    const h = await began();
+    photo(h, 'shared.jpg', 2_000_000, 1);
+    expect((await run(h, '2026-06-05T03:00:00Z')).state).toBe('verified');
+    photo(h, 'large.jpg', 6_000_000, 2);
+    expect((await run(h, '2026-06-06T03:00:00Z')).state).toBe('verified');
+    fs.rmSync(path.join(h.dataDir, 'photos', 'album', 'large.jpg'));
+    expect((await run(h, '2026-06-07T03:00:00Z')).state).toBe('verified');
+    const [newest, withLarge, older] = await names(h);
+    photo(h, 'new.jpg', 3_000_000, 3);
+    // Room is short by about 3 MB: the older backup alone would free only its database.
+    backupControl(h.app).quotaBytes = (await used(h)) + database(h);
+    expect((await run(h, '2026-06-10T03:00:00Z')).state).toBe('verified');
+    const left = await names(h);
+    expect(left.slice(1)).toEqual([newest, older]);
+    expect(left).not.toContain(withLarge);
+  });
+
+  it('keeps the last three days when a backup comes out larger than expected, and tells admins', async () => {
+    const h = await began();
+    photo(h, 'edited.jpg', 3_000_000, 1);
+    for (const day of ['08', '09']) expect((await run(h, `2026-06-${day}T03:00:00Z`)).state).toBe('verified');
+    // The same size with other contents: it looks unchanged until it is copied.
+    photo(h, 'edited.jpg', 3_000_000, 2);
+    backupControl(h.app).quotaBytes = (await used(h)) + database(h) * 1.5;
+    expect((await run(h, '2026-06-10T03:00:00Z')).state).toBe('verified');
+    expect(await days(h)).toEqual(['2026-06-10', '2026-06-09', '2026-06-08']);
+    expect(await used(h)).toBeGreaterThan(backupControl(h.app).quotaBytes!);
+    expect(notices(h, 'backup-over-allowance')).toHaveLength(1);
   });
 });
 

@@ -9,7 +9,7 @@ import { CoverImage } from '../CoverImage';
 import { formatDistance, safeUrl, toIso } from '../format';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useLocalEvent, useMark } from './data';
-import { PROVIDER_CREDITS } from '../ProviderCredits';
+import { NorthernIrelandPostcodeCredit, PostcodeCredit, PROVIDER_CREDITS } from '../ProviderCredits';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory } from './format';
 import { isRefusal } from '../../../lib/api';
 
@@ -78,6 +78,13 @@ export function EventDetail() {
                       {' · '}
                       {e.distanceApprox ? '≈ ' : ''}
                       {distance} from home
+                    </span>
+                  )}
+                  {/* Approximate with no position of its own: worked out from the venue's postcode. */}
+                  {distance && e.distanceApprox && e.latitude === null && e.postcode && (
+                    <span className="muted">
+                      {' · '}
+                      {/^\s*BT/i.test(e.postcode) ? <NorthernIrelandPostcodeCredit /> : <PostcodeCredit />}
                     </span>
                   )}
                 </span>

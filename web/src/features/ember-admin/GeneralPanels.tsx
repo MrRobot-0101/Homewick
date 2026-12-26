@@ -1,4 +1,5 @@
 /** General, Models and routing, Usage limits, Privacy and memory, Conversation retention. */
+import { useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { EmberAdminState, EmberConfig, EmberLimits } from '@homewick/shared';
 import { Button, IconButton, SegmentedControl, Select, Switch } from '../../ui';
@@ -156,7 +157,13 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
   const save = useSaveConfig();
   const l = state.config.limits;
   const sym = CURRENCY_SYMBOL[state.config.currency] ?? '';
-  const set = (patch: Partial<EmberLimits>) => save.mutate((x) => ({ ...x, limits: { ...x.limits, ...patch } }));
+  const [cancelled, setCancelled] = useState(0);
+  // Each save answers for itself: a second one made while the first waits would otherwise take its place.
+  const set = (patch: Partial<EmberLimits>) =>
+    void save.mutateAsync((x) => ({ ...x, limits: { ...x.limits, ...patch } })).then(
+      (saved) => saved || setCancelled((n) => n + 1),
+      () => undefined,
+    );
   const unpriced = modelOptions(state).filter((o) => !o.priced);
   return (
     <SettingsSection title="Spending and limits" description="Costs are estimates.">
@@ -170,7 +177,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
           {!state.managed && <NumberField label="Monthly spending limit" prefix={sym} nullable step={0.5} value={l.monthlySpend} onChange={(v) => set({ monthlySpend: v })} />}
           {!state.managed && <NumberField label="Daily spending limit" prefix={sym} nullable step={0.1} value={l.dailySpend} onChange={(v) => set({ dailySpend: v })} />}
           <NumberField label="AI messages a day, whole household" nullable max={10000} value={l.dailyMessages} onChange={(v) => set({ dailyMessages: v })} />
-          <NumberField label="AI messages a day, each person" max={5000} value={l.memberDailyMessages} onChange={(v) => set({ memberDailyMessages: v ?? 0 })} />
+          <NumberField revert={cancelled} label="AI messages a day, each person" max={5000} value={l.memberDailyMessages} onChange={(v) => set({ memberDailyMessages: v ?? 0 })} />
         </div>
         {!state.managed && (l.monthlySpend !== null || l.dailySpend !== null) && unpriced.length > 0 && (
           <Notice tone="warning" title="Some cloud models have no price">

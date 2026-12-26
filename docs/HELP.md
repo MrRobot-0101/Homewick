@@ -386,6 +386,10 @@ Presents live in **Occasions**.
   chooses Christmas, the children switch is turned on for them.
 - **Children's ideas** have a price limit set by a grown-up. It's a limit for
   planning ideas, not money to spend.
+- **Receipts and other files** on a present are for the grown-ups who can see
+  it. A child has them only on an idea they added themselves. A grown-up who joins
+  later can find the files on a child's own idea in search and Recently deleted,
+  but does not see the earlier activity lines about them.
 - **Notes on an occasion** (Christmas plans, say) have **Who can see it?**:
   **Grown-ups** (the usual choice, and never the person it's about), **All
   but…** (grown-ups except the people you pick) or **Everyone**. On an occasion

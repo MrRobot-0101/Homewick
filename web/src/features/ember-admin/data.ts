@@ -19,9 +19,9 @@ import type {
   SafeguardingChild,
   SafeguardingTranscript,
 } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, apiRequest } from '../../lib/api';
 import { toast, toastError } from '../../ui';
-import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
+import { withParentPin, withParentPinIfAsked, type ParentPinOptions } from '../auth/ParentPin';
 import { pathId } from '../../lib/apiPath';
 
 /** Under the `assistant` topic, so the server's realtime "assistant" messages refresh them. */
@@ -73,16 +73,31 @@ export function configChanges(current: EmberConfig, next: EmberConfig): EmberCon
   return Object.keys(changes).length ? (changes as EmberConfigChange) : null;
 }
 
-/** Save settings. The server asks for the admin's PIN to keep chats for less time. Null when they cancel. */
+/** The PIN box for a change that leaves children less protected. */
+const LESS_PROTECTION: ParentPinOptions = { title: 'Loosen a safeguard for children?', body: 'Confirm with your PIN.', confirmLabel: 'Confirm' };
+
+/** A body with the PIN, once one has been typed. */
+const withPin = <T extends object>(body: T, parentPin?: string) => (parentPin ? { ...body, parentPin } : body);
+
+/** A DELETE that may need the PIN. Null when they cancel. */
+const deleteAskingPin = (url: string, opts: ParentPinOptions) =>
+  withParentPinIfAsked(opts, (parentPin) => apiRequest<{ ok: true }>('DELETE', url, parentPin ? { parentPin } : undefined));
+
+/**
+ * Save settings. The server asks for the admin's PIN to keep chats for less time, or to protect children less.
+ * Null when they cancel.
+ */
 export const saveEmberConfig = (config: EmberConfigChange) =>
   withParentPinIfAsked(
-    {
-      title: 'Keep chats for less time?',
-      body: 'Older chats are deleted for everyone, children’s chats included. They can’t be brought back.',
-      confirmLabel: 'Keep for less time',
-      danger: true,
-    },
-    (parentPin) => api.put<EmberConfig>('/api/admin/ember/config', parentPin ? { ...config, parentPin } : config),
+    config.privacy?.retentionDays === undefined
+      ? LESS_PROTECTION
+      : {
+          title: 'Keep chats for less time?',
+          body: 'Older chats are deleted for everyone, children’s chats included. They can’t be brought back.',
+          confirmLabel: 'Keep for less time',
+          danger: true,
+        },
+    (parentPin) => api.put<EmberConfig>('/api/admin/ember/config', withPin(config, parentPin)),
   );
 
 /**
@@ -129,12 +144,18 @@ export function useProviderMutations() {
   };
   return {
     create: useMutation({ mutationFn: (input: EmberProviderInput) => api.post<EmberProvider>('/api/admin/ember/providers', input), onSuccess: done('Provider added'), onError: toastError }),
+    // Changing or removing the moderation service can need the PIN. Null when they cancel: nothing was changed.
     update: useMutation({
-      mutationFn: ({ id, input }: { id: ID; input: Partial<EmberProviderInput> }) => api.put<EmberProvider>(`/api/admin/ember/providers/${pathId(id)}`, input),
-      onSuccess: done('Provider saved'),
+      mutationFn: ({ id, input }: { id: ID; input: Partial<EmberProviderInput> }) =>
+        withParentPinIfAsked(LESS_PROTECTION, (parentPin) => api.put<EmberProvider>(`/api/admin/ember/providers/${pathId(id)}`, withPin(input, parentPin))),
+      onSuccess: (saved) => saved && done('Provider saved')(),
       onError: toastError,
     }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/providers/${pathId(id)}`), onSuccess: done('Provider removed'), onError: toastError }),
+    remove: useMutation({
+      mutationFn: (id: ID) => deleteAskingPin(`/api/admin/ember/providers/${pathId(id)}`, LESS_PROTECTION),
+      onSuccess: (gone) => gone && done('Provider removed')(),
+      onError: toastError,
+    }),
     test: useMutation({
       mutationFn: (id: ID) => api.post<{ ok: boolean; message: string; models: string[]; latencyMs: number | null }>(`/api/admin/ember/providers/${pathId(id)}/test`),
       onSuccess: (r) => {
@@ -161,7 +182,10 @@ export function useSetMemberAccess() {
         ? withParentPin({ title: `Let ${member.name} use Ember?`, body: 'You can read their chats with Ember, and switch it off again at any time.', confirmLabel: 'Allow' }, (parentPin) =>
             api.put<EmberMemberAccess>(url, { ...input, parentPin }),
           )
-        : api.put<EmberMemberAccess>(url, input);
+        : // More for a child (messages, areas, cloud AI) asks too; the server says when.
+          withParentPinIfAsked({ title: `Give ${member.name} more with Ember?`, body: 'Confirm with your PIN.', confirmLabel: 'Confirm' }, (parentPin) =>
+            api.put<EmberMemberAccess>(url, withPin(input, parentPin)),
+          );
     },
     onSuccess: (saved) => {
       if (!saved) return;
@@ -180,9 +204,11 @@ function useSaveSafety() {
     scope: { id: 'ember-safety' },
     mutationFn: async (change: (s: EmberSafetySettings) => Partial<EmberSafetySettings>) => {
       const current = qc.getQueryData<EmberAdminState>(emberAdminKeys.state)?.safety ?? (await api.get<EmberAdminState>('/api/admin/ember')).safety;
-      return api.put<EmberSafetySettings>('/api/admin/ember/safety', change(current));
+      const next = change(current);
+      return withParentPinIfAsked(LESS_PROTECTION, (parentPin) => api.put<EmberSafetySettings>('/api/admin/ember/safety', withPin(next, parentPin)));
     },
     onSuccess: (safety) => {
+      if (!safety) return;
       qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, safety } : s));
       void invalidate();
     },
@@ -194,7 +220,12 @@ export function useRules() {
   const invalidate = useInvalidate();
   return {
     add: useMutation({ mutationFn: (input: { text: string; scope: EmberRuleScope }) => api.post<EmberRule>('/api/admin/ember/rules', input), onSuccess: () => void invalidate(), onError: toastError }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/rules/${pathId(id)}`), onSuccess: () => void invalidate(), onError: toastError }),
+    remove: useMutation({
+      mutationFn: ({ id, text }: { id: ID; text: string }) =>
+        deleteAskingPin(`/api/admin/ember/rules/${pathId(id)}`, { title: `Stop blocking “${text}”?`, body: 'Confirm with your PIN.', confirmLabel: 'Remove' }),
+      onSuccess: () => void invalidate(),
+      onError: toastError,
+    }),
     safety: useSaveSafety(),
     test: useMutation({ mutationFn: (input: { text: string; child: boolean }) => api.post<EmberRuleTestResult>('/api/admin/ember/rules/test', input), onError: toastError }),
   };

@@ -50,13 +50,15 @@ export interface SmartHomeStatus {
   problem: string | null;
   /** How many things are included. */
   thingCount: number;
+  /** Admins only, on a household's own server: the saved address is an http one out on the internet, and what to do. */
+  addressWarning?: string;
   /** Demo server only: the house is a simulated Home Assistant running inside Homewick. */
   simulated?: boolean;
 }
 
 /** POST /api/smarthome/connection/test and PUT /api/smarthome/connection (admin). */
 export interface SmartHomeConnectionInput {
-  /** e.g. "http://homeassistant.local:8123". "http://" is assumed when left off; anything after the port is dropped. */
+  /** e.g. "http://homeassistant.local:8123". When left off, "http://" is assumed, or "https://" for a name that is clearly on the internet; anything after the port is dropped. */
   url: string;
   /**
    * Long-lived access token. May be left out only when the address is the one already saved:

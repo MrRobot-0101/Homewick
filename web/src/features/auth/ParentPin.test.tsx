@@ -82,3 +82,31 @@ describe('closing the box once the PIN has been sent', () => {
     await act(async () => root.unmount());
   });
 });
+
+describe('two changes asking for the PIN close together', () => {
+  const submit = () => act(async () => void page.propsOf<{ onSubmit(e: unknown): void }>('form').onSubmit({ preventDefault: () => undefined }));
+
+  it('asks for them one after the other, and both get an answer', async () => {
+    const root = createRoot(page.container());
+    await act(async () => root.render(<ParentPinHost />));
+    const first = vi.fn();
+    const second = vi.fn();
+    const run = vi.fn(async (_pin: string) => 'saved');
+    await act(async () => {
+      void withParentPin({ title: 'Lift a category?' }, async () => 'lifted').then(first);
+      void withParentPin({ title: 'Stop checking?' }, run).then(second);
+    });
+    expect(box.title).toBe('Lift a category?');
+    await act(async () => box.cancel());
+    expect(first).toHaveBeenCalledWith(null);
+    expect(second).not.toHaveBeenCalled();
+    expect(box.open).toBe(true);
+    expect(box.title).toBe('Stop checking?');
+    await act(async () => box.type('1234'));
+    await submit();
+    expect(run).toHaveBeenCalledWith('1234');
+    expect(second).toHaveBeenCalledWith('saved');
+    expect(box.open).toBe(false);
+    await act(async () => root.unmount());
+  });
+});

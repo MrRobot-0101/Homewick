@@ -15,14 +15,16 @@ export class ProviderError extends Error {
 const USER_AGENT = 'Homewick (+https://homewick.app/)';
 
 /**
- * GET a JSON document from an external provider. Uses `globalThis.fetch` at
+ * GET (or, given a body, POST for) a JSON document from an external provider. Uses `globalThis.fetch` at
  * call time (so tests can stub it), or the data relay when HOMEWICK_DATA_PROXY
  * is set (core/data-proxy), times out, and throws on any failure — callers
  * decide what the fallback is.
  */
-export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgent?: string } = {}): Promise<unknown> {
+export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgent?: string; body?: unknown } = {}): Promise<unknown> {
   const res = await dataFetch(url, {
-    headers: { accept: 'application/json', 'user-agent': opts.userAgent ?? USER_AGENT },
+    headers: { accept: 'application/json', 'user-agent': opts.userAgent ?? USER_AGENT, ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    // With a body it is a POST (a lookup of many things at once); otherwise a GET.
+    ...(opts.body !== undefined ? { method: 'POST', body: JSON.stringify(opts.body) } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new ProviderError(res.status, url);

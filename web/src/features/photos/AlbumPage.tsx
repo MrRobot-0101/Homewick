@@ -131,11 +131,12 @@ function SelectionBar({
     onDone();
   };
 
-  const onMove = (target: Album) => {
+  const onMove = (target: Album, going: Photo[], stay: number) => {
     setPicking(false);
+    const stayed = stay ? `. ${plural(stay, 'photo')} stayed here` : '';
     move
-      .mutateAsync({ fromAlbumId: album.id, ids, toAlbumId: target.id })
-      .then((r) => (r.failed ? toast(bulkFailureMessage(r), 'error') : toast(`${plural(n, 'photo')} moved to ${target.title}`, 'success')))
+      .mutateAsync({ fromAlbumId: album.id, ids: going.map((p) => p.id), toAlbumId: target.id })
+      .then((r) => (r.failed ? toast(bulkFailureMessage(r) + stayed, 'error') : toast(`${plural(going.length, 'photo')} moved to ${target.title}${stayed}`, 'success')))
       .catch(toastError);
     onDone();
   };
@@ -172,7 +173,7 @@ function SelectionBar({
           { label: 'Set as album cover', icon: <ImageIcon size={18} />, onSelect: onCover, disabled: n !== 1 || chosen[0]?.id === album.coverPhotoId },
         ]}
       />
-      <AlbumPicker open={picking} onClose={() => setPicking(false)} title={`Move ${plural(n, 'photo')} to…`} excludeId={album.id} onPick={onMove} />
+      <AlbumPicker open={picking} onClose={() => setPicking(false)} title={`Move ${plural(n, 'photo')} to…`} excludeId={album.id} from={{ album, photos: chosen }} onPick={onMove} />
     </div>
   );
 }

@@ -81,7 +81,7 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
   const when = c.date
     ? `${shortDate(c.date)}${c.times.length ? ` at ${c.times.slice(0, 6).map((t) => fmt(ctx, t)).join(', ')}` : c.kind === 'event' ? (c.allDay ? ' (all day)' : ' (no time listed for that day: the card shows the listing)') : ''}`
     : undefined;
-  const distance = c.distanceBand ? `${c.distanceBand}${c.distanceApprox ? ' (from the town centre)' : ''}` : undefined;
+  const distance = c.distanceBand ? `${c.distanceBand}${c.distanceApprox ? ' (approximate)' : ''}` : undefined;
   const party = c.price.partyMinor !== null && !c.price.free ? `about £${(c.price.partyMinor / 100).toFixed(c.price.partyMinor % 100 ? 2 : 0)} for everyone${c.price.partyIsEstimate ? ' (estimate)' : ''}` : undefined;
   // Reasons built from what the family likes (`tasteReasons`) stay on the household server.
   const { reasons } = c;

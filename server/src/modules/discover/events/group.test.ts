@@ -115,10 +115,22 @@ describe('groupShowings', () => {
       ev('Film B', 'Near Cinema', '2026-12-19', 3, { startTime: '14:00', start: '2026-12-19T14:00:00Z' }),
       ev('Film A', 'Near Cinema', '2026-12-20', 2, { startTime: '19:00', start: '2026-12-20T19:00:00Z' }),
     ];
-    it('by date: the lead is the earliest showing and cards sort by the displayed time', () => {
+    it('by date: a film leads with the nearest cinema and sits at that showing', () => {
       const out = groupShowings(list(), 'earliest');
-      expect(out.map((e) => `${e.title}@${e.startDate} ${e.startTime}`)).toEqual(['Film A@2026-12-19 10:00', 'Film B@2026-12-19 14:00']);
-      expect(out[0].alsoAt![0].startDate).toBe('2026-12-20');
+      expect(out.map((e) => `${e.title}@${e.startDate} ${e.startTime}`)).toEqual(['Film B@2026-12-19 14:00', 'Film A@2026-12-20 19:00']);
+      expect(out[1].alsoAt![0].startDate).toBe('2026-12-19');
+    });
+    it('by date: anything else leads with its earliest showing', () => {
+      const show = (date: string, km: number) => ev('Harbour Play', 'Playhouse', date, km, { categories: ['comedy-theatre'] });
+      const [card] = groupShowings([show('2026-12-19', 10), show('2026-12-20', 2)], 'earliest');
+      expect(card!.startDate).toBe('2026-12-19');
+    });
+    it('a cinema with no known distance comes after those with one', () => {
+      for (const lead of ['earliest', 'nearest'] as const) {
+        const [card] = groupShowings([ev('Film C', 'Somewhere', '2026-12-19', null as never), ev('Film C', 'Far Cinema', '2026-12-20', 49), ev('Film C', 'Near Cinema', '2026-12-22', 7), ev('Film C', 'Near Cinema', '2026-12-21', 7)], lead);
+        expect([card!.venue, card!.startDate]).toEqual(['Near Cinema', '2026-12-21']);
+        expect(card!.alsoAt!.map((s) => s.venue)).toEqual(['Near Cinema', 'Far Cinema', 'Somewhere']);
+      }
     });
     it('by category: the lead stays the nearest showing', () => {
       const out = groupShowings(list(), 'nearest');
@@ -127,7 +139,8 @@ describe('groupShowings', () => {
     });
     it('puts a later card first when its lead is earlier, before any limit', () => {
       const out = groupShowings([ev('Late', 'X', '2026-12-21', 1, { start: '2026-12-21T19:00:00Z' }), ev('Early', 'Y', '2026-12-19', 9, { start: '2026-12-19T09:00:00Z', startTime: '09:00' }), ev('Late', 'Z', '2026-12-18', 9, { start: '2026-12-18T09:00:00Z', startTime: '09:00' })], 'earliest');
-      expect(out.map((e) => e.title)).toEqual(['Late', 'Early']);
+      // Both are films: each sits where its nearest showing does.
+      expect(out.map((e) => e.title)).toEqual(['Early', 'Late']);
     });
   });
 });

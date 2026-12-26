@@ -99,6 +99,8 @@ function showing(e: LocalEvent): LocalEventShowing {
  *
  * `lead: 'earliest'` (the by-date list) leads each card with its soonest showing and sorts the cards by that time.
  * `lead: 'nearest'` (the by-category list) leads with the nearest, and a card sits where its first listing was.
+ * A film card leads with the nearest cinema's soonest showing in both lists (a cinema whose distance is not known
+ * comes after those with one), and in the by-date list sits at that showing's time.
  * Call this before applying any list limit, so the limit cuts the ordered cards.
  */
 export function groupShowings(events: LocalEvent[], lead: 'earliest' | 'nearest' = 'nearest'): LocalEvent[] {
@@ -125,13 +127,17 @@ export function groupShowings(events: LocalEvent[], lead: 'earliest' | 'nearest'
     const g = groups.get(k)!;
     if (g.length === 1) return g[0];
     let top = g[0];
-    if (lead === 'earliest') {
+    const film = kindOf(top) === 'film';
+    const nearestFirst = (a: LocalEvent, b: LocalEvent) => (near(a) === near(b) ? 0 : near(a) - near(b)) || byTime(a, b);
+    if (film) {
+      for (const e of g) if (nearestFirst(e, top) < 0) top = e;
+    } else if (lead === 'earliest') {
       for (const e of g) if (byTime(e, top) < 0) top = e;
     } else {
       // Among equally near listings, the soonest (the input is in date order).
       for (const e of g) if (near(e) < near(top)) top = e;
     }
-    const rest = g.filter((e) => e !== top).sort((a, b) => (lead === 'earliest' ? byTime(a, b) : near(a) - near(b) || byTime(a, b)));
+    const rest = g.filter((e) => e !== top).sort((a, b) => (film || lead === 'nearest' ? nearestFirst(a, b) : byTime(a, b)));
     return { ...top, format: showingFormat(top.title), alsoAt: rest.map(showing) };
   });
   if (lead === 'earliest') cards.sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.start.localeCompare(b.start) || a.title.localeCompare(b.title));

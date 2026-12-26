@@ -143,8 +143,11 @@ export interface GiftStore {
   visible(viewer: Viewer): GiftRow[];
   /** True when this present exists and the viewer may see it (also the guard for files attached to presents). */
   canSeeId(id: ID, viewer: Pick<Viewer, 'role' | 'memberId'>): boolean;
-  /** May the viewer add, rename or remove files on this present: an adult who can see it, or the child who added the idea. */
-  canChangeFiles(id: ID, viewer: Pick<Viewer, 'role' | 'memberId'>): boolean;
+  /**
+   * May the viewer see, add, rename or remove files on this present (a receipt shows the price): an adult who can see
+   * it, or the child who added the idea.
+   */
+  canUseFiles(id: ID, viewer: Pick<Viewer, 'role' | 'memberId'>): boolean;
   /** Every present there is — ONLY for the registry (agenda items carry their own `hiddenFrom`) and housekeeping. */
   everything(): GiftRow[];
   /** `everything()` with the budgets and the people, for working through many occasions. `people`: when already read. */
@@ -306,11 +309,19 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
 
   const visible = (viewer: Viewer): GiftRow[] => (viewer.isDisplay ? [] : everything().filter((r) => canSee(r, viewer)));
 
-  const canSeeId = (id: ID, who: Pick<Viewer, 'role' | 'memberId'>): boolean => visible(toViewer(who)).some((r) => r.id === id);
+  /** One present, if the viewer may see it. Only that one is read: the activity log asks this line by line. */
+  function seenRow(id: ID, viewer: Viewer): GiftRow | undefined {
+    const row = q.get.get(id) as GiftRow | undefined;
+    if (!row || !canSee(row, viewer)) return undefined;
+    const recipientHere = row.recipient_type === 'member' ? app.listMembers().some((m) => m.id === row.recipient_id) : occasions.person(row.recipient_id) !== undefined;
+    return recipientHere ? row : undefined;
+  }
 
-  function canChangeFiles(id: ID, who: Pick<Viewer, 'role' | 'memberId'>): boolean {
+  const canSeeId = (id: ID, who: Pick<Viewer, 'role' | 'memberId'>): boolean => seenRow(id, toViewer(who)) !== undefined;
+
+  function canUseFiles(id: ID, who: Pick<Viewer, 'role' | 'memberId'>): boolean {
     const viewer = toViewer(who);
-    const row = visible(viewer).find((r) => r.id === id);
+    const row = seenRow(id, viewer);
     if (!row) return false;
     return viewer.isAdult || (viewer.isChild && row.created_by !== null && row.created_by === viewer.memberId);
   }
@@ -1063,7 +1074,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
   return {
     canSee,
     canSeeId,
-    canChangeFiles,
+    canUseFiles,
     visible,
     everything,
     toGift,

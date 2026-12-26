@@ -153,12 +153,21 @@ export interface Services extends PlatformServices {
      * record (their own bucket-list photo, say); grown-ups can change the files of anything they can see.
      * `onlyFor` names the only people a record belongs to, when it is private to some (a private expense);
      * null otherwise. Activity and Recently deleted keep a line about its files to those people.
+     * `checkEarlierLines` asks `check` again when a child reads the activity log, so that lines already written about
+     * a record's files are shown only while the child may see them.
+     * `recordSeenBy` says who may see the record itself, where its files are for fewer people than that: lines about
+     * the files are hidden from those the record is kept from, and otherwise name who may see the files.
      * Optional so that tests can stub this service; call it as `app.services.attachments?.guard?.(…)`.
      */
     guard?(
       prefix: string,
       check: (ownerType: string, ownerId: ID, viewer: { role: SessionRole; memberId: ID | null }, access: 'read' | 'write') => boolean,
-      opts?: { childrenMayChange?: boolean; onlyFor?: (ownerType: string, ownerId: ID) => ID[] | null },
+      opts?: {
+        checkEarlierLines?: boolean;
+        childrenMayChange?: boolean;
+        onlyFor?: (ownerType: string, ownerId: ID) => ID[] | null;
+        recordSeenBy?: (ownerType: string, ownerId: ID, viewer: { role: SessionRole; memberId: ID | null }) => boolean;
+      },
     ): void;
   };
   energy?: {
@@ -277,6 +286,8 @@ export interface PlatformServices {
      * to) are shown to nobody that `to` leaves out. Only ever narrows who sees a line.
      */
     restrict?(about: { module: string; recordIds?: ID[]; url?: string }, to: Visibility): void;
+    /** One more say on stored lines of a record type, asked each time the log is read. Only ever leaves lines out. */
+    screen?(recordType: string, check: (viewer: { role: SessionRole; memberId: ID | null }, recordId: ID | null, at: string) => boolean): void;
   };
   /** Recently deleted: keep a deleted record for a while so it can be put back. */
   trash?: {

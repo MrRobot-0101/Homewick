@@ -5,11 +5,11 @@ import type { GiftIdea } from '@homewick/shared';
 /** The present sheet, while someone else is shopping. */
 
 const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
-const seen = vi.hoisted(() => ({ typed: {} as Record<string, (e: { target: { value: string } }) => void>, status: undefined as unknown as (s: string) => void, sent: [] as unknown[] }));
-vi.mock('../../lib/auth', () => ({ useAuth: () => ({ me: { id: 'mum' }, isAdult: true }) }));
+const seen = vi.hoisted(() => ({ typed: {} as Record<string, (e: { target: { value: string } }) => void>, status: undefined as unknown as (s: string) => void, sent: [] as unknown[], adult: true, files: 0 }));
+vi.mock('../../lib/auth', () => ({ useAuth: () => ({ me: { id: 'mum' }, isAdult: seen.adult }) }));
 vi.mock('../../lib/hooks', () => ({ useMembers: () => [] }));
 vi.mock('../../lib/licence', () => ({ PlusButton: () => null }));
-vi.mock('../attachments/Attachments', () => ({ Attachments: () => null }));
+vi.mock('../attachments/Attachments', () => ({ Attachments: () => ((seen.files += 1), null) }));
 vi.mock('./api', () => ({
   useOccasions: () => ({ data: [] }),
   usePeople: () => ({ data: [] }),
@@ -88,5 +88,21 @@ describe('saving a present', () => {
     await act(async () => seen.status('bought'));
     await save();
     expect(seen.sent).toEqual([{ id: 'g1', input: { status: 'bought' } }]);
+  });
+});
+
+describe('the receipt part of a present', () => {
+  const shown = async (adult: boolean, createdBy: string) => {
+    seen.adult = adult;
+    seen.files = 0;
+    await open({ ...lego, createdBy });
+    seen.adult = true;
+    return seen.files > 0;
+  };
+
+  it('is there for a grown-up, and for a child on their own idea only', async () => {
+    expect(await shown(true, 'dad')).toBe(true);
+    expect(await shown(false, 'mum')).toBe(true);
+    expect(await shown(false, 'dad')).toBe(false);
   });
 });

@@ -131,7 +131,8 @@ describe('photos: locations', () => {
     expect((await as(t, sam.cookie, 'PATCH', `/api/albums/${album.id}`, { keepLocation: true })).statusCode).toBe(400);
   });
   it('keeps a location only on photos the album owner added', async () => {
-    const family = (await t.api<Album>('POST', '/api/albums', { title: 'Family' })).body;
+    // Sam made the family album, so Sam may move what is in it into a private one.
+    const family = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Family' })).json() as Album;
     const [theirs] = (await upload(t, family.id, t.cookie)).body as Photo[];
     const album = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Mine', private: true, keepLocation: true })).json() as Album;
     const [mine] = (await upload(t, album.id, sam.cookie)).body as Photo[];
@@ -147,6 +148,75 @@ describe('photos: locations', () => {
     const [other] = (await upload(t, trip.id, t.cookie)).body as Photo[];
     expect((await as(t, sam.cookie, 'PATCH', `/api/albums/${trip.id}`, { private: true, keepLocation: true })).statusCode).toBe(200);
     expect(await gpsOf((await as(t, sam.cookie, 'GET', other.originalUrl)).rawPayload)).toBeUndefined();
+  });
+});
+
+describe('photos: moving a photo into a private album', () => {
+  const REFUSAL = 'Only the person who added this photo, or who made the album, can move it to a private album';
+  let kim: { member: { id: string }; cookie: string };
+  beforeEach(async () => {
+    kim = await t.addMember({ name: 'Kim', role: 'adult' });
+  });
+  const make = async (cookie: string, title: string, extra: object = {}) => (await as(t, cookie, 'POST', '/api/albums', { title, ...extra })).json() as Album;
+  const move = (cookie: string, photo: Photo, to: Album, extra: object = {}) => as(t, cookie, 'PATCH', `/api/photos/${photo.id}`, { albumId: to.id, ...extra });
+  const row = (id: string) => t.app.db.prepare('SELECT album_id, caption, favorite FROM photos WHERE id = ?').get(id);
+  const leave = async (id: string) => expect((await t.api('DELETE', `/api/members/${id}`, { parentPin: TEST_PIN })).status).toBe(200);
+
+  it('is for whoever added it or made the album it is in', async () => {
+    const family = await make(sam.cookie, 'Beach');
+    const [a, b] = (await upload(t, family.id, kim.cookie, 2)).body as Photo[];
+    const other = await t.addMember({ name: 'Jo', role: 'adult' });
+    const jos = await make(other.cookie, 'Jo’s', { private: true });
+    for (const [cookie, to] of [[other.cookie, jos], [t.cookie, await make(t.cookie, 'Admin’s', { private: true })]] as const) {
+      const res = await move(cookie, a, to, { caption: 'Hidden', favorite: true });
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toMatchObject({ message: REFUSAL });
+    }
+    // Nothing sent with the move was saved, and the photo stayed with the family.
+    expect(row(a.id)).toEqual({ album_id: family.id, caption: '', favorite: 0 });
+    expect(fs.readdirSync(albumDir(t, family.id)).some((f) => f.startsWith(a.id))).toBe(true);
+
+    expect((await move(kim.cookie, a, await make(kim.cookie, 'Kim’s', { private: true }))).statusCode).toBe(200);
+    expect((await move(sam.cookie, b, await make(sam.cookie, 'Sam’s', { private: true }))).statusCode).toBe(200);
+  });
+
+  it('leaves moving between family albums as it was', async () => {
+    const family = await make(sam.cookie, 'Beach');
+    const garden = await make(sam.cookie, 'Garden');
+    const [a] = (await upload(t, family.id, sam.cookie)).body as Photo[];
+    expect((await move(kim.cookie, a, garden, { caption: 'Sunny' })).statusCode).toBe(200);
+  });
+
+  it('is for the adder or an admin once the album’s maker has left', async () => {
+    const family = await make(sam.cookie, 'Beach');
+    const [a, b] = (await upload(t, family.id, kim.cookie, 2)).body as Photo[];
+    await leave(sam.member.id);
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const refused = await move(jo.cookie, a, await make(jo.cookie, 'Jo’s', { private: true }));
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ message: 'Only the person who added this photo, or an admin, can move it to a private album' });
+    expect((await move(kim.cookie, a, await make(kim.cookie, 'Kim’s', { private: true }))).statusCode).toBe(200);
+    expect((await move(t.cookie, b, await make(t.cookie, 'Admin’s', { private: true }))).statusCode).toBe(200);
+  });
+
+  it('is for the album’s maker once the adder has left', async () => {
+    const family = await make(sam.cookie, 'Beach');
+    const [a] = (await upload(t, family.id, kim.cookie)).body as Photo[];
+    await leave(kim.member.id);
+    const mine = await make(t.cookie, 'Admin’s', { private: true });
+    expect((await move(t.cookie, a, mine)).statusCode).toBe(403);
+    expect((await move(sam.cookie, a, await make(sam.cookie, 'Sam’s', { private: true }))).statusCode).toBe(200);
+  });
+
+  it('works from one private album to another for its owner, and for admins once the owner has left', async () => {
+    const family = await make(sam.cookie, 'Beach');
+    const [theirs] = (await upload(t, family.id, kim.cookie)).body as Photo[];
+    const first = await make(sam.cookie, 'First', { private: true });
+    const second = await make(sam.cookie, 'Second', { private: true });
+    expect((await move(sam.cookie, theirs, first)).statusCode).toBe(200);
+    expect((await move(sam.cookie, theirs, second)).statusCode).toBe(200);
+    await leave(sam.member.id);
+    expect((await move(t.cookie, theirs, await make(t.cookie, 'Admin’s', { private: true }))).statusCode).toBe(200);
   });
 });
 
@@ -540,7 +610,8 @@ describe('photos: storage and the activity log', () => {
   });
 
   it('writes down a photo moved out of the family’s sight', async () => {
-    const family = (await t.api<Album>('POST', '/api/albums', { title: 'Beach' })).body;
+    // Sam made the album, so Sam may move what is in it into a private one.
+    const family = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Beach' })).json() as Album;
     const other = (await t.api<Album>('POST', '/api/albums', { title: 'Garden' })).body;
     const [a, b] = (await upload(t, family.id, t.cookie, 2)).body as Photo[];
     const mine = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Mine', private: true })).json() as Album;
@@ -552,6 +623,44 @@ describe('photos: storage and the activity log', () => {
     const feed = (await t.api('GET', '/api/activity')).body;
     expect(JSON.stringify(feed)).toContain('into a private album');
     expect(JSON.stringify(feed)).not.toContain(mine.id);
+  });
+
+  const lines = async (cookie: string) => ((await as(t, cookie, 'GET', '/api/activity?module=photos')).json() as { entries: { summary: string; url: string | null }[] }).entries;
+
+  it('says an album with other people’s photos is now private, to those who could see it', async () => {
+    const family = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Beach' })).json() as Album;
+    await upload(t, family.id, t.cookie);
+    expect((await as(t, sam.cookie, 'PATCH', `/api/albums/${family.id}`, { private: true, title: 'Later name' })).statusCode).toBe(200);
+    await upload(t, family.id, sam.cookie);
+    const line = { summary: 'Sam made the album “Beach” private', url: null };
+    for (const cookie of [t.cookie, child.cookie, sam.cookie]) {
+      expect((await lines(cookie)).filter((e) => e.summary.includes('private'))).toEqual([expect.objectContaining(line)]);
+    }
+    expect(JSON.stringify(await lines(child.cookie))).not.toContain('Later name');
+    // Shared and made private again: the earlier line stays.
+    await as(t, sam.cookie, 'PATCH', `/api/albums/${family.id}`, { private: false });
+    await as(t, sam.cookie, 'PATCH', `/api/albums/${family.id}`, { private: true });
+    expect((await lines(child.cookie)).map((e) => e.summary)).toEqual(['Sam made the album “Later name” private', 'Sam made the album “Beach” private']);
+  });
+
+  it('keeps the line about making one’s own photos private to its owner', async () => {
+    const own = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Walks' })).json() as Album;
+    await upload(t, own.id, sam.cookie);
+    await as(t, sam.cookie, 'PATCH', `/api/albums/${own.id}`, { private: true });
+    expect(await lines(child.cookie)).toEqual([]);
+    expect((await lines(sam.cookie)).map((e) => e.summary)).toContain('Sam made the album “Walks” private');
+  });
+
+  it('writes down someone else’s photo moved between family albums', async () => {
+    const beach = (await t.api<Album>('POST', '/api/albums', { title: 'Beach' })).body;
+    const garden = (await t.api<Album>('POST', '/api/albums', { title: 'Garden' })).body;
+    const [theirs] = (await upload(t, beach.id, t.cookie)).body as Photo[];
+    const [mine] = (await upload(t, beach.id, sam.cookie)).body as Photo[];
+    const moved = async () => (await lines(child.cookie)).filter((e) => e.summary.includes(' moved a photo ')).map((e) => e.summary);
+    expect((await as(t, sam.cookie, 'PATCH', `/api/photos/${mine!.id}`, { albumId: garden.id })).statusCode).toBe(200);
+    expect(await moved()).toEqual([]);
+    expect((await as(t, sam.cookie, 'PATCH', `/api/photos/${theirs!.id}`, { albumId: garden.id })).statusCode).toBe(200);
+    expect(await moved()).toEqual(['Sam moved a photo from “Beach” to “Garden”']);
   });
 
   it('counts every photo’s files, by person, and refuses uploads past the limit', async () => {

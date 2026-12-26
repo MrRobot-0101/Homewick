@@ -127,7 +127,7 @@ export interface BackupRestore {
 export interface ManagedBackups {
   /** The backup storage allowance for this household, when the host set one. */
   quotaBytes: number | null;
-  /** Days of daily backups kept. */
+  /** Days of daily backups kept. With an allowance, an older one may go sooner to make room. */
   keepDays: number;
   /** Backups started by hand allowed in any 24 hours, and how many were. */
   manualPerDay: number;

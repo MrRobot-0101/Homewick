@@ -22,6 +22,7 @@ import type {
 } from '@homewick/shared';
 import { accessFor, isGrownUp } from './access.js';
 import { checkInput } from './safety/index.js';
+import { liftsRestriction, loosensConfig, weakensCheck } from './loosening.js';
 import { TOOL_POLICY } from './tool-policy.js';
 import { toolLabel } from './tools.js';
 import { isMaskedSecret } from '../../core/settings.js';
@@ -116,6 +117,18 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   const notManaged = () => {
     if (cloud) throw managedByCloud();
   };
+  /**
+   * The admin's own PIN, for a change that leaves children less protected (loosening.ts) and the others that ask.
+   * A page that sends none and cannot ask for one is told what to do.
+   */
+  const confirmPin = (req: FastifyRequest, pin: unknown): { id: string; name: string } => {
+    try {
+      return app.homewickAuth.confirmParent(req, pin);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'parent_pin_required') throw httpError(403, 'parent_pin_required', 'This needs your PIN. If you are not asked for it, reload Homewick and try again.');
+      throw err;
+    }
+  };
   /** The public demo's Ember is simulated, so no provider is added, changed or contacted from it. */
   const notDemo = () => {
     if (app.config.demo) throw httpError(403, 'demo', 'This demo household uses a simulated Ember, so AI providers cannot be changed or tested.');
@@ -178,6 +191,14 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     app.services.activity?.record({ module: 'admin', action, recordType: 'ai-service', recordId: null, summary, changes, url: '/settings/ember-admin', actor: req, adminOnly: true });
   const hostOf = (row: ProviderRow | null): string | null => (row?.baseUrl && URL.canParse(row.baseUrl) ? new URL(row.baseUrl).host : null);
 
+  /** Changing or removing the moderation service can weaken the content check for children. `after` null: removed. */
+  const confirmProviderChange = (req: FastifyRequest, pin: unknown, id: string, after: ProviderRow | null): void => {
+    const rows = ember.providers();
+    const nextRows = rows.flatMap((r) => (r.id !== id ? [r] : after ? [after] : []));
+    const config = ember.config();
+    if (weakensCheck(config, rows, pruneRefs(config, nextRows), nextRows)) confirmPin(req, pin);
+  };
+
   app.get('/api/admin/ember/providers', admin, async (): Promise<{ providers: EmberProvider[]; catalog: EmberProviderInfo[] }> => {
     await cloud?.currentModel();
     return { providers: ember.providers().map(publicProvider), catalog: catalog() };
@@ -199,8 +220,10 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     notManaged();
     notDemo();
     const existing = providerOr404(req.params.id);
-    const input = parse(providerSchema, { kind: existing.kind, ...(req.body as object) }) as EmberProviderInput;
+    const { parentPin, ...body } = (req.body ?? {}) as { parentPin?: unknown };
+    const input = parse(providerSchema, { kind: existing.kind, ...body }) as EmberProviderInput;
     const next = await validated(input, existing);
+    confirmProviderChange(req, parentPin, existing.id, { ...existing, ...next });
     const row = ember.updateProvider(existing.id, next)!;
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
@@ -217,6 +240,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     notManaged();
     notDemo();
     const existing = providerOr404(req.params.id);
+    confirmProviderChange(req, (req.body as { parentPin?: unknown } | undefined)?.parentPin, existing.id, null);
     ember.deleteProvider(existing.id);
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
@@ -316,7 +340,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     })
     .strict()
     .partial()
-    /** Not a setting: the admin's PIN, needed to keep chats for less time. */
+    /** Not a setting: the admin's PIN, needed to keep chats for less time or to protect children less. */
     .extend({ parentPin: z.string().max(12).optional() });
 
   /** Keeping chats for less time goes in the household's activity log and is told to the other admins. */
@@ -376,9 +400,17 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     next.tools.disabled = next.tools.disabled.filter((id) => id in TOOL_POLICY);
     const before = ember.config();
     // Older chats are deleted for good, everyone's and the children's safeguarding record included.
-    const shortened = keepsLess(next.privacy.retentionDays, before.privacy.retentionDays) ? app.homewickAuth.confirmParent(req, parentPin) : null;
+    const shorter = keepsLess(next.privacy.retentionDays, before.privacy.retentionDays);
+    const childMayUseCloud = app.listMembers().some((m) => {
+      if (isGrownUp(m.role)) return false;
+      const access = accessFor(ember, { ...before, enabled: true }, m.id, m.role as Role);
+      // Their own local-only choice does not count: they can switch it off again themselves.
+      return access.allowed && !access.localOnly;
+    });
+    // One PIN covers both.
+    const parent = shorter || loosensConfig(before, next, rows, app.listMembers().some((m) => !isGrownUp(m.role)), childMayUseCloud) ? confirmPin(req, parentPin) : null;
     ember.saveConfig(next);
-    if (shortened) noteShorterRetention(req, shortened, before.privacy.retentionDays, next.privacy.retentionDays);
+    if (shorter && parent) noteShorterRetention(req, parent, before.privacy.retentionDays, next.privacy.retentionDays);
     if (before.privacy.dietaryOptIn !== next.privacy.dietaryOptIn) {
       ember.log(
         'settings',
@@ -440,7 +472,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
       dailyMessages: z.number().int().min(0).max(5_000).nullable().optional(),
       groups: z.array(z.string().max(32)).max(30).nullable().optional(),
       localOnly: z.boolean().optional(),
-      /** Letting a child use Ember is a parent's decision, confirmed with their PIN like other safeguards. */
+      /** Letting a child use Ember, or loosening their limits, is a parent's decision, confirmed with their PIN. */
       parentPin: z.string().max(12).optional(),
     })
     .strict();
@@ -456,15 +488,24 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const child = !isGrownUp(member.role);
     const approved = child && Boolean(cur?.enabled && cur.approvedBy);
     const approving = child && input.enabled === true && !approved;
-    if (approving) app.homewickAuth.confirmParent(req, input.parentPin);
     const knownGroups = new Set(Object.values(TOOL_POLICY).map((p) => p.group));
     const groups = input.groups === undefined ? (cur?.groups ?? null) : input.groups === null ? null : (input.groups.filter((g) => knownGroups.has(g as never)) as EmberMemberAccess['groups']);
+    const dailyMessages = input.dailyMessages === undefined ? (cur?.dailyMessages ?? null) : input.dailyMessages;
+    const localOnly = input.localOnly ?? cur?.localOnly ?? false;
+    // For a child: more messages a day (none of their own means the household's), another area, or cloud AI again.
+    const household = ember.config().limits.memberDailyMessages;
+    const before = cur?.groups;
+    const loosening =
+      (dailyMessages ?? household) > (cur?.dailyMessages ?? household) ||
+      (before != null && (groups ?? [...knownGroups]).some((g) => !before.includes(g))) ||
+      (Boolean(cur?.localOnly) && !localOnly);
+    if (approving || (child && loosening)) confirmPin(req, input.parentPin);
     ember.setAccess({
       memberId: member.id,
       enabled,
-      dailyMessages: input.dailyMessages === undefined ? (cur?.dailyMessages ?? null) : input.dailyMessages,
+      dailyMessages,
       groups,
-      localOnly: input.localOnly ?? cur?.localOnly ?? false,
+      localOnly,
       // A child's access is an admin's explicit approval, recorded. A grown-up's row holds none.
       approvedBy: approving ? (req.auth?.memberId ?? null) : child && enabled ? (cur?.approvedBy ?? null) : null,
       approvedAt: approving ? new Date().toISOString() : child && enabled ? (cur?.approvedAt ?? null) : null,
@@ -490,20 +531,24 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   });
 
   app.delete<{ Params: { id: string } }>('/api/admin/ember/rules/:id', admin, async (req) => {
-    if (!ember.deleteRule(req.params.id)) throw notFound('No such rule');
+    if (!ember.rules().some((r) => r.id === req.params.id)) throw notFound('No such rule');
+    // The household's words apply to children too, so removing either kind asks.
+    confirmPin(req, (req.body as { parentPin?: unknown } | undefined)?.parentPin);
+    ember.deleteRule(req.params.id);
     ember.log('rule', req.auth?.memberId ?? null, 'Removed a blocked word or phrase');
     return { ok: true };
   });
 
   app.put('/api/admin/ember/safety', admin, async (req) => {
     const list = z.array(z.enum(CATEGORIES as [string, ...string[]])).max(20).optional();
-    const input = parse(z.object({ childRestricted: list, householdRestricted: list }).strict(), req.body ?? {});
+    const input = parse(z.object({ childRestricted: list, householdRestricted: list, parentPin: z.string().max(12).optional() }).strict(), req.body ?? {});
     // A list left out stays as it is.
     const current = ember.safety();
     const next = {
       childRestricted: [...new Set(input.childRestricted ?? current.childRestricted)] as EmberSafetyCategory[],
       householdRestricted: [...new Set(input.householdRestricted ?? current.householdRestricted)] as EmberSafetyCategory[],
     };
+    if (liftsRestriction(current, next)) confirmPin(req, input.parentPin);
     ember.saveSafety(next);
     ember.log('rule', req.auth?.memberId ?? null, 'Changed restricted categories');
     app.bus.publish('assistant');

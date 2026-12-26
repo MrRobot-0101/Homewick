@@ -57,6 +57,30 @@ describe('open-data extras from the catalogue', () => {
 });
 
 describe('rankThings', () => {
+  it('offers a film at the nearest cinema, with that cinema’s own times, distance and score', () => {
+    const film = (id: string, title: string, venue: string, distanceKm: number | null, startTime: string, town = 'Testtown'): EventInput => ({
+      event: event(id, title, { categories: ['cinema'], venue, town, distanceKm, distanceApprox: distanceKm !== null, startTime }),
+      ai: false, picks: true, credits: [],
+    });
+    const events = [
+      film('a-far', 'Twin Reel', 'Farplex', 49, '10:00'),
+      film('b-near', 'Twin Reel', 'Nearplex', 7, '14:00'),
+      film('c-near-late', 'Twin Reel', 'Nearplex', 7, '18:00'),
+      film('d-unknown', 'North Star', 'Arc Nowhere', null, '11:00', ''),
+      film('e-far', 'North Star', 'Vue Farford', 49, '12:00', ''),
+      film('f-near', 'North Star', 'Vue Nearby', 7, '16:00', ''),
+    ];
+    for (const order of [events, [...events].reverse()]) {
+      const r = rankThings(q(), ctx({ places: [], events: order, maxKm: 100 }));
+      expect(r.candidates).toHaveLength(2);
+      const twin = r.candidates.find((c) => c.name === 'Twin Reel')!;
+      expect(twin).toMatchObject({ id: 'event:b-near', distanceKm: 7, times: ['14:00', '18:00'] });
+      expect(r.candidates.find((c) => c.name === 'North Star')).toMatchObject({ id: 'event:f-near', distanceKm: 7, times: ['16:00'] });
+      const alone = rankThings(q(), ctx({ places: [], events: [events[1]!], maxKm: 100 }));
+      expect(twin.score).toBe(alone.candidates[0]!.score);
+    }
+  });
+
   it('lunch with a high chair: needs met, hygiene first, a "no" ruled out, a poor rating last', () => {
     const r = rankThings(q({ purpose: 'meal', needs: ['highchair'], start: '12:00', end: '14:00' }), ctx());
     expect(names(r)[0]).toBe('Prom Kitchen (fictional)');

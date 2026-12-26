@@ -17,6 +17,7 @@ import { ALL_CATEGORIES, CATEGORY_LABELS, coarsePoint, distanceFrom, inAreas } f
 import { eventFromVisibleLinks } from './ingest.js';
 import { EventStore, type EventRow, type LinkRow } from './store.js';
 import { groupShowings } from './group.js';
+import { venuePostcodes, type PostcodeReader } from './postcodes.js';
 
 export interface Viewer {
   role: SessionRole;
@@ -76,6 +77,7 @@ export function whenRange(when: LocalEventQuery['when'], today: string): { from:
 
 export function createEventService(app: FastifyInstance) {
   const store = new EventStore(app.db);
+  const postcodes = venuePostcodes(app);
   const tz = () => app.settings.get().timezone || 'Europe/London';
   const today = () => localDate(tz());
 
@@ -117,6 +119,7 @@ export function createEventService(app: FastifyInstance) {
     const t = today();
     const events = new Set<string>();
     const credits = new Set<string>();
+    const place = postcodes.reader();
     for (const sid of store.sourceIdsWithPrefix(CATALOGUE_SOURCE_PREFIX)) {
       if (!app.providers.sourceVisible(sid)) continue;
       for (const l of store.linksForSource(sid)) {
@@ -124,6 +127,9 @@ export function createEventService(app: FastifyInstance) {
         events.add(l.eventId);
         const provider = sid.slice(CATALOGUE_SOURCE_PREFIX.length);
         if (CREDITED.has(provider)) credits.add(provider);
+        // Distances worked out from venue postcodes carry that data's credit too.
+        const placed = l.data.latitude === null ? place(l.data.postcode) : null;
+        if (placed) credits.add(placed.provider);
       }
     }
     return { events: events.size, credits: [...credits] };
@@ -195,11 +201,11 @@ export function createEventService(app: FastifyInstance) {
   /** The home that distances are measured from, for this viewer. */
   const homeFor = (viewer: Viewer): HomeContext['home'] => (viewer.role === 'display' ? coarsePoint(homeContext().home) : homeContext().home);
 
-  function toLocal(e: EventRow, marks: Set<string> | undefined, calendarId: string | null, home: HomeContext['home']): LocalEvent {
+  function toLocal(e: EventRow, marks: Set<string> | undefined, calendarId: string | null, home: HomeContext['home'], place: PostcodeReader = postcodes.reader()): LocalEvent {
     const shown = visibleLinks(e.id);
     const links = shown.filter((l) => l.missingRuns < 2);
     const all = links.length ? links : shown;
-    const d = distanceFrom(home, e);
+    const d = distanceFrom(home, e, place(e.postcode));
     return {
       id: e.id,
       uid: e.uid,
@@ -257,15 +263,27 @@ export function createEventService(app: FastifyInstance) {
     return links;
   }
 
-  /** Household filters (area/radius/categories) applied to a stored event. */
-  function inScope(e: EventRow, p: DiscoverPrefs, home: HomeContext['home'], radiusKm: number, areas: string[], categories: LocalEventCategory[]): boolean {
+  /**
+   * Has the family picked a distance? Discover's own choice, or a household radius other than the one it starts with.
+   */
+  function radiusChosen(): boolean {
+    const own = store.prefs<{ radiusKm?: unknown }>('household')?.radiusKm;
+    const household = app.settings.get().searchRadiusKm;
+    return typeof own === 'number' || (!!household && household !== DEFAULT_RADIUS_KM);
+  }
+
+  /**
+   * Household filters (area/radius/categories) applied to a stored event. A distance worked out from a postcode only
+   * leaves a listing out when somebody picked the distance (`chosen`): otherwise it is shown, with that distance.
+   */
+  function inScope(e: EventRow, home: HomeContext['home'], radiusKm: number, areas: string[], categories: LocalEventCategory[], place: PostcodeReader, chosen: boolean): boolean {
     if (!e.categories.some((c) => categories.includes(c))) return false;
     if (areas.length && !inAreas(areas, e.town, e.address, e.venue)) return false;
     if (home) {
-      const d = distanceFrom(home, e);
-      if (d.km !== null && d.km > radiusKm) return false;
+      const placed = e.latitude === null || e.longitude === null ? place(e.postcode) : null;
+      const d = distanceFrom(home, e, placed);
+      if (d.km !== null && d.km > radiusKm && (chosen || !placed)) return false;
     }
-    void p;
     return true;
   }
 
@@ -282,6 +300,8 @@ export function createEventService(app: FastifyInstance) {
     const cal = liveCalendarLinks();
     const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     const out: LocalEvent[] = [];
+    const place = postcodes.reader();
+    const chosen = q.maxDistanceKm !== undefined || radiusChosen();
     for (const e of visibleBetween(from, to)) {
       const m = marks.get(e.id);
       if (q.saved && !m?.has('saved')) continue;
@@ -289,7 +309,7 @@ export function createEventService(app: FastifyInstance) {
       if (!q.includeCancelled && e.status === 'cancelled' && !m?.has('saved')) continue;
       if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) continue;
       if (!childMaySee(e.id, viewer.role)) continue;
-      if (!q.saved && !inScope(e, p, home, q.maxDistanceKm ?? p.radiusKm, q.area ? [q.area] : p.areas, p.categories)) continue;
+      if (!q.saved && !inScope(e, home, q.maxDistanceKm ?? p.radiusKm, q.area ? [q.area] : p.areas, p.categories, place, chosen)) continue;
       if (q.category && !e.categories.includes(q.category)) continue;
       if (q.free && !e.free) continue;
       if (words.length) {
@@ -300,7 +320,7 @@ export function createEventService(app: FastifyInstance) {
         const people = Math.max(1, q.people ?? 2);
         if (!e.free && (e.priceMin === null || e.currency !== 'GBP' || Math.round(e.priceMin * 100) * people / 100 > q.budget)) continue;
       }
-      out.push(toLocal(e, m, cal.get(e.id) ?? null, home));
+      out.push(toLocal(e, m, cal.get(e.id) ?? null, home, place));
     }
     if (q.maxDistanceKm !== undefined) {
       // An explicit distance filter needs a known distance.
@@ -327,12 +347,14 @@ export function createEventService(app: FastifyInstance) {
     const p = prefs();
     const home = homeContext().home;
     const marks = store.marks(memberId);
+    const place = postcodes.reader();
+    const chosen = mp.radiusKm !== null || radiusChosen();
     // Calendar feeds leave the server: only listings whose provider allows that.
     return visibleBetween(from, to, true).filter((e) => {
       const m = marks.get(e.id);
       if (m?.has('hidden')) return false;
       if (mp.includeSaved && m?.has('saved')) return true;
-      if (!inScope(e, p, home, mp.radiusKm ?? p.radiusKm, mp.areas.length ? mp.areas : p.areas, mp.categories)) return false;
+      if (!inScope(e, home, mp.radiusKm ?? p.radiusKm, mp.areas.length ? mp.areas : p.areas, mp.categories, place, chosen)) return false;
       if (mp.onlyFree && !e.free) return false;
       // The limit is in pounds: a price in another currency counts as not known.
       if (mp.maxPrice !== null && !e.free && (e.priceMin === null || e.currency !== 'GBP' || e.priceMin > mp.maxPrice)) return false;
@@ -344,7 +366,9 @@ export function createEventService(app: FastifyInstance) {
   function forHousehold(from: string, to: string, category?: LocalEventCategory): EventRow[] {
     const p = prefs();
     const home = homeContext().home;
-    return visibleBetween(from, to, true).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
+    const place = postcodes.reader();
+    const chosen = radiusChosen();
+    return visibleBetween(from, to, true).filter((e) => inScope(e, home, p.radiusKm, p.areas, category ? [category] : p.categories, place, chosen) && (!category || e.categories.includes(category)));
   }
 
   function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {
@@ -362,7 +386,7 @@ export function createEventService(app: FastifyInstance) {
     }));
   }
 
-  return { store, visibleGet, visibleLinks, visibleBetween, aiAllowed, ageMinOf, catalogueSummary, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
+  return { store, postcodes, visibleGet, visibleLinks, visibleBetween, aiAllowed, ageMinOf, catalogueSummary, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
 }
 
 export type EventService = ReturnType<typeof createEventService>;

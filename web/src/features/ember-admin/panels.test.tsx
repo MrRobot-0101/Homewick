@@ -6,7 +6,7 @@ import { emberDisclaimer, type EmberAdminState, type EmberMemberAccess, type Emb
 
 const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
 /** What is on screen, by its words: the last handler and state drawn for each. */
-const drawn = vi.hoisted(() => new Map<string, { press: (value?: boolean) => void; disabled?: boolean }>());
+const drawn = vi.hoisted(() => new Map<string, { press: (value?: boolean) => void; disabled?: boolean; revert?: number }>());
 
 vi.mock('../../ui', () => {
   const none = () => null;
@@ -35,7 +35,16 @@ vi.mock('../settings/components', () => ({
   Notice: (p: { title: string }) => (drawn.set(p.title, { press: () => undefined }), null),
 }));
 vi.mock('../settings/SettingsSection', () => ({ SettingsSection: (p: { children: ReactNode }) => p.children }));
-vi.mock('./parts', () => ({ Advanced: (p: { children: ReactNode }) => p.children, NumberField: () => null }));
+vi.mock('./parts', () => ({
+  Advanced: (p: { children: ReactNode }) => p.children,
+  NumberField: (p: { label: string; revert?: number; onChange: (v: number) => void }) => (drawn.set(p.label, { press: (v) => p.onChange(v as unknown as number), revert: p.revert }), null),
+}));
+/** How many PIN boxes to answer with Cancel; otherwise a change goes through as sent. */
+const pin = vi.hoisted(() => ({ cancel: 0 }));
+vi.mock('../auth/ParentPin', () => ({
+  withParentPin: (_opts: unknown, run: (parentPin: string) => unknown) => run('1234'),
+  withParentPinIfAsked: (_opts: unknown, run: () => unknown) => (pin.cancel-- > 0 ? Promise.resolve(null) : run()),
+}));
 
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -46,13 +55,19 @@ import { AccessPanel, SafeguardingPanel } from './AccessPanels';
 import { emberAdminKeys } from './data';
 import { EmberConsentDialog } from './EmberConsent';
 
-afterEach(() => {
+/** Taken down after each test, so that an earlier page never draws over a later one. */
+const roots: ReturnType<typeof createRoot>[] = [];
+
+afterEach(async () => {
+  await act(async () => roots.splice(0).forEach((r) => r.unmount()));
   drawn.clear();
+  pin.cancel = 0;
   vi.restoreAllMocks();
 });
 
 async function show(element: ReactElement, qc = new QueryClient()) {
   const root = createRoot(page.container());
+  roots.push(root);
   await act(async () => root.render(<QueryClientProvider client={qc}>{element}</QueryClientProvider>));
 }
 
@@ -98,6 +113,22 @@ describe('two quick taps', () => {
     await show(<AccessPanel state={state} />, qc);
     await twoTaps(server, 'chip Lists', 'chip Meals');
     expect(server.sent).toEqual([{ groups: ['meals', 'trips'] }, { groups: ['trips'] }]);
+  });
+
+  it('put a cancelled number back although another change was made straight after it', async () => {
+    const server = slowServer((body: Partial<EmberMemberAccess>) => ({ ...member, ...body }));
+    const qc = new QueryClient();
+    qc.setQueryData(emberAdminKeys.state, state);
+    await show(<AccessPanel state={state} />, qc);
+    pin.cancel = 1;
+    await act(async () => {
+      drawn.get('AI messages a day')!.press(50 as unknown as boolean);
+      drawn.get('chip Lists')!.press();
+    });
+    await until(act, () => server.sent.length === 1);
+    await act(async () => server.answer[0]());
+    expect(server.sent).toEqual([{ groups: ['meals', 'trips'] }]);
+    await until(act, () => drawn.get('AI messages a day')!.revert === 1);
   });
 
   it('on the restricted categories keep both', async () => {
