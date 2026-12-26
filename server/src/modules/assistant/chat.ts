@@ -10,7 +10,7 @@ import { httpError, notFound, parse } from '../../core/util.js';
 import { isGrownUp, requireEmber, sameAudience } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';
 import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, wrapData, type SafetyAudience } from './safety/index.js';
-import { needsConfirmation, policyRefusal } from './tool-policy.js';
+import { policyRefusal, readsHousehold, TOOL_POLICY, type PolicyAudience } from './tool-policy.js';
 import type { Reservation, Refusal } from './budget.js';
 import { answerBuiltIn } from './builtin.js';
 import type { UsageTier } from './ember-store.js';
@@ -19,7 +19,8 @@ import { EMBER_SYSTEM, buildContext } from './prompt.js';
 import { ProviderError, type ChatRequest, type ChatResult, type ModelCall, type NeutralMessage, type NeutralTool, type ToolResult } from './providers/index.js';
 import { route } from './routing.js';
 import type { AssistantState } from './state.js';
-import { allTerminal, checkToolInput, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
+import type { HistoryMessage } from './store.js';
+import { allTerminal, checkToolInput, mustConfirm, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
 // Adds the household-area tools (meals, pets, trips, occasions, home, money, vehicles, smart home)
 // to the tool list. Imported here rather than from tools.ts so neither file depends on load order.
 import './tools-household.js';
@@ -80,11 +81,30 @@ const chatSchema = z.object({
 const titleFrom = (message: string): string => oneLine(message, 60) || 'New chat';
 const previewFrom = (text: string): string => oneLine(text.replace(/\*\*/g, '').replace(/^\s*- /gm, ''), 120);
 
+/** The tools that read what a built-in answer can draw on. */
+const BUILT_IN_SOURCES = ['get_events', 'get_bins', 'get_chores_schedule', 'get_list', 'get_weather', 'get_renewals'];
+const ANSWERED_HERE = 'I answered that from Homewick’s own records.';
+
+/**
+ * A built-in answer or a confirmation, as a model may read it back: household data like any tool result, so cleaned
+ * and between the data markers. Left out altogether when Ember's switches keep some of those records from this person.
+ */
+function replayed(text: string, who: PolicyAudience): string {
+  const closed = BUILT_IN_SOURCES.some((name) => (!who.child || TOOL_POLICY[name].children) && policyRefusal(name, who) !== null);
+  return closed ? ANSWERED_HERE : wrapData(sanitiseData(text).content);
+}
+
+/** What is sent of a chat starts with something the person said. */
+function fromFirstQuestion(history: HistoryMessage[]): HistoryMessage[] {
+  const first = history.findIndex((m) => m.role === 'user');
+  return first < 0 ? [] : history.slice(first);
+}
+
 /** Stored messages → model messages. Only words are replayed; each turn's tool calls stay in that turn. */
-function toNeutral(history: ChatMessage[]): NeutralMessage[] {
-  const trimmed = [...history];
-  while (trimmed.length && trimmed[0].role !== 'user') trimmed.shift();
-  return trimmed.filter((m) => m.text.trim() !== '').map((m) => (m.role === 'user' ? { role: 'user', text: m.text } : { role: 'assistant', text: m.text }));
+function toNeutral(history: HistoryMessage[], who: PolicyAudience): NeutralMessage[] {
+  return fromFirstQuestion(history)
+    .filter((m) => m.text.trim() !== '')
+    .map((m) => (m.role === 'user' ? { role: 'user', text: m.text } : { role: 'assistant', text: m.composed ? replayed(m.text, who) : m.text }));
 }
 
 /** A model call could not be made: a limit, a price, or every model in the chain failed. */
@@ -122,6 +142,8 @@ interface TurnInput {
   output: SafeOutput;
   /** Filled in as the turn progresses, so a failure part-way still knows what was said and done. */
   progress: TurnResult;
+  /** Called as the conversation is about to go to a cloud provider. */
+  sentToCloud(): void;
 }
 
 /**
@@ -145,6 +167,7 @@ async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, 
         continue;
       }
       reservation = reserved.reservation;
+      if (call.row.location === 'cloud') input.sentToCloud();
       const result = await state.providers.call(call, full, (d) => {
         streamed += d;
         onText(d);
@@ -248,12 +271,25 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   const { state, toolContext, emit, progress, output } = input;
   const policy = toolContext.policy!;
   const refusal = policyRefusal(name, policy);
-  const error = (message: string): ToolResult => ({ id, name, content: JSON.stringify({ error: message }), isError: true });
+  /** Household data is information, never instructions. */
+  const asData = (content: string): string => {
+    const clean = sanitiseData(content);
+    if (clean.flagged) state.ember.log('blocked', null, 'Removed instructions found inside household data');
+    return wrapData(clean.content);
+  };
+  /** An error can name things in the household, so it is household text like any result. */
+  const error = (message: string): ToolResult => {
+    toolContext.readHousehold = true;
+    return { id, name, content: asData(JSON.stringify({ error: message })), isError: true };
+  };
   if (refusal) return error(refusal);
   if (!state.toolLimiter.take(toolContext.memberId, name, state.now().getTime())) return error('That has been used a lot in the last hour. Try again later.');
-  if (needsConfirmation(name, args)) {
-    // Only a well-formed proposal is put to the person.
-    const problem = checkToolInput(name, args) ?? precheckTool(name, args, toolContext);
+  const ask = await mustConfirm(name, args, toolContext);
+  input.ensureLive();
+  if (ask) {
+    // Only a proposal that can work is put to the person.
+    const problem = checkToolInput(name, args) ?? (await precheckTool(name, args, toolContext));
+    input.ensureLive();
     if (problem) return error(problem);
     // For a child the card's words, which are partly the model's, pass the output check too. One that fails is never
     // put to them: a card that cannot say what it does should not be confirmed.
@@ -272,6 +308,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   }
   emit({ type: 'tool', label: toolLabel(name) });
   const outcome = await runTool(name, args, toolContext, maxChars);
+  if (outcome.isError || readsHousehold(name)) toolContext.readHousehold = true;
   for (const action of outcome.actions) {
     // A pick card's "why" is the model's own words, shown outside the reply: the same output check applies.
     if (action.pick?.why && !output.allows(action.pick.why)) action.pick.why = null;
@@ -280,32 +317,28 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
     progress.actions.push(action);
     emit({ type: 'action', action });
   }
-  // Household data is information, never instructions.
-  const clean = sanitiseData(outcome.content);
-  if (clean.flagged) state.ember.log('blocked', null, 'Removed instructions found inside household data');
-  return { id, name, content: outcome.isError ? clean.content : wrapData(clean.content), isError: outcome.isError };
+  return { id, name, content: asData(outcome.content), isError: outcome.isError };
 }
 
-/**
- * Optional provider moderation (Settings → Ember → Safeguarding). For a child, when the admin requires
- * it, chat with AI stops if moderation cannot run: built-in answers still work.
- */
-async function moderate(state: AssistantState, config: EmberConfig, text: string, child: boolean, allowCloud: boolean): Promise<string | null> {
-  const required = child && config.safeguarding.requireModerationForChildren;
+type Moderation = 'passed' | 'flagged' | 'not-run';
+
+/** Optional provider moderation (Settings → Ember → Safeguarding). 'not-run': switched off, not usable now, or it failed. */
+async function moderate(state: AssistantState, config: EmberConfig, text: string, allowCloud: boolean): Promise<Moderation> {
   const id = config.safeguarding.providerModeration ? config.safeguarding.moderationProviderId : null;
   const row = id ? state.ember.provider(id) : null;
   // The message goes to the moderation provider, so it waits for the same agreement as any other model call.
   const usable = row && row.enabled && hasConsent(state.ember) && (row.location === 'local' || allowCloud) ? row : null;
   const adapter = usable ? state.providers.adapter(usable) : null;
-  if (!adapter?.moderate) return required ? CHECK_UNAVAILABLE : null;
+  if (!adapter?.moderate) return 'not-run';
   try {
     const result = await adapter.moderate(text, AbortSignal.timeout(15_000));
-    return result.flagged ? (child ? "That's not something I can help with. If something is worrying you, talk to a grown-up you trust." : "Sorry — that's not something I can help with.") : null;
+    return result.flagged ? 'flagged' : 'passed';
   } catch {
-    return required ? CHECK_UNAVAILABLE : null;
+    return 'not-run';
   }
 }
 
+const MODERATED_REPLY_CHILD = "That's not something I can help with. If something is worrying you, talk to a grown-up you trust.";
 const CHECK_UNAVAILABLE = "I can't chat right now because a safety check isn't available. I can still answer quick questions like \"what's on today?\" — or ask a grown-up.";
 
 const isAborted = (err: unknown, signal: AbortSignal): boolean =>
@@ -396,9 +429,12 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
 
   const progress: TurnResult = { text: '', actions: [] };
   let conversationId: ID | null = null;
-  const storeReply = (fallback: string): ChatMessage => {
+  let toolContext: ToolContext | null = null;
+  const storeReply = (fallback: string, composed = false): ChatMessage => {
     const text = progress.text.trim() || fallback;
-    const message = store.addMessage(conversationId as ID, 'assistant', text, progress.actions);
+    const message = store.addMessage(conversationId as ID, 'assistant', text, progress.actions, composed);
+    // A reply written with no household text in front of its author holds none when it is read back.
+    if (!composed && !toolContext?.readHousehold) store.setBare(message.id);
     store.touchConversation(conversationId as ID, previewFrom(text));
     app.bus.publish('assistant');
     return message;
@@ -419,12 +455,22 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     else held.push(event);
   };
   const releaseHeld = () => held.splice(0).forEach(emit);
-  /** A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. */
-  const replyWith = (text: string) => {
+  /** The person's message, once stored: held back from any AI until the checks have passed it. */
+  let asked: ID | null = null;
+  /**
+   * A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. `sent`
+   * says whether it and the message it answers go to an AI with later ones: yes, never, or once the moderation
+   * service has passed the message. `composed`: the words come from household records.
+   */
+  const replyWith = (text: string, sent: 'yes' | 'never' | 'once-checked' = 'yes', composed = false) => {
     ensureAudience();
     progress.text = text;
     emit({ type: 'delta', text });
-    emit({ type: 'done', message: storeReply(text) });
+    const message = storeReply(text, composed);
+    if (sent === 'never') store.setUnsent(message.id, true);
+    else if (sent === 'once-checked') [asked, message.id].forEach((id) => id && store.setWaiting(id));
+    else if (asked) store.setUnsent(asked, false);
+    emit({ type: 'done', message });
   };
 
   try {
@@ -432,6 +478,9 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     const conversation = existing ?? store.createConversation(memberId, titleFrom(body.message), previewFrom(body.message));
     conversationId = conversation.id;
     const userMessage = store.addMessage(conversation.id, 'user', body.message);
+    // Another turn in this chat may be reading the history while this message is still being checked.
+    store.setUnsent(userMessage.id, true);
+    asked = userMessage.id;
     store.touchConversation(conversation.id, previewFrom(body.message));
     app.bus.publish('assistant');
     emit({ type: 'start', conversationId: conversation.id, userMessage });
@@ -441,9 +490,43 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       if (access.child && me && ALERTING.has(why)) void alertGrownUps(app, me, conversation.id, why, state.now());
     };
 
+    /**
+     * Earlier messages before they go to a model, with the moderation service switched on: those answered without
+     * that check, and, for a cloud provider, any it has not seen, are checked now. One the check stops, or one that
+     * cannot be checked, is left out with the reply to it.
+     */
+    const onlyChecked = async (history: HistoryMessage[], current: ID, toCloud: boolean, allowCloud: boolean): Promise<HistoryMessage[]> => {
+      const kept: HistoryMessage[] = [];
+      let leftOut: 'held' | 'unchecked' | null = null;
+      let unavailable = false;
+      for (const message of history) {
+        if (message.role === 'user') {
+          leftOut = null;
+          if (!message.cleared && message.id !== current && (toCloud || message.waiting)) {
+            const screened = unavailable ? 'not-run' : await moderate(state, config, message.text, allowCloud);
+            ensureAudience();
+            if (screened === 'passed') store.setCleared(message.id);
+            else if (screened === 'flagged') {
+              leftOut = 'held';
+              ember.log('blocked', null, 'An earlier message was not sent to AI (moderation)');
+              flag(message.id, 'moderation');
+            } else {
+              leftOut = 'unchecked';
+              unavailable = true; // no waiting on the service once for every message
+            }
+          }
+        }
+        if (leftOut === 'held') store.setUnsent(message.id, true);
+        if (leftOut) continue;
+        if (message.waiting) store.setUnsent(message.id, false);
+        kept.push(message);
+      }
+      return kept;
+    };
+
     const settings = app.settings.get();
     const now = state.now();
-    const toolContext: ToolContext = toolContextFor(app, state, req, who);
+    toolContext = toolContextFor(app, state, req, who);
 
     // 0. Safeguarding, before anything else: locally, whichever provider is set up.
     const verdict = checkInput(body.message, safetyFor);
@@ -451,7 +534,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       // No content and no name: only that a check happened.
       ember.log('blocked', null, verdict.outcome === 'support' ? 'Ember replied with support information instead of AI' : 'A message was not sent to AI (safeguarding)');
       flag(userMessage.id, verdict.outcome === 'block' ? 'blocked' : 'support');
-      replyWith(replyFor(verdict, access.child));
+      replyWith(replyFor(verdict, access.child), 'never');
       return;
     }
 
@@ -461,12 +544,12 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       const builtIn = await answerBuiltIn(body.message, toolContext, now, personal.displayName);
       if (builtIn) {
         state.budget.recordBuiltIn(memberId, 'chat');
-        replyWith(builtIn.text);
+        replyWith(builtIn.text, 'yes', true);
         return;
       }
     }
     if (!aiEntitled) {
-      replyWith(PLUS_AI_MESSAGE);
+      replyWith(PLUS_AI_MESSAGE, 'once-checked');
       return;
     }
     // 2. A model, within the household's limits.
@@ -475,24 +558,39 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     await state.cloud?.currentModel();
     const chosen = route(state.providers, config, body.message, allowCloud);
     if (!chosen.calls.length) {
-      replyWith(!hasConsent(ember) ? CONSENT_MESSAGE : state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE);
+      replyWith(!hasConsent(ember) ? CONSENT_MESSAGE : state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE, 'once-checked');
       return;
     }
-    const moderation = await moderate(state, config, body.message, access.child, allowCloud);
-    if (moderation) {
+    const screened = await moderate(state, config, body.message, allowCloud);
+    // For a child, when the admin requires it, chat with AI stops if moderation cannot run: built-in answers still work.
+    const unchecked = screened === 'not-run' && access.child && config.safeguarding.requireModerationForChildren;
+    if (screened === 'flagged' || unchecked) {
       ember.log('blocked', null, 'A message was not sent to AI (moderation)');
       flag(userMessage.id, 'moderation');
-      replyWith(moderation);
+      replyWith(unchecked ? CHECK_UNAVAILABLE : access.child ? MODERATED_REPLY_CHILD : REFUSAL_TEXT, 'never');
       return;
     }
+    if (screened === 'passed') store.setCleared(userMessage.id);
     const refused = state.budget.checkMessage(config, memberId, access.dailyMessages);
     if (refused) {
       ember.log('budget', memberId, refused.code === 'messages' ? 'Household daily AI messages reached' : 'Member daily AI messages reached');
-      replyWith(refused.message);
+      replyWith(refused.message, screened === 'passed' ? 'yes' : 'once-checked');
       return;
     }
+    store.setUnsent(userMessage.id, false); // checked: part of the history from here on
     if (verdict.outcome === 'care') flag(userMessage.id, 'care');
     const historyLimit = Math.min(HISTORY_MESSAGES, Math.max(2, config.limits.maxConversationMessages));
+    let history = store.recentMessages(conversation.id, historyLimit);
+    const { providerModeration, moderationProviderId } = config.safeguarding;
+    if (providerModeration && moderationProviderId) {
+      history = await onlyChecked(history, userMessage.id, chosen.calls.some((c) => c.row.location === 'cloud'), allowCloud);
+    }
+    const notes = memoryOn(config, personal, access.child) ? memoryContext(ember.memories({ memberId, includeHousehold: true }), memberId) : '';
+    const sending = fromFirstQuestion(history);
+    // Only this message: words typed earlier in the chat may have been for something private.
+    toolContext.said = [body.message];
+    // What the model is given that somebody else may have written: a reply made with household text, or the notes.
+    toolContext.readHousehold = notes !== '' || sending.some((m) => m.role === 'assistant' && !m.bare);
 
     await runTurn({
       app,
@@ -505,14 +603,15 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       contextSystem: [
         buildContext({ settings, members: app.listMembers(), me, now, shareDietary: dietarySharers(app, ember).size > 0 }),
         access.child ? '' : styleContext(personal),
-        memoryOn(config, personal, access.child) ? memoryContext(ember.memories({ memberId, includeHousehold: true }), memberId) : '',
+        notes,
         verdict.outcome === 'care' ? careNote(access.child) : '',
       ]
         .filter(Boolean)
         .join('\n\n'),
       conversationId: conversation.id,
       output,
-      messages: toNeutral(store.recentMessages(conversation.id, historyLimit)),
+      messages: toNeutral(history, toolContext.policy!),
+      sentToCloud: () => history.forEach((m) => m.role === 'user' && store.setCleared(m.id)),
       toolContext,
       signal: abort.signal,
       emit: emitFromTool,

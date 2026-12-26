@@ -1,11 +1,12 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { Offer } from '@homewick/shared';
 import { formatMoney } from '../format';
+import { formatStored } from '../../../lib/storedDate';
 
 export { formatMoney };
 
-const day = (iso: string) => format(parseISO(iso), 'EEE d MMM');
-export const dayYear = (iso: string) => format(parseISO(iso), 'd MMM yyyy');
+const day = (iso: string) => formatStored(iso, 'EEE d MMM');
+export const dayYear = (iso: string) => formatStored(iso, 'd MMM yyyy');
 
 export function dateRange(a: string, b: string | null): string {
   if (!b || b === a) return day(a);

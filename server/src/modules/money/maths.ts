@@ -5,6 +5,7 @@
  * (two decimals) at the edge, so sums never drift by fractions of a penny.
  */
 import type { CostFrequency, SavingsGoalStatus, IsoDate } from '@homewick/shared';
+import { LAST_CALENDAR_DAY } from '../../core/util.js';
 
 /* ─────────────────────────────────── Pence ─────────────────────────────────── */
 
@@ -140,7 +141,9 @@ const STEP_MONTHS: Partial<Record<CostFrequency, number>> = { monthly: 1, quarte
 export function occurrences(s: Schedule, from: IsoDate, to: IsoDate): IsoDate[] {
   if (s.start && s.frequency !== 'one-off' && s.start > from) from = s.start;
   if (!s.anchor || to < from) return [];
-  const last = s.endsOn && s.endsOn < to ? s.endsOn : to;
+  let last = s.endsOn && s.endsOn < to ? s.endsOn : to;
+  // Dates are compared as text (four-digit years), so the walk stops at the years Homewick keeps.
+  if (last > LAST_CALENDAR_DAY) last = LAST_CALENDAR_DAY;
   if (last < from) return [];
   if (s.frequency === 'one-off') return s.anchor >= from && s.anchor <= last ? [s.anchor] : [];
 

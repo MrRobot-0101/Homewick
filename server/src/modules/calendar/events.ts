@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type EventPlace, type GroupBooking, type ID } from '@homewick/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
 import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
-import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
+import { ID_FORM, badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {
   BIRTHDAY_PREFIX,
   birthdayEvent,
@@ -18,12 +18,12 @@ import {
   startFloatOf,
   zoneOf,
 } from './occurrences.js';
-import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, normaliseRule, shiftUntilTime, truncateBefore } from './recurrence.js';
+import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, normaliseRule, shiftUntilTime, truncateBefore, withReadBudget } from './recurrence.js';
 import { calendarHooks, type LocalEventChange } from './hooks.js';
 import { calendarPlatform } from './platform.js';
 import { MAX_TOTAL_PENCE, costSplitSchema, resolveSplit, rowsOf, toPence, toPounds, viewSplit } from '../guests/shares.js';
 import { publicEvent, roundCoordinate, type EventRecord, type Store } from './store.js';
-import { isValidIsoDate, parseInstant, parseRange, toIso } from './time.js';
+import { isValidIsoDate, parseInstant, parseRange, toIso, type Range } from './time.js';
 
 /* ───────────────────────────── Validation ───────────────────────────── */
 
@@ -65,7 +65,7 @@ const eventShape = {
   end: z.string().min(1).max(40),
   rrule: z.string().max(500).nullable(),
   reminders: z.array(z.number().int().min(0).max(525_600)).max(10),
-  albumId: z.string().min(1).max(64).nullable(),
+  albumId: z.string().max(64).regex(ID_FORM, 'That is not an album id').nullable(),
   place: placeSchema.nullable(),
   guestIds: z.array(z.string().min(1).max(64)).max(50, 'You can add up to 50 guests to one event'),
   booking: bookingSchema.nullable(),
@@ -123,6 +123,11 @@ export interface CalendarCore {
   /** All occurrences overlapping a range, sorted; optional member/category filters. */
   occurrences(from: string, to: string, opts?: { memberId?: string; categoryId?: string; clamp?: boolean }): EventOccurrence[];
 }
+
+/** The most dates one read of the calendar builds: far more than a very busy family's year. */
+export const MAX_OCCURRENCES_PER_READ = 25_000;
+/** …and about the most text they may carry between them. */
+const MAX_TEXT_PER_READ = 32_000_000;
 
 export function registerEvents(app: FastifyInstance, store: Store): CalendarCore {
   const tz = (): string => app.settings.get().timezone;
@@ -190,7 +195,13 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const known = new Set(app.listMembers().map((m) => m.id));
     return events.map((e) => (e.memberIds.every((id) => known.has(id)) ? e : { ...e, memberIds: e.memberIds.filter((id) => known.has(id)) }));
   }
-  const present = (e: EventRecord): CalendarEvent => liveMembers([publicEvent(e)])[0];
+  /** Events are read by the whole family, so a link to a private album is not sent (the photos module's table). */
+  function sharedAlbums<T extends { albumId: ID | null }>(events: T[]): T[] {
+    if (events.every((e) => e.albumId === null)) return events;
+    const secret = new Set((app.db.prepare('SELECT id FROM albums WHERE private = 1').all() as { id: string }[]).map((a) => a.id));
+    return events.map((e) => (e.albumId !== null && secret.has(e.albumId) ? { ...e, albumId: null } : e));
+  }
+  const present = (e: EventRecord): CalendarEvent => sharedAlbums(liveMembers([publicEvent(e)]))[0];
 
   function checkGuests(ids: ID[]): ID[] {
     const wanted = uniq(ids);
@@ -297,10 +308,10 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     if (!e.rrule) return true;
     const household = tz();
     const startFloat = startFloatOf(e, household);
-    const last = lastOccurrence(e.rrule, startFloat);
+    const last = lastOccurrence(e.rrule, startFloat, e.countBound);
     if (last === null) return true;
     const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
-    return expand(e.rrule, startFloat, startFloat, last).some((f) => !excluded.has(f));
+    return expand(e.rrule, startFloat, startFloat, last, undefined, e.countBound).some((f) => !excluded.has(f));
   }
 
   type Scope =
@@ -320,7 +331,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       // "This and following" from the first live date is simply the whole series.
       const startFloat = startFloatOf(e, household);
       const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
-      const anyBefore = expand(e.rrule, startFloat, startFloat, occurrence.float - 1).some((f) => !excluded.has(f));
+      const anyBefore = expand(e.rrule, startFloat, startFloat, occurrence.float - 1, undefined, e.countBound).some((f) => !excluded.has(f));
       if (!anyBefore) return { kind: 'all' };
     }
     return { kind: scope, occurrence };
@@ -397,20 +408,40 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
 
   /* ─────────────────────────────── Queries ──────────────────────────── */
 
+  /**
+   * The occurrences of `events` in the range, up to the limits of one read (the rest are left out). Events made in
+   * Homewick go first, then those brought in from a file or Google, then subscribed calendars, one-offs before repeats
+   * in each, so that a calendar from elsewhere with very many dates does not crowd out the family's own.
+   */
+  function occurrencesWithin(events: EventRecord[], range: Range, household: string): EventOccurrence[] {
+    const rank = (e: EventRecord): number => (e.feedId ? 4 : e.uid ? 2 : 0) + (e.rrule ? 1 : 0);
+    const out: EventOccurrence[] = [];
+    let text = MAX_TEXT_PER_READ;
+    withReadBudget(() => {
+      for (const e of [...events].sort((a, b) => rank(a) - rank(b))) {
+        const left = MAX_OCCURRENCES_PER_READ - out.length;
+        if (left <= 0 || text <= 0) return;
+        // Every date is sent with the event's words and excluded dates, so long ones allow fewer.
+        const size = e.title.length + e.description.length + e.location.length + e.exdates.length * 27;
+        const some = occurrencesOf(e, range, household, Math.min(left, Math.ceil(text / Math.max(1, size))));
+        for (const o of some) out.push(o);
+        text -= size * some.length;
+      }
+    });
+    return out;
+  }
+
   function occurrences(from: string, to: string, opts: { memberId?: string; categoryId?: string; clamp?: boolean } = {}): EventOccurrence[] {
     const household = tz();
     const range = parseRange(household, from, to, opts.clamp ?? false);
-    let list: EventOccurrence[] = [];
-    for (const e of store.eventsInWindow(range.fromMs, range.toMs)) {
-      if (opts.categoryId && e.categoryId !== opts.categoryId) continue;
-      list.push(...occurrencesOf(e, range, household));
-    }
+    const stored = store.eventsInWindow(range.fromMs, range.toMs);
+    let list = occurrencesWithin(opts.categoryId ? stored.filter((e) => e.categoryId === opts.categoryId) : stored, range, household);
     const members = app.listMembers();
     if (members.some((m) => m.birthday)) {
       const birthdayCategory = store.birthdayCategoryId();
       if (!opts.categoryId || opts.categoryId === birthdayCategory) list.push(...birthdayOccurrences(members, birthdayCategory, range));
     }
-    list = liveMembers(list);
+    list = sharedAlbums(liveMembers(list));
     // An event with nobody named on it is for the whole family, so it matches any member.
     if (opts.memberId) list = list.filter((o) => o.memberIds.length === 0 || o.memberIds.includes(opts.memberId!));
     return sortOccurrences(list, household);

@@ -22,6 +22,7 @@ import type {
   TravelMode,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 export const keys = {
   prefs: ['locations', 'prefs'] as const,
@@ -56,21 +57,33 @@ export function useLocationPrefs(enabled = true) {
 
 export function useSaveLocationPrefs() {
   const qc = useQueryClient();
+  // While a later change is still to be sent, an earlier answer is already out of date.
+  const last = () => qc.isMutating({ mutationKey: keys.prefs }) === 1;
   return useMutation({
+    mutationKey: keys.prefs,
+    // One at a time, in the order they were tapped.
+    scope: { id: 'location-prefs' },
     mutationFn: (patch: LocationPrefsInput) => api.put<LocationPrefs>('/api/location/prefs', patch),
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: keys.prefs });
       const previous = qc.getQueryData<LocationPrefs>(keys.prefs);
       // Pausing and who-receives-it are worked out by the server; only the plain choices show at once.
-      const { pauseMinutes: _pause, ...plain } = patch;
-      qc.setQueryData<LocationPrefs>(keys.prefs, { ...(previous ?? DEFAULT_PREFS), ...plain });
+      const { pauseMinutes: _pause, chosen, forMember: _member, ...plain } = patch;
+      const next: LocationPrefs = { ...(previous ?? DEFAULT_PREFS), ...plain };
+      if (chosen) {
+        const others = (next.shareWithMemberIds ?? []).filter((id) => id !== chosen.id);
+        next.shareWithMemberIds = chosen.on ? [...others, chosen.id] : others;
+      }
+      qc.setQueryData<LocationPrefs>(keys.prefs, next);
       return { previous };
     },
     onError: (_err, _patch, ctx) => {
-      if (ctx?.previous) qc.setQueryData(keys.prefs, ctx.previous);
+      if (ctx?.previous && last()) qc.setQueryData(keys.prefs, ctx.previous);
     },
-    onSuccess: (data) => qc.setQueryData(keys.prefs, data),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['locations'] }),
+    onSuccess: (data) => {
+      if (last()) qc.setQueryData(keys.prefs, data);
+    },
+    onSettled: () => (last() ? qc.invalidateQueries({ queryKey: ['locations'] }) : undefined),
   });
 }
 
@@ -100,7 +113,7 @@ export function useChildSharing(enabled = true) {
 export function useSetChildSharing() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { memberId: string; sharing: boolean }) => api.put<ChildLocationSharing[]>(`/api/location/children/${encodeURIComponent(v.memberId)}`, { sharing: v.sharing }),
+    mutationFn: (v: { memberId: string; sharing: boolean }) => api.put<ChildLocationSharing[]>(`/api/location/children/${pathId(v.memberId)}`, { sharing: v.sharing }),
     onSuccess: (data) => {
       qc.setQueryData(keys.children, data);
       qc.invalidateQueries({ queryKey: ['locations'] });
@@ -139,7 +152,7 @@ export function usePlaces() {
 export function useSavePlace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: ID | null; input: PlaceInput }) => (id ? api.patch<Place>(`/api/places/${id}`, input) : api.post<Place>('/api/places', input)),
+    mutationFn: ({ id, input }: { id: ID | null; input: PlaceInput }) => (id ? api.patch<Place>(`/api/places/${pathId(id)}`, input) : api.post<Place>('/api/places', input)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['places'] });
       qc.invalidateQueries({ queryKey: ['locations'] });
@@ -150,7 +163,7 @@ export function useSavePlace() {
 export function useDeletePlace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/places/${id}`),
+    mutationFn: (id: ID) => api.delete(`/api/places/${pathId(id)}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['places'] });
       qc.invalidateQueries({ queryKey: ['locations'] });
@@ -177,7 +190,7 @@ export function useCreatePlaceReminder() {
 export function useUpdatePlaceReminder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: ID; patch: Partial<PlaceReminderInput> }) => api.patch<PlaceReminder>(`/api/place-reminders/${id}`, patch),
+    mutationFn: ({ id, patch }: { id: ID; patch: Partial<PlaceReminderInput> }) => api.patch<PlaceReminder>(`/api/place-reminders/${pathId(id)}`, patch),
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: keys.reminders });
       const previous = qc.getQueryData<PlaceReminder[]>(keys.reminders);
@@ -194,7 +207,7 @@ export function useUpdatePlaceReminder() {
 export function useDeletePlaceReminder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/place-reminders/${id}`),
+    mutationFn: (id: ID) => api.delete(`/api/place-reminders/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: keys.reminders });
       const previous = qc.getQueryData<PlaceReminder[]>(keys.reminders);

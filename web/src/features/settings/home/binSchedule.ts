@@ -2,6 +2,7 @@ import { RRule } from 'rrule';
 import { addDays, parseISO } from 'date-fns';
 import type { Bin, IsoDate } from '@homewick/shared';
 import { toIso } from './util';
+import { datesBetween } from '../../../lib/repeats';
 
 export type WeekdayCode = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 export type WeekInterval = 1 | 2 | 3 | 4;
@@ -104,12 +105,7 @@ export function scheduledDates(bin: Pick<Bin, 'rrule' | 'startDate'>, from: IsoD
     const rule = new RRule({ ...options, dtstart: utcDay(bin.startDate) });
     const start = utcDay(from);
     const horizon = new Date(start.getTime() + 366 * 86_400_000);
-    const out: IsoDate[] = [];
-    rule.between(start, horizon, true, (d) => {
-      out.push(d.toISOString().slice(0, 10));
-      return out.length < limit;
-    });
-    return out.slice(0, limit);
+    return datesBetween(rule, start, horizon, (_d, found) => found < limit).map((d) => d.toISOString().slice(0, 10));
   } catch {
     return [];
   }

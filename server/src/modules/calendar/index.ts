@@ -19,6 +19,9 @@ import { registerFeeds } from './feeds.js';
 import { calendarHooks } from './hooks.js';
 import { migrations } from './store.js';
 
+const HOUR = 3_600_000;
+const PAUSE_MS = 100;
+
 const mod: HomewickModule = {
   name: 'calendar',
   migrations,
@@ -26,6 +29,21 @@ const mod: HomewickModule = {
     const { store } = calendarHooks(app);
     registerEvents(app, store);
     registerFeeds(app, store);
+    // Repeats saved before their end was kept (or worked out in another time zone) are gone through in short steps,
+    // with a pause between them so that everyone else is served. Never part of starting up.
+    app.scheduler.every(
+      'calendar-repeat-ends',
+      HOUR,
+      async () => {
+        for (;;) {
+          const began = Date.now();
+          if (!app.db.open || !store.workOutCountEnds(app.settings.get().timezone)) return;
+          // Never busy for more than half the time.
+          await new Promise((resolve) => setTimeout(resolve, Math.max(PAUSE_MS, Date.now() - began)).unref());
+        }
+      },
+      { runAtStart: true },
+    );
   },
 };
 

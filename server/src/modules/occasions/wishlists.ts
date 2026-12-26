@@ -74,7 +74,16 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     remove: db.prepare('DELETE FROM occasions_wishlist WHERE id = ?'),
     claimedFrom: db.prepare('SELECT id FROM occasions_gifts WHERE wishlist_item_id = ?'),
     relink: db.prepare('UPDATE occasions_gifts SET wishlist_item_id = ? WHERE id = ? AND wishlist_item_id IS NULL'),
+    ownSay: db.prepare('SELECT 1 FROM occasions_wishlist_own_say WHERE member_id = ?'),
+    addOwnSay: db.prepare('INSERT OR REPLACE INTO occasions_wishlist_own_say (member_id, created_at) VALUES (?, ?)'),
+    dropOwnSay: db.prepare('DELETE FROM occasions_wishlist_own_say WHERE member_id = ?'),
   };
+
+  app.services.members?.onRoleChanged?.((memberId, { from, to }) => {
+    if ((from === 'child') === (to === 'child')) return;
+    if (to === 'child' && app.services.members?.isFormerGrownUp?.(memberId)) q.addOwnSay.run(memberId, nowIso());
+    else q.dropOwnSay.run(memberId);
+  });
 
   /** "Jo's wishlist" / "her own wishlist" for activity lines. Wishlist items are for everyone to see, so the line is too. */
   function record(action: string, item: WishRow, actor: Actor, actorId: ID | null): void {
@@ -89,11 +98,11 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     activity(app, { action, recordType: WISH_TRASH, recordId: item.id, summary: words[action] ?? `${by} changed “${item.title}” on ${whose}`, url: '/occasions/wishlists', actor });
   }
 
-  /** People keep their own list; an adult can also keep a child's for them. */
+  /** People keep their own list; an adult can also keep a child's for them, unless the child is a former grown-up. */
   function canEdit(ownerId: ID, viewer: Viewer): boolean {
     if (!viewer.memberId) return false;
     if (ownerId === viewer.memberId) return true;
-    return viewer.isAdult && app.listMembers().find((m) => m.id === ownerId)?.role === 'child';
+    return viewer.isAdult && app.listMembers().find((m) => m.id === ownerId)?.role === 'child' && !q.ownSay.get(ownerId);
   }
 
   /** Claims per item, built ONLY from presents the viewer may see — so never for the owner of the list. */

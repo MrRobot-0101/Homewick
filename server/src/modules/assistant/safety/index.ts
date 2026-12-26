@@ -134,7 +134,13 @@ export const DATA_CLOSE = 'HOMEWICK_DATA>>>';
  * (the system prompt says so). Any copy of the markers inside the text is removed so it cannot close the block early.
  */
 export function wrapData(content: string): string {
-  const inner = content.split(DATA_OPEN).join('').split(DATA_CLOSE).join('');
+  let inner = content;
+  let before: string;
+  // Repeated until none is left.
+  do {
+    before = inner;
+    inner = before.split(DATA_OPEN).join('').split(DATA_CLOSE).join('');
+  } while (inner !== before);
   return `${DATA_OPEN}\n${inner}\n${DATA_CLOSE}`;
 }
 

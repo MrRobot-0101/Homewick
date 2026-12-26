@@ -306,14 +306,19 @@ export async function fetchTicketmasterEvents(q: TicketmasterQuery): Promise<Tic
   const ctx: MapContext = { timezone: q.timezone, origin: { latitude: q.latitude, longitude: q.longitude } };
   const raw: TmEvent[] = [];
   const first = await fetchPage(q, 0);
-  raw.push(...(first._embedded?.events ?? []));
   const totalPages = Math.max(1, Number(first.page?.totalPages) || 1);
   let complete = totalPages <= MAX_PAGES;
+  /** No more than a page's worth from one answer. A longer one marks the window as partial. */
+  const take = (events: TmEvent[]) => {
+    if (events.length > PAGE_SIZE) complete = false;
+    raw.push(...events.slice(0, PAGE_SIZE));
+  };
+  take(first._embedded?.events ?? []);
   for (let page = 1; page < Math.min(totalPages, MAX_PAGES); page++) {
     try {
       const next = await fetchPage(q, page);
       const events = next._embedded?.events ?? [];
-      raw.push(...events);
+      take(events);
       if (events.length < PAGE_SIZE) break;
     } catch {
       // Keep what we have; the window is simply marked as partial.

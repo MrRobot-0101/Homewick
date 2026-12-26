@@ -41,8 +41,9 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import type { BackupRestore } from '@homewick/shared';
+import { migrations as gcalMigrations } from '../modules/gcal/store.js';
 import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
-import { DamagedFile, decryptTo, ENC, readProtectedHeader, readProtection, unlock, type Protection } from './backup-protection.js';
+import { DamagedFile, decryptTo, ENC, noteProtected, protectedNames, readProtectedHeader, readProtection, unlock, type Protection } from './backup-protection.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
 import { compareVersions } from './upgrade.js';
@@ -60,20 +61,19 @@ export const BACKUP_NAME = /^(homewick|hearth)-backup-\d{4}-\d{2}-\d{2}-\d{6}(-\
 const HISTORY_KEEP = 50;
 const DB_SIDE = ['-wal', '-shm', '-journal'];
 
-/** Tables copied back from the household as it was before the restore. */
-const PRESERVED_TABLES = [
-  'licence_state',
-  'licence_tokens',
+/** Tables that say who and what may get in. Every restore keeps them as they are now (also core/restore-files.ts, by hand). */
+export const ACCESS_TABLES = [
   'display_links',
   'devices',
+  'auth_device_members',
   'invites',
-  'backup_settings',
-  'backup_runs',
-  'backup_restore_tests',
   'discover_feed_tokens',
   // Wrong-PIN counts: a restore is not a way to get a fresh set of guesses.
   'auth_pin_limits',
 ] as const;
+
+/** Tables copied back from the household as it was before the restore. */
+const PRESERVED_TABLES = ['licence_state', 'licence_tokens', 'backup_settings', 'backup_runs', 'backup_restore_tests', ...ACCESS_TABLES] as const;
 
 export const restoreRoot = (dataDir: string) => path.join(dataDir, 'restore');
 
@@ -200,6 +200,23 @@ async function noRoom(dataDir: string, need: number): Promise<string | null> {
 }
 
 /**
+ * A restored database holds tables and indexes, and whatever else the migrations themselves make, word for word.
+ * These are the names of anything more. A test checks that a new household's database has none.
+ */
+export function unknownSchema(db: Database.Database): string[] {
+  const rows = db
+    .prepare(
+      `SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND sql != ''
+         AND NOT (type = 'table' AND sql LIKE 'CREATE TABLE %')
+         AND NOT (type = 'index' AND (sql LIKE 'CREATE INDEX %' OR sql LIKE 'CREATE UNIQUE INDEX %'))`,
+    )
+    .all() as { name: string; sql: string }[];
+  return rows.filter((r) => !gcalMigrations.some((m) => m.sql.includes(r.sql))).map((r) => r.name);
+}
+
+export const NOT_ONLY_DATA = "That backup's database holds something Homewick never puts there, so it isn't safe to restore.";
+
+/**
  * Can this backup be restored by this server? It must verify, hold nothing but plain files where Homewick keeps
  * them, come from this version of Homewick or an older one (no migration this server does not know), fit on the disk
  * beside the data there is now (`dataDir`), which must be all on one disk, and, when `memberId` is given, contain that person, so whoever restores
@@ -219,6 +236,7 @@ export async function checkRestorable(backupPath: string, knownMigrations: Itera
 
     const copy = new Database(path.join(backupPath, backupDbFile(manifest)), { readonly: true, fileMustExist: true });
     try {
+      if (unknownSchema(copy).length) return { ok: false, message: NOT_ONLY_DATA };
       // What the database itself says counts, not only what the manifest says about it.
       const known = new Set(knownMigrations);
       const applied = (copy.prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
@@ -470,6 +488,8 @@ async function applyRestore(opts: ApplyOptions): Promise<AppliedRestore | null> 
     try {
       const integrity = copy.pragma('integrity_check', { simple: true });
       if (integrity !== 'ok') throw new Error('the restored database failed its integrity check');
+      // Looked at again in the copy that will be opened, before anything is written to it.
+      if (unknownSchema(copy).length) throw new Error(NOT_ONLY_DATA);
     } finally {
       copy.close();
     }
@@ -519,35 +539,290 @@ const columns = (db: Database.Database, schema: 'main' | 'prev', table: string):
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
+/** Someone whose role is a child's on one side of a restore and a grown-up's on the other. `child`: a child now. */
+interface Switched {
+  id: string;
+  child: number;
+  /** In the backup: whether they had a PIN or were signed in. */
+  used: number;
+}
+
+/** Where areas note that someone was a grown-up before being made a child: the table and its date. */
+const CHILD_NOTES = [
+  ['location_own_say', 'created_at'],
+  ['assistant_kept_private', 'until'],
+  ['discover_kept_private', 'until'],
+  ['occasions_wishlist_own_say', 'created_at'],
+] as const;
+
 /**
- * Once the restored database is open and up to date: copy back from the replaced household what a restore
- * never changes (see the top of this file), sign everyone out, and record the restore. Throws if it cannot,
- * and the caller then reverts.
+ * Roles are as they are now, so what a change between grown-up and child closed stays closed in the restored data:
+ * each area's note of it comes over as it is now. Someone who is a child now but a grown-up in the backup gets a
+ * grown-up's own say only if they are a former grown-up (core/auth.ts). Where the household being replaced has no
+ * history of them at all, that is decided from the backup: a grown-up with a PIN or signed in there. Within
+ * keepAccess, with `prev` attached.
  */
-export function finishRestore(db: Database.Database, applied: AppliedRestore): void {
-  const prevDb = path.join(applied.rollback, rollbackDb(applied.rollback));
-  if (!present(prevDb)) throw new Error('the previous database is missing from the rollback folder');
+function keepRoleChanges(db: Database.Database, switched: Switched[]): void {
+  const has = (schema: 'main' | 'prev', table: string) => columns(db, schema, table).length > 0;
+  const now = nowIso();
+  const made = switched.filter((s) => s.child).map((s) => s.id);
+  // A database a restore by hand leaves as an older release made it has no history of roles.
+  const history = columns(db, 'main', 'members').includes('grown_up_since') ? db.prepare('SELECT was_grown_up_at AS was, grown_up_since AS since FROM main.members WHERE id = ?') : null;
+  const former = switched
+    .filter((s) => {
+      if (!s.child) return false;
+      const h = (history?.get(s.id) ?? { was: null, since: null }) as { was: string | null; since: string | null };
+      return h.was !== null || (h.since === null && s.used === 1);
+    })
+    .map((s) => s.id);
+  /** Nobody who was a child here before being a grown-up: everything made before now is from that time. */
+  const always = columns(db, 'main', 'member_grown_up_times').length ? db.prepare("SELECT 1 FROM main.member_grown_up_times WHERE member_id = ? AND since = ''") : null;
+  const fromStart = (id: string): boolean => ((history?.get(id) as { since: string | null } | undefined)?.since ?? null) === null || always?.get(id) !== undefined;
+
+  // Location sharing agreed under another role does not come back, nor does the position.
+  const stop = new Set(switched.map((s) => s.id));
+  if (has('main', 'location_own_say') && has('prev', 'location_own_say')) {
+    const since = db.prepare('SELECT member_id AS id FROM prev.location_own_say WHERE member_id IN (SELECT id FROM main.members) AND member_id NOT IN (SELECT member_id FROM main.location_own_say)').all();
+    for (const r of since as { id: string }[]) stop.add(r.id);
+  }
+  // The times each person was a grown-up: those of the household being replaced join those of the backup.
+  if (has('main', 'member_grown_up_times') && has('prev', 'member_grown_up_times')) {
+    const since = db.prepare('SELECT member_id AS id FROM (SELECT member_id, since, until FROM prev.member_grown_up_times EXCEPT SELECT member_id, since, until FROM main.member_grown_up_times) WHERE member_id IN (SELECT id FROM main.members)').all();
+    for (const r of since as { id: string }[]) stop.add(r.id);
+    db.exec('INSERT OR IGNORE INTO main.member_grown_up_times (member_id, since, until) SELECT member_id, since, until FROM prev.member_grown_up_times WHERE member_id IN (SELECT id FROM main.members)');
+  }
+  for (const id of stop) {
+    if (has('main', 'location_prefs')) db.prepare('UPDATE main.location_prefs SET sharing = 0 WHERE member_id = ?').run(id);
+    if (has('main', 'location_last')) db.prepare('DELETE FROM main.location_last WHERE member_id = ?').run(id);
+  }
+
+  for (const [table, date] of CHILD_NOTES) {
+    if (!has('main', table)) continue;
+    if (has('prev', table)) db.exec(`INSERT OR REPLACE INTO main.${table} (member_id, ${date}) SELECT member_id, ${date} FROM prev.${table} WHERE member_id IN (SELECT id FROM main.members)`);
+    const add = db.prepare(`INSERT OR IGNORE INTO main.${table} (member_id, ${date}) VALUES (?, ?)`);
+    // Chats and what was learned from before a change are kept back only for someone who was a grown-up from the start
+    // (otherwise the grown-up times say what is); the rest are a former grown-up's own say.
+    const ids = table === 'discover_kept_private' ? made.filter(fromStart) : table === 'assistant_kept_private' ? former.filter(fromStart) : former;
+    for (const id of ids) add.run(id, now);
+  }
+
+  // Medicines kept private: those that are now, and a grown-up's in the backup for a former grown-up.
+  if (columns(db, 'main', 'medicines_people').includes('kept_private')) {
+    const theirs = db.prepare('SELECT 1 FROM main.medicines WHERE member_id = ?');
+    const ids = new Set(former.filter((id) => fromStart(id) && theirs.get(id)));
+    if (columns(db, 'prev', 'medicines_people').includes('kept_private')) {
+      const kept = db.prepare('SELECT member_id AS id FROM prev.medicines_people WHERE kept_private = 1 AND member_id IN (SELECT id FROM main.members)').all();
+      for (const r of kept as { id: string }[]) ids.add(r.id);
+    }
+    const keep = db.prepare('INSERT INTO main.medicines_people (member_id, kept_private, updated_at) VALUES (?, 1, ?) ON CONFLICT(member_id) DO UPDATE SET kept_private = 1');
+    for (const id of ids) keep.run(id, now);
+  }
+
+  // Smart home: who keeps their own say over which Home Assistant person they are (a list under one key).
+  if (has('main', 'smarthome_kv')) {
+    const list = (schema: 'main' | 'prev'): string[] => {
+      if (!has(schema, 'smarthome_kv')) return [];
+      const row = db.prepare(`SELECT value FROM ${schema}.smarthome_kv WHERE key = 'formerGrownUps'`).get() as { value: string } | undefined;
+      try {
+        const ids = JSON.parse(row?.value ?? '[]') as unknown;
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+      } catch {
+        return [];
+      }
+    };
+    const ids = [...new Set([...list('main'), ...list('prev'), ...former])];
+    if (ids.length) {
+      db.prepare("INSERT INTO main.smarthome_kv (key, value, updated_at) VALUES ('formerGrownUps', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(
+        JSON.stringify(ids),
+        now,
+      );
+    }
+  }
+}
+
+const parsed = <T>(value: string | undefined, otherwise: T): T => {
+  try {
+    return (JSON.parse(value ?? 'null') as T | null) ?? otherwise;
+  } catch {
+    return otherwise;
+  }
+};
+
+/**
+ * What has been switched off or withdrawn stays so: for each person who is in both, location sharing, showing whether
+ * they are home, and consents are never more on in the restored data than they are now. Who receives a location is as
+ * it is now. People who are not here now stay as in the backup. Within a transaction, with `prev` attached.
+ */
+function keepWithdrawals(db: Database.Database): void {
+  /** The table is in both, with this column if one is named. */
+  const has = (table: string, column?: string) =>
+    (['main', 'prev'] as const).every((s) => {
+      const all = columns(db, s, table);
+      return column ? all.includes(column) : all.length > 0;
+    });
+  const here = db.prepare('SELECT m.id, p.role FROM main.members m JOIN prev.members p ON p.id = m.id').all() as { id: string; role: string }[];
+
+  if (has('location_prefs')) {
+    const mine = columns(db, 'main', 'location_prefs');
+    const audience = ['share_with', 'share_with_member_ids', 'show_on_display', 'visible_to_family', 'paused_until'];
+    const before = db.prepare('SELECT * FROM prev.location_prefs WHERE member_id = ?');
+    const position = columns(db, 'prev', 'location_last').length ? db.prepare('SELECT 1 FROM prev.location_last WHERE member_id = ?') : null;
+    for (const { id } of here) {
+      const p = before.get(id) as Record<string, unknown> | undefined;
+      const on = p?.sharing === 1;
+      if (!on) db.prepare('UPDATE main.location_prefs SET sharing = 0 WHERE member_id = ?').run(id);
+      if (p) {
+        for (const col of audience.filter((c) => c in p && mine.includes(c))) db.prepare(`UPDATE main.location_prefs SET ${q(col)} = ? WHERE member_id = ?`).run(p[col], id);
+        // A database without the choice of who receives it knows only "the family" or nobody.
+        if ('share_with' in p && !mine.includes('share_with') && p.share_with !== 'everyone') db.prepare('UPDATE main.location_prefs SET visible_to_family = 0 WHERE member_id = ?').run(id);
+      }
+      if (columns(db, 'main', 'location_last').length && !(on && position?.get(id))) db.prepare('DELETE FROM main.location_last WHERE member_id = ?').run(id);
+    }
+  }
+
+  // Opt-ins with a row for each person who has said yes.
+  for (const table of ['smarthome_presence_shown', 'discover_child_learning']) {
+    if (!has(table)) continue;
+    for (const { id } of here) {
+      if (!db.prepare(`SELECT 1 FROM prev.${table} WHERE member_id = ?`).get(id)) db.prepare(`DELETE FROM main.${table} WHERE member_id = ?`).run(id);
+    }
+  }
+
+  // Whoever looks after someone's medicines now: a carer taken off since does not come back.
+  if (has('medicines_people', 'carer_ids')) {
+    const carers = (schema: 'main' | 'prev', id: string): string[] => {
+      const ids = parsed<unknown>((db.prepare(`SELECT carer_ids AS ids FROM ${schema}.medicines_people WHERE member_id = ?`).get(id) as { ids: string } | undefined)?.ids, []);
+      return Array.isArray(ids) ? ids.filter((c): c is string => typeof c === 'string') : [];
+    };
+    for (const { id } of here) {
+      const then = carers('main', id);
+      const now = new Set(carers('prev', id));
+      if (then.some((c) => !now.has(c))) db.prepare('UPDATE main.medicines_people SET carer_ids = ? WHERE member_id = ?').run(JSON.stringify(then.filter((c) => now.has(c))), id);
+    }
+  }
+
+  // A child uses Ember only with a parent's approval.
+  if (has('ember_member_access', 'approved_by')) {
+    const approved = db.prepare('SELECT 1 FROM prev.ember_member_access WHERE member_id = ? AND enabled = 1 AND approved_by IS NOT NULL');
+    for (const { id, role } of here) {
+      if (role === 'child' && !approved.get(id)) db.prepare('UPDATE main.ember_member_access SET enabled = 0, approved_by = NULL, approved_at = NULL WHERE member_id = ?').run(id);
+    }
+  }
+
+  // The admin's agreement to Ember's privacy note, and each grown-up's own yes to sharing allergies and diets. With
+  // nobody in both, the other household has nothing to say about this one's.
+  if (here.length && has('ember_settings')) {
+    const value = (schema: 'main' | 'prev', key: string) => (db.prepare(`SELECT value FROM ${schema}.ember_settings WHERE key = ?`).get(key) as { value: string } | undefined)?.value;
+    const put = db.prepare('INSERT INTO main.ember_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    if (!parsed(value('prev', 'consent'), null)) {
+      db.prepare("DELETE FROM main.ember_settings WHERE key = 'consent'").run();
+      // So that an old backup is not taken for a household that has never been asked.
+      const asked = value('prev', 'consentChecked');
+      if (asked !== undefined) put.run('consentChecked', asked);
+    }
+    type Records = Record<string, { withdrawnAt?: string | null }>;
+    const now = parsed<Records>(value('prev', 'dietaryConsents'), {});
+    const then = parsed<Records>(value('main', 'dietaryConsents'), {});
+    for (const { id } of here) {
+      if (now[id] && !now[id].withdrawnAt) continue;
+      if (now[id]) then[id] = now[id];
+      else delete then[id];
+    }
+    if (value('main', 'dietaryConsents') !== undefined || Object.keys(then).length) put.run('dietaryConsents', JSON.stringify(then));
+  }
+}
+
+/** The names of backups made protected, in the household being replaced and in the restored one, are all kept. */
+function keepProtectedNames(db: Database.Database): void {
+  if (!columns(db, 'main', 'backup_settings').length || !columns(db, 'prev', 'backup_settings').length) return;
+  const row = db.prepare("SELECT value FROM prev.backup_settings WHERE key = 'protected-backups'").get() as { value: string } | undefined;
+  const names = parsed<string[]>(row?.value, []);
+  if (names.length || protectedNames(db).length) noteProtected(db, names);
+}
+
+/** Run `work` on `db` with the household it replaces attached as `prev`, all of it or, when it throws, none of it. */
+function withPrevious<T>(db: Database.Database, prevDb: string, work: () => T): T {
+  db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
+  db.pragma('foreign_keys = OFF');
+  try {
+    return db.transaction(work)();
+  } finally {
+    db.pragma('foreign_keys = ON');
+    db.prepare('DETACH DATABASE prev').run();
+  }
+}
+
+/** Only what has been switched off or withdrawn since (and the protected backups), where nothing else is taken over. */
+export function keepSwitchedOff(db: Database.Database, prevDb: string): void {
+  withPrevious(db, prevDb, () => {
+    keepWithdrawals(db);
+    keepProtectedNames(db);
+  });
+}
+
+/**
+ * Going back, by hand, to data an earlier restore put aside: it keeps its own people, PINs, roles and trusted devices.
+ * What has been taken away since stays away: removed devices, used or ended invite links, a calendar address or feed
+ * link that was replaced, and what was switched off.
+ */
+export function keepSinceSetAside(db: Database.Database, prevDb: string): void {
+  const now = nowIso();
+  withPrevious(db, prevDb, () => {
+    const both = (table: string) => columns(db, 'main', table).length > 0 && columns(db, 'prev', table).length > 0;
+    if (both('devices')) db.exec("UPDATE main.devices SET status = 'revoked', token_hash = NULL, request_hash = NULL, pair_code_hash = NULL WHERE id IN (SELECT id FROM prev.devices WHERE status = 'revoked')");
+    if (both('invites')) {
+      db.prepare('UPDATE main.invites SET expires_at = ? WHERE used_at IS NULL AND expires_at >= ? AND code NOT IN (SELECT code FROM prev.invites WHERE used_at IS NULL AND expires_at >= ?)').run(new Date(Date.now() - 1000).toISOString(), now, now);
+    }
+    if (both('calendar_meta')) {
+      db.exec(`DELETE FROM main.calendar_meta WHERE key = 'ical_token'`);
+      db.exec(`INSERT INTO main.calendar_meta (key, value) SELECT key, value FROM prev.calendar_meta WHERE key = 'ical_token'`);
+    }
+    if (both('discover_feed_tokens')) {
+      const shared = columns(db, 'main', 'discover_feed_tokens').filter((c) => columns(db, 'prev', 'discover_feed_tokens').includes(c)).map(q).join(', ');
+      db.exec('DELETE FROM main.discover_feed_tokens');
+      db.exec(`INSERT INTO main.discover_feed_tokens (${shared}) SELECT ${shared} FROM prev.discover_feed_tokens WHERE member_id IS NULL OR member_id IN (SELECT id FROM main.members)`);
+    }
+    keepWithdrawals(db);
+    keepProtectedNames(db);
+  });
+}
+
+/**
+ * Copy into `db`, a restored database, who and what may get in as it is in `prevDb`, the household being replaced:
+ * `tables`, everyone's PIN and role (and what a change of role closed), calendar feed addresses and the child-PIN
+ * rule. Sign everyone out. All of it or, when it throws, none of it. Returns the names of people in `db` who are not in `prevDb` (removed since).
+ */
+export function keepAccess(db: Database.Database, prevDb: string, tables: readonly string[]): string[] {
   db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
   db.pragma('foreign_keys = OFF');
   /** People who are in the backup but had since been removed. */
   const returned: string[] = [];
-  const keyThen = keyIdIn(db);
   // The key to backups that came with the restored copy is overwritten, not only unlinked (as in saveProtection).
   const secureDelete = db.pragma('secure_delete', { simple: true });
   db.pragma('secure_delete = ON');
   try {
     db.transaction(() => {
-      for (const table of PRESERVED_TABLES) {
+      for (const table of tables) {
         const now = columns(db, 'main', table);
         const before = new Set(columns(db, 'prev', table));
-        if (!now.length) continue;
+        // A household from before this table existed has nothing to say about it.
+        if (!now.length || !before.size) continue;
         db.exec(`DELETE FROM main.${q(table)}`);
         const shared = now.filter((c) => before.has(c));
         if (shared.length) db.exec(`INSERT INTO main.${q(table)} (${shared.map(q).join(', ')}) SELECT ${shared.map(q).join(', ')} FROM prev.${q(table)}`);
       }
       // Each person's PIN and role as they are now. People removed since the backup come back as they were then.
       const memberCols = new Set(columns(db, 'prev', 'members'));
-      for (const col of ['pin_hash', 'pin_status', 'role'].filter((c) => memberCols.has(c))) {
+      // Who is a child now and was a grown-up in the backup, or the other way round: read before roles change.
+      const switched = memberCols.has('role')
+        ? (db
+            .prepare(
+              `SELECT m.id, p.role = 'child' AS child, m.pin_hash IS NOT NULL${columns(db, 'main', 'sessions').length ? ' OR EXISTS (SELECT 1 FROM main.sessions s WHERE s.member_id = m.id)' : ''} AS used
+               FROM main.members m JOIN prev.members p ON p.id = m.id WHERE (m.role = 'child') <> (p.role = 'child')`,
+            )
+            .all() as Switched[])
+        : [];
+      for (const col of ['pin_hash', 'pin_status', 'role', 'was_grown_up_at', 'grown_up_since', 'used_as_grown_up_at'].filter((c) => memberCols.has(c) && columns(db, 'main', 'members').includes(c))) {
         db.exec(`UPDATE main.members SET ${q(col)} = (SELECT p.${q(col)} FROM prev.members p WHERE p.id = members.id) WHERE id IN (SELECT id FROM prev.members)`);
       }
       // Someone who has been removed from the household since the backup comes back with their records, but not
@@ -555,6 +830,9 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
       // (Settings → Family) if they are to sign in again, or removes them once more.
       returned.push(...(db.prepare('SELECT name FROM main.members WHERE id NOT IN (SELECT id FROM prev.members)').all() as { name: string }[]).map((r) => r.name));
       db.exec(`UPDATE main.members SET pin_hash = NULL, role = CASE WHEN role = 'admin' THEN 'adult' ELSE role END WHERE id NOT IN (SELECT id FROM prev.members)`);
+      keepRoleChanges(db, switched);
+      keepWithdrawals(db);
+      keepProtectedNames(db);
       // The family calendar's private address as it is now: one that was replaced or switched off stays that way.
       if (columns(db, 'main', 'calendar_meta').length) {
         db.exec(`DELETE FROM main.calendar_meta WHERE key = 'ical_token'`);
@@ -562,8 +840,12 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
       }
       // References to people who are not in the restored household.
       db.exec(`DELETE FROM main.invites WHERE member_id IS NOT NULL AND member_id NOT IN (SELECT id FROM main.members)`);
-      db.exec(`UPDATE main.devices SET requested_by = NULL WHERE requested_by IS NOT NULL AND requested_by NOT IN (SELECT id FROM main.members)`);
-      db.exec(`UPDATE main.devices SET decided_by = NULL WHERE decided_by IS NOT NULL AND decided_by NOT IN (SELECT id FROM main.members)`);
+      for (const col of ['requested_by', 'decided_by', 'joined_member_id'].filter((c) => columns(db, 'main', 'devices').includes(c))) {
+        db.exec(`UPDATE main.devices SET ${q(col)} = NULL WHERE ${q(col)} IS NOT NULL AND ${q(col)} NOT IN (SELECT id FROM main.members)`);
+      }
+      if (columns(db, 'main', 'auth_device_members').includes('member_id')) {
+        db.exec(`DELETE FROM main.auth_device_members WHERE member_id NOT IN (SELECT id FROM main.members) OR device_id NOT IN (SELECT id FROM main.devices)`);
+      }
       if (columns(db, 'main', 'discover_feed_tokens').includes('member_id')) {
         db.exec(`DELETE FROM main.discover_feed_tokens WHERE member_id IS NOT NULL AND member_id NOT IN (SELECT id FROM main.members)`);
       }
@@ -583,14 +865,27 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
       }
       // Everyone signs in again: no session from before the restore, or from the backup, carries on.
       db.exec('DELETE FROM main.sessions');
+      const broken = ['invites', 'devices', 'auth_device_members', 'display_links', 'sessions'].filter((t) => columns(db, 'main', t).length).flatMap((t) => db.prepare("SELECT * FROM pragma_foreign_key_check(?, 'main')").all(t));
+      if (broken.length) throw new Error(`${broken.length} broken references after the restore`);
     })();
-    const broken = ['invites', 'devices', 'display_links', 'sessions'].flatMap((t) => db.prepare("SELECT * FROM pragma_foreign_key_check(?, 'main')").all(t));
-    if (broken.length) throw new Error(`${broken.length} broken references after the restore`);
   } finally {
     db.pragma(`secure_delete = ${Number(secureDelete)}`);
     db.pragma('foreign_keys = ON');
     db.prepare('DETACH DATABASE prev').run();
   }
+  return returned;
+}
+
+/**
+ * Once the restored database is open and up to date: copy back from the replaced household what a restore
+ * never changes (see the top of this file), sign everyone out, and record the restore. Throws if it cannot,
+ * and the caller then reverts.
+ */
+export function finishRestore(db: Database.Database, applied: AppliedRestore): void {
+  const prevDb = path.join(applied.rollback, rollbackDb(applied.rollback));
+  if (!present(prevDb)) throw new Error('the previous database is missing from the rollback folder');
+  const keyThen = keyIdIn(db);
+  const returned = keepAccess(db, prevDb, PRESERVED_TABLES);
   // On the disk before the note goes: after a power cut there is either a finished restore or one to undo, never the
   // backup's own sign-ins, PINs and trusted devices.
   db.pragma('wal_checkpoint(TRUNCATE)');
@@ -603,7 +898,8 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     requestedBy: applied.requestedBy.name,
     finishedAt: nowIso(),
     message:
-      `Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the ${applied.cloud ? 'Homewick Cloud ' : ''}licence were kept as they were.` +
+      `Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the ${applied.cloud ? 'Homewick Cloud ' : ''}licence were kept as they were. ` +
+      'Sharing and consents that had been switched off stay off.' +
       (applied.cloud ? '' : ` The data it replaced is kept for ${ROLLBACK_KEEP_DAYS} days in ${applied.rollback}.`) +
       (keyNow === keyThen ? '' : keyNow ? ' New backups are still protected with the passphrase in use before the restore.' : ' New backups are still not protected with a passphrase.') +
       (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back without a PIN: send a PIN reset link from Settings → Family, or remove them again.` : ''),

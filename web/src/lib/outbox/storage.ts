@@ -13,6 +13,8 @@ const STORE = 'entries';
 
 let opening: Promise<IDBDatabase | null> | null = null;
 const memory = new Map<string, OutboxEntry>();
+/** Changes IndexedDB would not take (full, for one): they are kept in memory only. */
+const unsaved = new Set<string>();
 
 function open(): Promise<IDBDatabase | null> {
   if (!opening) {
@@ -123,7 +125,7 @@ export async function saveEntry(entry: OutboxEntry): Promise<void> {
   try {
     await run('readwrite', (s) => s.put(entry));
   } catch {
-    /* kept in memory */
+    unsaved.add(entry.id);
   }
 }
 
@@ -134,12 +136,46 @@ export async function saveEntries(entries: OutboxEntry[]): Promise<void> {
       for (const e of entries) s.put(e);
     });
   } catch {
+    for (const e of entries) unsaved.add(e.id);
+  }
+}
+
+/** Whether a change is still kept: false once it has been removed, by this tab or another. */
+export async function isKept(id: string): Promise<boolean> {
+  const db = await open();
+  if (!db || unsaved.has(id)) return memory.has(id);
+  try {
+    return (await run('readonly', (s) => s.getKey(id))) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Write new states of changes that are still kept. One that has been removed meanwhile (sign-out, here or in
+ * another tab) stays removed: the check and the write are one transaction.
+ */
+export async function updateEntries(entries: OutboxEntry[]): Promise<void> {
+  for (const e of entries) if (memory.has(e.id)) memory.set(e.id, e);
+  try {
+    await run('readwrite', (s) => {
+      for (const e of entries) {
+        const kept = s.getKey(e.id);
+        kept.onsuccess = () => {
+          if (kept.result !== undefined) s.put(e);
+        };
+      }
+    });
+  } catch {
     /* kept in memory */
   }
 }
 
 export async function removeEntries(ids: string[]): Promise<void> {
-  for (const id of ids) memory.delete(id);
+  for (const id of ids) {
+    memory.delete(id);
+    unsaved.delete(id);
+  }
   if (!ids.length) return;
   try {
     await run('readwrite', (s) => {

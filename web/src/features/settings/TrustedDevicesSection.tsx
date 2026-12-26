@@ -5,14 +5,15 @@
  */
 import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet, Trash2, Tv, X } from 'lucide-react';
 import { areasForPlace, DEFAULT_DISPLAY_PLACE, DISPLAY_PANELS, planPanels, type ActivityPage, type DisplayLink, type DisplayPlace, type StartPairing, type TrustedDevice, type TrustedDevicesView } from '@homewick/shared';
 import { api } from '../../lib/api';
-import { useSettings } from '../../lib/hooks';
+import { useMembers, useSettings } from '../../lib/hooks';
 import { useLiveStreamOpen } from '../../lib/realtime';
 import { claimStartCode } from '../../lib/startSite';
-import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
+import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { PlusNotice, useLicence } from '../../lib/licence';
 import { useModuleEnabled } from '../../shell/areas';
@@ -20,6 +21,7 @@ import { PlaceChoice, seenOnDisplay } from './DisplayPlace';
 import { SectionSubhead, SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, Notice, Panel, Pill, type Tone } from './components';
 import './devices.css';
+import { pathId } from '../../lib/apiPath';
 
 export const KEY = ['members', 'trusted-devices'] as const;
 
@@ -68,6 +70,11 @@ export function TrustedDevicesSection() {
   const invalidate = useInvalidate();
   const [pairing, setPairing] = useState<'member' | 'display' | null>(null);
   const [renaming, setRenaming] = useState<TrustedDevice | null>(null);
+  const members = useMembers();
+  const navigate = useNavigate();
+  const asker = (d: TrustedDevice) => members.find((m) => m.id === d.requestedBy?.id);
+  /** Someone's own link was used on a device that is turned down: whoever opened it may know their PIN. */
+  const linkPinAtRisk = (d: TrustedDevice) => d.via === 'invite' && !d.joining && Boolean(asker(d)?.hasPin);
 
   const decide = useMutation({
     mutationFn: ({ d, approve }: { d: TrustedDevice; approve: boolean }) =>
@@ -77,19 +84,32 @@ export function TrustedDevicesSection() {
           body: approve
             ? d.joining && d.requestedBy
               ? `${d.requestedBy.name} is joining as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}. Approve only if you know who this is.`
-              : `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve only if you recognise it. It can't change family settings.`
+              : asker(d)?.role === 'admin'
+                ? `${asker(d)!.name} asked for it and is an admin, so family settings can be changed on it. Approve only if you recognise it.`
+                : `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve only if you recognise it. It can't change family settings.`
             : d.joining && d.requestedBy
               ? `This also removes ${d.requestedBy.name} from the family.`
-              : 'It won’t be able to sign in. They can ask again.',
+              : linkPinAtRisk(d)
+                ? `It won’t be able to sign in. Whoever opened ${asker(d)!.name}’s link may know their PIN.`
+                : 'It won’t be able to sign in. They can ask again.',
           confirmLabel: approve ? 'Approve' : 'Turn down',
           danger: !approve,
         },
-        (parentPin) => api.post(`/api/security/devices/${d.id}/${approve ? 'approve' : 'reject'}`, { parentPin }),
+        (parentPin) => api.post(`/api/security/devices/${pathId(d.id)}/${approve ? 'approve' : 'reject'}`, { parentPin }),
       ),
-    onSuccess: (r, { approve }) => {
+    onSuccess: async (r, { d, approve }) => {
       if (!r) return;
       toast(approve ? 'Device approved' : 'Device turned down', 'success');
       invalidate();
+      const who = asker(d);
+      if (approve || !who || !linkPinAtRisk(d)) return;
+      const open = await confirmDialog({
+        title: `Was that ${who.name}?`,
+        body: `If not, whoever opened the link may know ${who.name}’s PIN. ${who.role === 'child' && !who.wasGrownUp ? 'Give them a new PIN' : 'Send a PIN reset link'} in Settings → Family.`,
+        confirmLabel: 'Open Family',
+        cancelLabel: 'Later',
+      });
+      if (open) navigate('/settings/family');
     },
     onError: (err) => {
       toastError(err);
@@ -106,7 +126,7 @@ export function TrustedDevicesSection() {
           confirmLabel: 'Remove',
           danger: true,
         },
-        (parentPin) => api.post(`/api/security/devices/${d.id}/revoke`, { parentPin }),
+        (parentPin) => api.post(`/api/security/devices/${pathId(d.id)}/revoke`, { parentPin }),
       ),
     onSuccess: (r) => {
       if (!r) return;
@@ -267,10 +287,11 @@ function DeviceRow({ d, busy, onRename, onRemove }: { d: TrustedDevice; busy?: b
         </div>
         <div className="set-row__meta">
           {d.name !== d.device && <span className="set-meta">{d.device}</span>}
+          {d.status === 'approved' && !d.requestedBy && (d.via === 'sign-in' || d.via === 'invite') && <span className="set-meta">Asked for by someone no longer in the family</span>}
           {d.status === 'approved' && d.approvedAt && (
             <span className="set-meta">
               Approved {format(new Date(d.approvedAt), 'd MMM yyyy')}
-              {d.decidedBy ? ` by ${d.decidedBy.name}` : ''} ({VIA[d.via]})
+              {d.decidedBy || d.setUpByName ? ` by ${d.decidedBy?.name ?? d.setUpByName}` : ''} ({VIA[d.via]})
             </span>
           )}
           {d.status !== 'approved' && d.decidedAt && (
@@ -313,7 +334,7 @@ function RenameDialog({ d, onClose }: { d: TrustedDevice; onClose: () => void })
   const invalidate = useInvalidate();
   const [name, setName] = useState(d.name);
   const save = useMutation({
-    mutationFn: () => api.patch<TrustedDevice>(`/api/security/devices/${d.id}`, { name: name.trim() }),
+    mutationFn: () => api.patch<TrustedDevice>(`/api/security/devices/${pathId(d.id)}`, { name: name.trim() }),
     onSuccess: () => {
       invalidate();
       onClose();

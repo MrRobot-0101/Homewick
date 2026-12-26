@@ -120,11 +120,19 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
 
   const enabled = (module: string) => app.moduleEnabled(module);
 
+  /** Who may see it now, where its area limits that further than the stored visibility. */
+  const membersNow = (r: Row): ID[] | null => handlers.get(r.record_type)?.membersNow?.(JSON.parse(r.snapshot) as unknown) ?? null;
+
+  /** The visibility saved with the item. Where its area says who may see it now, the people named then do not count. */
+  const savedVisibility = (r: Row): Visibility => (handlers.get(r.record_type)?.membersNowDecide ? { ...visibilityOf(r), memberIds: [] } : visibilityOf(r));
+
   function visibleTo(r: Row, viewer: Viewer): boolean {
     if (viewer.role === 'display') return false;
     if (!enabled(r.module)) return false;
-    if (!canSee(visibilityOf(r), viewer, r.module)) return false;
+    if (!canSee(savedVisibility(r), viewer, r.module)) return false;
     if (!isGrownUp(viewer.role) && !r.children_may_restore) return false;
+    const now = membersNow(r);
+    if (now && !(viewer.memberId && now.includes(viewer.memberId))) return false;
     return true;
   }
 
@@ -145,6 +153,9 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
     const h = handlers.get(r.record_type);
     if (!h) throw httpError(409, 'no_handler', 'This can’t be put back at the moment');
     const snapshot = JSON.parse(r.snapshot) as unknown;
+    const stored = savedVisibility(r);
+    const now = membersNow(r);
+    const name = h.logName?.(snapshot) ?? `“${r.title}”`;
     let pending: Promise<void> | null = null;
     try {
       db.transaction(() => {
@@ -171,9 +182,10 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
       action: 'restored',
       recordType: r.record_type,
       recordId: r.record_id,
-      summary: `${whoDid(app, { memberId: viewer.memberId })} put back “${r.title}”`,
+      summary: `${whoDid(app, { memberId: viewer.memberId })} put back ${name}`,
       actor: { memberId: viewer.memberId },
-      ...visibilityOf(r),
+      ...stored,
+      ...(now ? { memberIds: stored.memberIds?.length ? stored.memberIds.filter((m) => now.includes(m)) : now } : {}),
     });
     app.bus.publish('trash');
     return toItem(r);

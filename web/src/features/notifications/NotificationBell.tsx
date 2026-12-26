@@ -6,6 +6,7 @@ import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChe
 import clsx from 'clsx';
 import type { AppNotification, ID, NotificationActInput, NotificationActResult } from '@homewick/shared';
 import { api } from '../../lib/api';
+import { safeHref } from '../../lib/safeLink';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { setAppBadge, syncPushSubscription } from '../../pwa';
@@ -126,7 +127,7 @@ export function NotificationBell() {
   const go = (url: string) => {
     setOpen(false);
     if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener');
-    else navigate(url.startsWith('/') ? url : `/${url}`);
+    else navigate(safeHref(url.startsWith('/') ? url : `/${url}`, '/'));
   };
 
   const openItem = (row: BellRow) => {

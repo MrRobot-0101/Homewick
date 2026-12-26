@@ -799,6 +799,8 @@ describe('child profiles and device approvals are independent', () => {
     const kid = await t.addMember({ name: 'Maya', role: 'child' });
     const tablet = await t.newDevice();
     const shared = new Browser(t.app, tablet.cookie);
+    // A parent has used it too: a device only the person being removed has used is another matter (auth.test.ts).
+    await shared.send('POST', '/api/auth/login', { memberId: t.admin.id, pin: TEST_PIN });
     await shared.send('POST', '/api/auth/login', { memberId: kid.member.id });
     expect((await t.api('DELETE', `/api/members/${kid.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect((await shared.send('GET', '/api/lists')).status).toBe(401);
@@ -1202,5 +1204,50 @@ describe('an address has one spelling: escaped letters cannot slip past the chec
     const spaced = await t.app.inject({ method: 'GET', url: '/api/members/no%20such%2Fone', headers: { cookie: t.cookie } });
     expect(spaced.statusCode).not.toBe(400);
     expect((await t.app.inject({ method: 'GET', url: '/api/members/no%20such' })).statusCode).toBe(401);
+  });
+});
+
+/* ─────────────────────────────── A PIN typed with an invite link ─────────────────────────────── */
+
+describe('a PIN typed with an invite link on a device nobody has approved', () => {
+  let t: TestApp;
+  let sam: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+  });
+  afterEach(() => t.close());
+
+  const link = async () => (await t.api<{ code: string }>('POST', '/api/auth/invites', { memberId: sam.member.id, parentPin: TEST_PIN })).body.code;
+  const join = (code: string, pin: string, ip = '203.0.113.9') => t.app.inject({ method: 'POST', url: '/api/auth/join', remoteAddress: ip, headers: PHONE, payload: { code, pin } });
+
+  it('takes five wrong PINs, then the link stops working, whatever address they come from', async () => {
+    const code = await link();
+    const answers: [number, string][] = [];
+    for (let i = 0; i < 5; i++) {
+      const res = await join(code, '739104', `2001:db8:0:${i}::1`);
+      answers.push([res.statusCode, res.json().error]);
+    }
+    expect(answers).toEqual([[401, 'wrong_pin'], [401, 'wrong_pin'], [401, 'wrong_pin'], [401, 'wrong_pin'], [410, 'invite_expired']]);
+    expect((await join(code, TEST_PIN)).statusCode).toBe(410);
+    expect(count(t.app, "SELECT COUNT(*) AS n FROM platform_activity WHERE action = 'pin-failed'")).toBe(5);
+  });
+
+  it('never pauses the person on the devices they already use', async () => {
+    for (let i = 0; i < 4; i++) {
+      const code = await link();
+      for (let j = 0; j < 5; j++) await join(code, '739104');
+    }
+    expect(count(t.app, 'SELECT COUNT(*) AS n FROM auth_pin_limits')).toBe(0);
+    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: t.deviceCookie }, payload: { memberId: sam.member.id, pin: TEST_PIN } });
+    expect(login.statusCode).toBe(200);
+  });
+
+  it('still joins with the right PIN after a slip or two', async () => {
+    const code = await link();
+    expect((await join(code, '739104')).statusCode).toBe(401);
+    const res = await join(code, TEST_PIN);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().device.status).toBe('pending');
   });
 });

@@ -111,7 +111,9 @@ export function registerArchive(app: FastifyInstance, occasions: OccasionStore, 
       if (known.has(f.member_id)) continue;
       const gifts = (q.giftsFor.all(f.member_id) as GiftRow[]).filter((g) => canSee(g, viewer)).map(toArchived);
       // Only notes this grown-up could read count (not one also kept from them).
-      const noteCount = notesAbout(f.member_id, allNotes).filter((n) => !(n.visibility === 'adults-except' && jsonStrings(n.about_ids).includes(viewer.memberId))).length;
+      const noteCount = notesAbout(f.member_id, allNotes).filter(
+        (n) => n.created_by === viewer.memberId || (!(n.visibility === 'adults-except' && jsonStrings(n.about_ids).includes(viewer.memberId)) && !jsonStrings(n.kept_from).includes(viewer.memberId)),
+      ).length;
       if (!gifts.length && !noteCount) continue;
       out.push({ id: f.id, name: f.name, removedAt: f.removed_at, gifts, noteCount });
     }

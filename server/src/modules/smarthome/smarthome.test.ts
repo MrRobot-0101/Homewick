@@ -19,7 +19,9 @@ import { FAKE_TLS_CERT, FAKE_TLS_KEY } from './fake/tls.js';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { runMigrations } from '../../core/db.js';
 import { smarthomeRuntime } from './index.js';
+import { smarthomeMigrations } from './store.js';
 import { getRuntime } from '../notifications/service.js';
 
 /* ──────────────────────────────── Plumbing ─────────────────────────────── */
@@ -461,6 +463,8 @@ describe('energy maths', () => {
 describe('Home Assistant client', () => {
   it('tidies addresses', () => {
     expect(normaliseHaUrl(' homeassistant.local:8123/ ')).toBe('http://homeassistant.local:8123');
+    expect(normaliseHaUrl('ha.example.net', 'https')).toBe('https://ha.example.net');
+    expect(normaliseHaUrl('http://ha.example.net', 'https')).toBe('http://ha.example.net');
     expect(normaliseHaUrl('https://ha.example.net/')).toBe('https://ha.example.net');
     // Only the origin is kept: Home Assistant's API is always at the root.
     expect(normaliseHaUrl('http://192.168.1.20:8123/lovelace')).toBe('http://192.168.1.20:8123');
@@ -618,6 +622,24 @@ describe('connecting', () => {
     const test = await h.t.api('POST', '/api/smarthome/connection/test', { url: h.ha.url, token: TOKEN });
     expect(test.body).toMatchObject({ ok: true, houseName: 'Hazel Cottage', version: '2026.11.2' });
     expect(h.rt.configured()).toBe(false);
+  });
+
+  it('saves nothing for someone who stops being an admin while Home Assistant is answering', async () => {
+    const h = track(await house({ connect: false }));
+    const kim = await h.t.addMember({ name: 'Kim', role: 'admin' });
+    let waited = false;
+    h.rt.seams.fetchImpl = async (input, init) => {
+      if (!waited) {
+        waited = true;
+        expect((await h.t.api('PATCH', `/api/members/${kim.member.id}`, { role: 'adult', parentPin: TEST_PIN })).status).toBe(200);
+      }
+      return fetch(input, init);
+    };
+    const res = await as(h.t, kim.cookie, 'PUT', '/api/smarthome/connection', { url: h.ha.url, token: TOKEN });
+    expect(waited).toBe(true);
+    expect(res.status).toBe(403);
+    expect(h.rt.configured()).toBe(false);
+    expect((await h.t.api<SmartHomeStatus>('GET', '/api/smarthome/status')).body.address).toBeNull();
   });
 
   it('only admins can connect, test, review or disconnect', async () => {
@@ -1113,6 +1135,15 @@ describe('permissions', () => {
     expect(view.lights.find((l) => l.name === 'Lamp by the sofa')?.kind).toBe('light');
   });
 
+  it('changes only the permission that is sent, so an older copy of the other never comes back', async () => {
+    const h = track(await house());
+    for (const route of ['/api/smarthome/setup/permissions', '/api/smarthome/access/permissions']) {
+      await h.t.api('PUT', route, { children: 'lights', display: 'view' });
+      expect((await h.t.api('PUT', route, { children: 'none' })).body).toEqual({ children: 'none', display: 'view' });
+      expect((await h.t.api('PUT', route, { display: 'lights_scenes' })).body).toEqual({ children: 'none', display: 'lights_scenes' });
+    }
+  });
+
   it('children: lights by default; nothing, or lights and heating, when the admin says so; never plugs, routines or bigger scenes', async () => {
     const h = track(await house());
     await prepare(h);
@@ -1397,7 +1428,7 @@ describe('the dashboard', () => {
     expect(dup.status).toBe(400);
     expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: 'nobody', included: true }] })).status).toBe(404);
     expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: await h.id('Kitchen spotlights'), memberId: null, included: true }] })).status).toBe(404);
-    await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: null, included: false }] });
+    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: h.sam.id, included: false }] })).status).toBe(200);
     expect((await h.view()).presence.map((p) => p.name)).toEqual(['Alex', 'Maya']);
   });
 
@@ -2127,6 +2158,219 @@ describe('presence privacy', () => {
     expect((await h.view(h.maya.cookie)).me).toEqual({ presenceShown: false });
   });
 
+  it('only a grown-up can undo their own match; every change is logged and the other grown-ups told', async () => {
+    const h = track(await house());
+    const send = stubNotify(h.t);
+    const activity: string[] = [];
+    h.t.app.services.activity = { ...h.t.app.services.activity!, record: (e: { summary: string }) => void activity.push(e.summary) } as never;
+    const people = (await h.setup()).people;
+    const [alex, sam, maya] = ['Alex', 'Sam', 'Maya'].map((n) => people.find((p) => p.name === n)!);
+    expect(people.map((p) => [p.name, p.locked]).sort()).toEqual([['Alex', undefined], ['Maya', undefined], ['Sam', true]]);
+    const put = (list: { id: string; memberId: string | null }[]) => h.t.api('PUT', '/api/smarthome/setup/people', { people: list.map((p) => ({ ...p, included: true })) });
+    const matches = () => Object.fromEntries(h.rt.store.things().filter((x) => x.kind === 'person').map((x) => [x.name, x.memberId]));
+    const before = matches();
+
+    // Taking Sam's person, unmatching it, or giving Sam another one: none of these for an admin.
+    for (const list of [
+      [{ id: sam.id, memberId: h.t.admin.id }],
+      [{ id: sam.id, memberId: null }],
+      [{ id: alex.id, memberId: h.sam.id }],
+      [
+        { id: maya.id, memberId: null },
+        { id: maya.id, memberId: h.sam.id },
+      ],
+    ]) {
+      expect((await put(list)).status, JSON.stringify(list)).toBeGreaterThanOrEqual(400);
+      expect(matches()).toEqual(before);
+    }
+    expect(activity).toEqual([]);
+
+    // A person who is nobody grown-up's can be matched as before, with a line and a notice.
+    expect((await put([{ id: maya.id, memberId: null }])).status).toBe(200);
+    expect(activity).toEqual(['Alex removed the match between “Maya” in Home Assistant and Maya']);
+    // The child it was matched to is told as well.
+    expect(send.mock.calls.map((c) => [c[0].title, c[0].memberIds])).toEqual([['Smart home: who is who has changed', [h.sam.id, h.maya.id]]]);
+
+    // Sam undoes their own; then an admin can match it again.
+    for (const cookie of [h.maya.cookie, await displayCookie(h.t)]) expect((await as(h.t, cookie, 'DELETE', '/api/smarthome/presence/match')).status).toBeGreaterThanOrEqual(401);
+    expect(await h.view(h.sam.cookie)).toMatchObject({ me: { presenceShown: true }, canReleaseMatch: true });
+    expect((await h.view(h.maya.cookie)).canReleaseMatch).toBeUndefined();
+    send.mockClear();
+    expect((await as(h.t, h.sam.cookie, 'DELETE', '/api/smarthome/presence/match')).status).toBe(200);
+    expect(matches()).toMatchObject({ Sam: null });
+    expect(h.rt.store.presenceShown().has(h.sam.id)).toBe(false);
+    expect(send.mock.calls[0][0].memberIds).toEqual([h.t.admin.id]);
+    expect((await put([{ id: sam.id, memberId: h.maya.id }])).status).toBe(200);
+  });
+
+  it('lets an admin put a match right until the person has chosen whether to show it, and tells them', async () => {
+    const h = track(await house({ people: false, done: true }));
+    const send = stubNotify(h.t);
+    const sam = (await h.setup()).people.find((p) => p.name === 'Sam')!;
+    const move = (memberId: string | null) => h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId, included: true }] });
+    const toldOfLast = () => send.mock.calls.at(-1)![0].memberIds!.slice().sort();
+
+    // Picked for the wrong person, and put right.
+    expect((await move(h.sam.id)).status).toBe(200);
+    expect((await h.setup()).people.find((p) => p.name === 'Sam')!.locked).toBeUndefined();
+    expect((await move(h.maya.id)).status).toBe(200);
+    expect(toldOfLast()).toEqual([h.sam.id, h.maya.id].sort());
+
+    // Once they have answered, even with "no", it is theirs.
+    expect((await move(h.sam.id)).status).toBe(200);
+    await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { shown: false });
+    expect((await h.setup()).people.find((p) => p.name === 'Sam')!.locked).toBe(true);
+    expect((await move(h.maya.id)).status).toBe(403);
+  });
+
+  it('does not let an admin show a person that was last matched to somebody else', async () => {
+    const h = track(await house());
+    const send = stubNotify(h.t);
+    const maya = (await h.setup()).people.find((p) => p.name === 'Maya')!;
+    const move = (memberId: string | null) => h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId, included: true }] });
+    const show = () => h.t.api('PUT', '/api/smarthome/presence/me', { shown: true });
+    const shownNames = async () => (await h.view(h.sam.cookie)).presence.map((p) => p.name);
+    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: false });
+
+    expect((await move(h.t.admin.id)).status).toBe(200);
+    expect(send.mock.calls.flatMap((c) => c[0].memberIds)).toContain(h.maya.id);
+    expect((await show()).status).toBe(403);
+    // Taking the match off and making it again changes nothing.
+    expect((await move(null)).status).toBe(200);
+    expect((await move(h.t.admin.id)).status).toBe(200);
+    expect((await show()).status).toBe(403);
+    expect(await shownNames()).not.toContain('Maya');
+
+    // Given back to the person who had it, they can switch it on.
+    expect((await move(h.maya.id)).status).toBe(200);
+    expect((await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true })).status).toBe(200);
+    expect(await shownNames()).toContain('Maya');
+  });
+
+  /** A house where the admin picks who “Alex” (the admin’s own person) and “Maya” are, at times of the test’s choosing. */
+  async function picking() {
+    const h = track(await house({ people: false }));
+    const people = (await h.setup()).people;
+    const idOf = (name: string) => people.find((p) => p.name === name)!.id;
+    let minutes = 0;
+    h.rt.now = () => new Date(Date.now() + minutes * 60_000);
+    return {
+      h,
+      later: (n: number) => void (minutes += n),
+      pick: async (name: string, memberId: string | null) => expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: idOf(name), memberId, included: true }] })).status).toBe(200),
+      show: async (cookie = h.t.cookie) => (await as(h.t, cookie, 'PUT', '/api/smarthome/presence/me', { shown: true })).status,
+      notTheirs: async (cookie: string, name: string) => (await as(h.t, cookie, 'POST', '/api/smarthome/presence/not-theirs', { id: idOf(name) })).status,
+      questions: async (cookie: string) => ((await h.view(cookie)).matchQuestions ?? []).map((q) => [q.name, q.own]),
+      settle: (id: string) => h.t.app.db.prepare('UPDATE members SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 8 * 86_400_000).toISOString(), id),
+    };
+  }
+
+  it('forgets a wrong pick put right within ten minutes, before the person has chosen', async () => {
+    const { h, pick, show, later } = await picking();
+    stubNotify(h.t);
+    await pick('Alex', h.maya.id);
+    later(9);
+    await pick('Alex', h.t.admin.id);
+    expect(await show()).toBe(200);
+  });
+
+  it('keeps a match that was not put right at once, until that person says it is not theirs', async () => {
+    const { h, pick, show, later, notTheirs, questions } = await picking();
+    const send = stubNotify(h.t);
+    await pick('Alex', h.maya.id);
+    later(11);
+    await pick('Alex', h.t.admin.id);
+    const refused = await h.t.api('PUT', '/api/smarthome/presence/me', { shown: true });
+    expect([refused.status, refused.body.message]).toEqual([403, expect.stringContaining('Maya, or a grown-up who has been in the family for a week or more, can say so')]);
+    // Never the person it is matched to now.
+    expect(await notTheirs(h.t.cookie, 'Alex')).toBe(403);
+    expect(await questions(h.t.cookie)).toEqual([]);
+    expect(await questions(h.maya.cookie)).toEqual([['Alex', true]]);
+    expect(await notTheirs(await displayCookie(h.t), 'Alex')).toBeGreaterThanOrEqual(401);
+    send.mockClear();
+    expect(await notTheirs(h.maya.cookie, 'Alex')).toBe(200);
+    expect(send.mock.calls.map((c) => c[0].memberIds)).toEqual([[h.t.admin.id]]);
+    expect(await questions(h.maya.cookie)).toEqual([]);
+    expect(await show()).toBe(200);
+  });
+
+  it('lets a grown-up of a week’s standing agree instead, for the match as it is then', async () => {
+    const { h, pick, show, later, notTheirs, questions, settle } = await picking();
+    stubNotify(h.t);
+    await pick('Alex', h.maya.id);
+    later(11);
+    await pick('Alex', h.t.admin.id);
+    // Added today: not yet.
+    expect(await questions(h.sam.cookie)).toEqual([]);
+    expect(await notTheirs(h.sam.cookie, 'Alex')).toBe(403);
+    settle(h.sam.id);
+    expect(await questions(h.sam.cookie)).toEqual([['Alex', false]]);
+    expect(await notTheirs(h.sam.cookie, 'Alex')).toBe(200);
+    expect(await show()).toBe(200);
+    // Moved away and back, it is asked afresh.
+    later(11);
+    await pick('Alex', null);
+    await pick('Alex', h.t.admin.id);
+    expect(await show()).toBe(403);
+  });
+
+  it('still needs the earlier person’s say after somebody new has been matched in between', async () => {
+    const { h, pick, show, later, notTheirs } = await picking();
+    stubNotify(h.t);
+    await pick('Maya', h.maya.id);
+    later(11);
+    const temp = await h.t.addMember({ name: 'Temp', role: 'adult' });
+    await pick('Maya', temp.member.id);
+    later(11);
+    await pick('Maya', h.t.admin.id);
+    expect(await show()).toBe(403);
+    // Temp can only speak for themself.
+    expect(await notTheirs(temp.cookie, 'Maya')).toBe(200);
+    expect(await notTheirs(temp.cookie, 'Maya')).toBe(403);
+    expect((await h.t.api('DELETE', `/api/members/${temp.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(await show()).toBe(403);
+  });
+
+  it('can have matches made before the update corrected, unless the person has switched it on', async () => {
+    const h = track(await house({ people: false }));
+    const things = h.rt.store.things().filter((x) => x.kind === 'person');
+    for (const t of things) h.rt.store.updateThing(t.id, { memberId: ({ Sam: h.sam.id, Maya: h.maya.id } as Record<string, string>)[t.name] ?? null, included: true });
+    const adult = await h.t.addMember({ name: 'Kim', role: 'adult' });
+    h.rt.store.updateThing(things.find((t) => t.name === 'Alex')!.id, { memberId: adult.member.id });
+    h.rt.store.setPresenceShown(adult.member.id, true);
+    h.t.app.db.exec("DELETE FROM smarthome_kv WHERE key = 'openMatches'; DELETE FROM _migrations WHERE id = 'smarthome-005-open-matches';");
+    runMigrations(h.t.app.db, smarthomeMigrations);
+    const locked = (await h.setup()).people.map((p) => [p.name, p.locked ?? false]);
+    expect(Object.fromEntries(locked)).toMatchObject({ Sam: false, Maya: false, Alex: true });
+    const sam = things.find((t) => t.name === 'Sam')!;
+    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: null, included: true }] })).status).toBe(200);
+  });
+
+  it('offers “This isn’t me” for a person that has been left out', async () => {
+    const h = track(await house());
+    const sam = (await h.setup()).people.find((p) => p.name === 'Sam')!;
+    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: h.sam.id, included: false }] })).status).toBe(200);
+    expect(await h.view(h.sam.cookie)).toMatchObject({ canReleaseMatch: true });
+    expect((await as(h.t, h.sam.cookie, 'DELETE', '/api/smarthome/presence/match')).status).toBe(200);
+  });
+
+  it('keeps a former grown-up’s match, and everyone’s through a fresh set-up', async () => {
+    const h = track(await house({ done: true }));
+    const sam = (await h.setup()).people.find((p) => p.name === 'Sam')!;
+    const move = (id: string, memberId: string | null) => h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id, memberId, included: true }] });
+    expect((await h.t.api('PATCH', `/api/members/${h.sam.id}`, { role: 'child', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await move(sam.id, h.t.admin.id)).status).toBe(403);
+
+    expect((await h.t.api('POST', '/api/smarthome/setup/reset')).status).toBe(200);
+    const again = (await h.setup()).people.find((p) => p.name === 'Sam')!;
+    expect(again).toMatchObject({ memberId: h.sam.id, shared: false, locked: true });
+    expect((await move(again.id, h.t.admin.id)).status).toBe(403);
+
+    // Removed from the family, there is nobody left to ask.
+    expect((await h.t.api('DELETE', `/api/members/${h.sam.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await move(again.id, h.t.admin.id)).status).toBe(200);
+  });
+
   it('a household matched by name by an earlier version shows nobody until they switch it on', async () => {
     const h = track(await house({ people: false, done: true }));
     // What 0.8.4 did at first sync: match by name, with nobody choosing.
@@ -2778,6 +3022,31 @@ describe('allow-lists for children and wall displays', () => {
 });
 
 describe('safe heating ranges', () => {
+  it('a child cannot boost where the family has set a highest temperature; grown-ups can', async () => {
+    const h = track(await house());
+    const living = await h.id('Living room');
+    await h.t.api('PUT', '/api/smarthome/access/permissions', { children: 'lights_heating', display: 'view' });
+    expect((await h.t.api('PUT', `/api/smarthome/access/members/${h.maya.id}`, { thingIds: [living] })).status).toBe(200);
+    const boost = async () => (await h.view(h.maya.cookie)).heating.find((z) => z.id === living)!.boost;
+
+    // A lowest temperature alone does not stop it.
+    await h.t.api('PUT', `/api/smarthome/access/heating/${living}`, { min: 16, max: null });
+    expect((await boost()).blocked).toBeUndefined();
+    await h.t.api('PUT', `/api/smarthome/access/heating/${living}`, { min: null, max: 21 });
+    expect((await boost()).blocked).toBe(true);
+    expect((await h.view(h.sam.cookie)).heating.find((z) => z.id === living)!.boost.blocked).toBeUndefined();
+
+    h.ha.calls.length = 0;
+    const refused = await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${living}`, { boost: true, target: 20 });
+    expect(refused.status).toBe(403);
+    expect(h.ha.calls).toEqual([]);
+    expect((await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${living}`, { target: 20 })).status).toBe(200);
+    expect((await as(h.t, h.sam.cookie, 'POST', `/api/smarthome/heating/${living}`, { boost: true })).status).toBe(200);
+    await waitFor(() => h.rt.client?.states.get('climate.living_room')?.attributes.preset_mode === 'boost', 'boost');
+    // Stopping one only brings the heating down again, so that is still theirs to do.
+    expect((await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${living}`, { boost: false })).status).toBe(200);
+  });
+
   it('grown-ups set a range; nobody can go outside it, and switching on brings the target inside', async () => {
     const h = track(await house());
     const living = await h.id('Living room');
@@ -2924,6 +3193,42 @@ describe('stale and unavailable', () => {
     const res = await h.t.api('POST', `/api/smarthome/lights/${await h.id('Hallway light')}`, { on: true });
     expect(res.status).toBe(409);
     expect(res.body.message).toBe('Hallway light is not responding at the moment');
+  });
+});
+
+describe('what the summary says when something cannot be heard', () => {
+  const set = async (h: House, id: string, state: string) => {
+    h.ha.set(id, state);
+    await h.settled(id, state);
+  };
+  const headline = async (h: House) => (await h.t.api<SmartHomeSummary>('GET', '/api/smarthome/summary')).body;
+
+  it('does not call a door with no signal closed', async () => {
+    const h = track(await house());
+    await set(h, 'binary_sensor.kitchen_window', 'off');
+    expect((await headline(h)).headline).toContain('all closed');
+    await set(h, 'binary_sensor.back_door', 'unavailable');
+    const silent = (await headline(h)).headline;
+    expect(silent).toContain('no signal from Back door');
+    expect(silent).not.toContain('all closed');
+  });
+
+  it('does not say that nobody or everyone is home when someone cannot be found', async () => {
+    const h = track(await house());
+    for (const who of ['alex', 'maya', 'sam']) await set(h, `person.${who}`, 'not_home');
+    expect((await headline(h)).headline).toMatch(/^Nobody is home/);
+    await set(h, 'person.alex', 'unavailable');
+    expect((await headline(h)).headline).not.toContain('Nobody is home');
+    for (const who of ['maya', 'sam']) await set(h, `person.${who}`, 'home');
+    expect((await headline(h)).headline).not.toContain('Everyone is home');
+  });
+
+  it('does not call the heating off while part of it is not responding', async () => {
+    const h = track(await house());
+    for (const id of ['climate.living_room', 'climate.main_bedroom', 'climate.mayas_bedroom']) await set(h, id, 'off');
+    expect((await headline(h)).heating).toBe('The heating is off');
+    await set(h, 'climate.living_room', 'unavailable');
+    expect((await headline(h)).heating).toBe('Some heating is not responding');
   });
 });
 

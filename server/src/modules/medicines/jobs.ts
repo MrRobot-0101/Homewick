@@ -85,11 +85,11 @@ export function lowStockNotice(member: Member, settings: MedicineSettings, row: 
   };
 }
 
-/** The grown-ups who look after this person's medicines (the person too, when a grown-up). */
-export const carersOf = (store: MedicineStore, member: Member): ID[] =>
-  store.audience(member).filter((id) => {
+/** The grown-ups who look after this medicine (the person too, when a grown-up or it is still private to them). */
+export const carersOf = (store: MedicineStore, member: Member, row: MedicineRow): ID[] =>
+  store.audience(member, row).filter((id) => {
     const m = store.memberById(id);
-    return m !== null && isGrownUp(m.role);
+    return m !== null && (isGrownUp(m.role) || (m.id === member.id && (store.ownRule(member) || store.addedAsGrownUp(member, row))));
   });
 
 export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
@@ -119,11 +119,13 @@ export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
         count++;
       };
 
-      // One reminder per person and time, however many medicines fall at that time.
-      const groups = new Map<string, { member: Member; settings: MedicineSettings; time: string; all: MedicineRow[]; open: MedicineRow[] }>();
+      // One reminder per person and time, however many medicines fall at that time. A child's medicines that are still
+      // private to them have their own, so that it never reaches anyone who may not see them.
+      const groups = new Map<string, { member: Member; settings: MedicineSettings; time: string; own: boolean; all: MedicineRow[]; open: MedicineRow[] }>();
       for (const d of store.dueToday()) {
-        const key = `${d.member.id}|${d.time}`;
-        const g = groups.get(key) ?? { member: d.member, settings: d.settings, time: d.time, all: [], open: [] };
+        const own = store.addedAsGrownUp(d.member, d.row);
+        const key = `${d.member.id}|${d.time}|${own}`;
+        const g = groups.get(key) ?? { member: d.member, settings: d.settings, time: d.time, own, all: [], open: [] };
         g.all.push(d.row);
         if (!d.logged) g.open.push(d.row);
         groups.set(key, g);
@@ -131,11 +133,12 @@ export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
       for (const g of groups.values()) {
         if (!g.open.length) continue;
         const late = now - minutesOf(g.time);
-        const to = store.audience(g.member);
+        const to = store.audience(g.member, g.open[0]);
+        const keyed = (n: Notice): Notice => (g.own ? { ...n, dedupeKey: `${n.dedupeKey}:own` } : n);
         if (late >= 0 && late < g.settings.followUpMinutes && late <= CATCH_UP_MINUTES) {
-          await send(dueNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today)));
+          await send(keyed(dueNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today))));
         } else if (late >= g.settings.followUpMinutes && late <= g.settings.followUpMinutes + CATCH_UP_MINUTES) {
-          await send(followUpNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today)));
+          await send(keyed(followUpNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today))));
         }
       }
     } catch (err) {

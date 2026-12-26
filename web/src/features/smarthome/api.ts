@@ -28,7 +28,9 @@ import type {
 } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { toast, toastError } from '../../ui';
+import { sameSession } from '../../lib/sessionOwner';
 import { withParentPin } from '../auth/ParentPin';
+import { pathId } from '../../lib/apiPath';
 
 /* ───────────── Following a command up ───────────── */
 
@@ -44,8 +46,11 @@ export async function followCommand(result: SmartCommandResult | undefined | nul
   toast(`${label}: waiting for confirmation`);
   const id = result.commandId;
   const until = Date.now() + 90_000;
+  const still = sameSession();
   while (Date.now() < until) {
     await sleep(2_000);
+    // Signed out, or someone else is here now: nothing more is asked or said about it.
+    if (!still()) return null;
     let status: SmartCommandStatus;
     try {
       status = await api.get<SmartCommandStatus>(`/api/smarthome/commands/${enc(id)}`);
@@ -66,7 +71,7 @@ const ALL = ['smarthome'] as const;
 const VIEW = ['smarthome', 'view'] as const;
 const SETUP = ['smarthome', 'setup'] as const;
 
-const enc = encodeURIComponent;
+const enc = pathId;
 
 /** The whole dashboard. Refreshed by the 'smarthome' topic; once a minute as well so the little chart keeps moving. */
 export function useSmartHome() {
@@ -115,12 +120,14 @@ function useOptimisticView<V>(
     },
     onSuccess: (result, vars, ctx) => {
       if (!labelOf) return;
+      const still = sameSession();
       const label = labelOf(ctx?.previous, vars);
       void followCommand(result as SmartCommandResult, label).then((outcome) => {
         if (outcome && outcome !== 'confirmed') void qc.invalidateQueries({ queryKey: VIEW });
         // Home Assistant took the instruction, but a device can still ignore it: say so rather than let the switch quietly flip back.
         if (outcome !== 'confirmed' || !check) return;
         setTimeout(() => {
+          if (!still()) return;
           void qc.fetchQuery({ queryKey: VIEW, queryFn: () => api.get<SmartHomeView>('/api/smarthome'), staleTime: 0 }).then((view) => {
             if (latestTap.get(check.id(vars)) !== ctx?.tap || check.done(view, vars)) return;
             toast(`${label} didn’t change. The device ignored the instruction.`, 'error');
@@ -225,6 +232,18 @@ export function usePresencePref() {
   );
 }
 
+/** "This isn't me": undo your own match with a Home Assistant person. */
+export function useReleaseMatch() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => api.delete('/api/smarthome/presence/match'), onError: toastError, onSettled: invalidate });
+}
+
+/** Say that an earlier match with a Home Assistant person was not right ("it isn't mine" or "it isn't theirs"). */
+export function useNotTheirs() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: ID) => api.post('/api/smarthome/presence/not-theirs', { id }), onError: toastError, onSettled: invalidate });
+}
+
 /* ───────────── Set-up (admin) ───────────── */
 
 export function useTestConnection() {
@@ -267,7 +286,7 @@ export const useIncludeThings = () => useSetupWrite((input: { ids: ID[]; include
 export const useSaveEnergy = () => useSetupWrite((input: Partial<SmartEnergySetup>) => api.put<SmartEnergySetup>('/api/smarthome/setup/energy', input));
 export const useSavePeople = () => useSetupWrite((input: SmartPeopleInput) => api.put('/api/smarthome/setup/people', input));
 export const useSaveAlerts = () => useSetupWrite((input: SmartAlertSettings) => api.put<SmartAlertSettings>('/api/smarthome/setup/alerts', input));
-export const useSavePermissions = () => useSetupWrite((input: SmartPermissions) => api.put<SmartPermissions>('/api/smarthome/setup/permissions', input));
+export const useSavePermissions = () => useSetupWrite((input: Partial<SmartPermissions>) => api.put<SmartPermissions>('/api/smarthome/setup/permissions', input));
 export const useCreateAppliance = () => useSetupWrite((input: Partial<SmartApplianceInput>) => api.post<SmartApplianceConfig>('/api/smarthome/appliances', input));
 export const useUpdateAppliance = () => useSetupWrite(({ id, patch }: { id: ID; patch: Partial<SmartApplianceInput> }) => api.patch<SmartApplianceConfig>(`/api/smarthome/appliances/${enc(id)}`, patch));
 export const useDeleteAppliance = () => useSetupWrite((id: ID) => api.delete(`/api/smarthome/appliances/${enc(id)}`));
@@ -302,7 +321,7 @@ export function useSmartAccess(enabled = true) {
   return useQuery({ queryKey: ACCESS, queryFn: () => api.get<SmartAccess>('/api/smarthome/access'), enabled });
 }
 
-export const useSaveAccessPermissions = () => useSetupWrite((input: SmartPermissions) => api.put<SmartPermissions>('/api/smarthome/access/permissions', input));
+export const useSaveAccessPermissions = () => useSetupWrite((input: Partial<SmartPermissions>) => api.put<SmartPermissions>('/api/smarthome/access/permissions', input));
 export const useSaveChildList = () => useSetupWrite(({ memberId, input }: { memberId: ID; input: SmartAllowListInput }) => api.put<SmartAllowListInput>(`/api/smarthome/access/members/${enc(memberId)}`, input));
 export const useSaveDisplayList = () => useSetupWrite(({ displayId, input }: { displayId: ID; input: SmartAllowListInput }) => api.put<SmartAllowListInput>(`/api/smarthome/access/displays/${enc(displayId)}`, input));
 export const useSaveHeatingLimit = () => useSetupWrite(({ id, input }: { id: ID; input: SmartHeatingLimitInput }) => api.put<SmartHeatingLimitInput>(`/api/smarthome/access/heating/${enc(id)}`, input));

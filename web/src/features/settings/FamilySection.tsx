@@ -1,5 +1,6 @@
 import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { Cake, ChevronRight, KeyRound, Pencil, QrCode as QrIcon, KeySquare, Smartphone, Trash2, UserPlus } from 'lucide-react';
 import type { HouseholdSettings, ID, Invite, Member, MemberInput, PinResetLink, Role } from '@homewick/shared';
@@ -19,6 +20,7 @@ import {
   Switch,
   SWATCHES,
   TextInput,
+  confirmDialog,
   toast,
   toastError,
 } from '../../ui';
@@ -28,12 +30,28 @@ import { SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, LinkHandover, Notice, Panel, Pill, PinField, formatList, pinProblem } from './components';
 import { AddGrownUpDialog, PhoneLinkDialog, unusedLook } from './JoinDialogs';
 import { ROLE_LABEL, withCurrent } from './ProfileSection';
+import { pathId } from '../../lib/apiPath';
 
 const ROLE_HELP: Record<Role, string> = {
   admin: 'Everything, including people and settings.',
   adult: 'Everything except people and admin settings.',
   child: "Can't change how chores, bins or categories work.",
 };
+
+const ROLE_RANK: Record<Role, number> = { child: 0, adult: 1, admin: 2 };
+
+/** What removing someone does, said before it is done (the server decides: DELETE /api/members/:id). */
+function removalText(member: Member, childWithoutPin: boolean): string {
+  return [
+    `${member.name} will be signed out and taken off anything assigned to them.`,
+    'A phone or computer they asked to add, or signed in on, is signed out for good, unless a grown-up or a child with a PIN uses it too. Those stay trusted.',
+    ...(childWithoutPin ? ['Whoever has one of those can still sign in there as a child without a PIN.'] : []),
+    member.role === 'admin'
+      ? 'Sign-in links they made stop working, private calendar links are replaced, and wall displays they set up stay on.'
+      : 'A family calendar link they were given keeps working until you reset it in Settings → Private calendar links.',
+    "This can't be undone.",
+  ].join(' ');
+}
 
 function birthdayLabel(birthday: string | null): string | null {
   if (!birthday) return null;
@@ -130,7 +148,7 @@ export function FamilySection() {
         )}
       </SettingsSection>
 
-      {isAdmin && <SigningInSettings />}
+      {isAdmin && <SigningInSettings members={list} />}
 
       {isAdmin && (
         <SettingsSection title="Invite a phone">
@@ -157,7 +175,7 @@ export function FamilySection() {
           onAdded={(m, parentPin) => setDialog(m.role !== 'child' && !m.hasPin ? { kind: 'link', member: m, parentPin } : null)}
         />
       )}
-      {dialog?.kind === 'edit' && <MemberDialog member={dialog.member} members={list} onClose={close} onReset={(m) => setDialog({ kind: 'reset', member: m })} onInvite={(m) => setDialog({ kind: 'link', member: m })} />}
+      {dialog?.kind === 'edit' && <MemberDialog member={dialog.member} members={list} onClose={close} onReset={(m) => setDialog({ kind: 'reset', member: m })} onInvite={(m, parentPin) => setDialog({ kind: 'link', member: m, parentPin })} />}
       {dialog?.kind === 'reset' && <ResetPinDialog member={dialog.member} onClose={close} />}
       {dialog?.kind === 'invite' && <InviteDialog members={list} onMember={(m) => setDialog({ kind: 'link', member: m })} onClose={close} />}
       {dialog?.kind === 'add-grown-up' && <AddGrownUpDialog members={list} onClose={close} onLink={(m, parentPin) => setDialog({ kind: 'link', member: m, parentPin })} />}
@@ -170,7 +188,7 @@ export function FamilySection() {
 
 type PinAction = 'keep' | 'set' | 'remove';
 
-function MemberDialog({
+export function MemberDialog({
   member,
   members,
   onClose,
@@ -183,10 +201,11 @@ function MemberDialog({
   onClose: () => void;
   onAdded?: (m: Member, parentPin?: string) => void;
   onReset?: (m: Member) => void;
-  onInvite?: (m: Member) => void;
+  onInvite?: (m: Member, parentPin?: string) => void;
 }) {
   const { me, refresh } = useAuth();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const formId = useId();
   const editing = Boolean(member);
   // New people start with an avatar and colour nobody else is using.
@@ -208,8 +227,10 @@ function MemberDialog({
   const isSelf = member?.id === me?.id;
   // Grown-ups choose their own PIN (through their sign-in link); an admin only sets or removes children's.
   const grownUp = role !== 'child';
-  const adminSetsPin = !isSelf && (editing ? member!.role === 'child' && role === 'child' : !grownUp);
+  const adminSetsPin = !isSelf && (editing ? member!.role === 'child' && role === 'child' && !member!.wasGrownUp : !grownUp);
   const onlyAdmin = member?.role === 'admin' && members.filter((m) => m.role === 'admin').length <= 1;
+  // Someone with no PIN who is given more rights is signed out everywhere, and comes back with a new link.
+  const signsOut = editing && !member!.hasPin && ROLE_RANK[role] > ROLE_RANK[member!.role];
 
   const nameError = name.trim() ? null : 'Please enter a name.';
   const birthdayError = birthday && birthday > today ? "A birthday can't be in the future." : null;
@@ -239,16 +260,26 @@ function MemberDialog({
       if (adminSetsPin && editing && pinAction === 'remove') body.pin = null;
       // Adding someone, changing a role or setting a child's PIN is a parent's decision: confirmed with their PIN.
       const roleChange = Boolean(member && body.role && body.role !== member.role);
-      if (member && !roleChange && body.pin === undefined) return api.patch<Member>(`/api/members/${member.id}`, body);
+      if (member && !roleChange && body.pin === undefined) return api.patch<Member>(`/api/members/${pathId(member.id)}`, body);
+      const roleNotes = member
+        ? [
+            signsOut
+              ? `${member.name} has no PIN, so they are signed out everywhere and links made for them stop working. Then you get a new link for them.`
+              : roleChange && member.role === 'admin'
+                ? 'Sign-in links they made stop working, and private calendar links are replaced.'
+                : '',
+            roleChange && (member.role === 'child') !== (body.role === 'child') ? `If ${member.name} shares their location, that is switched off and the admins are told.` : '',
+          ].filter(Boolean)
+        : [];
       return withParentPin(
         {
           title: member ? `Save changes to ${member.name}?` : `Add ${body.name} to the family?`,
-          body: member ? undefined : 'Their phones are approved separately.',
+          body: !member ? 'Their phones are approved separately.' : roleNotes.join(' ') || undefined,
           confirmLabel: member ? 'Save' : 'Add',
         },
         (parentPin) => {
           typedPin.current = parentPin;
-          return member ? api.patch<Member>(`/api/members/${member.id}`, { ...body, parentPin }) : api.post<Member>('/api/members', { ...body, parentPin });
+          return member ? api.patch<Member>(`/api/members/${pathId(member.id)}`, { ...body, parentPin }) : api.post<Member>('/api/members', { ...body, parentPin });
         },
       );
     },
@@ -257,6 +288,7 @@ function MemberDialog({
       await afterChange(saved.id);
       toast(member ? `${saved.name} updated` : `${saved.name} added to the family`, 'success');
       if (!member && onAdded) onAdded(saved, typedPin.current);
+      else if (signsOut && onInvite) onInvite(saved, typedPin.current);
       else onClose();
     },
     onError: toastError,
@@ -268,17 +300,38 @@ function MemberDialog({
       withParentPin(
         {
           title: `Remove ${member!.name}?`,
-          body: `${member!.name} will be signed out everywhere and taken off anything assigned to them. This can't be undone.`,
+          body: removalText(member!, !childPinsRequired && members.some((m) => m.id !== member!.id && m.role === 'child' && !m.hasPin)),
           confirmLabel: 'Remove',
           danger: true,
         },
-        (parentPin) => apiRequest('DELETE', `/api/members/${member!.id}`, { parentPin }),
+        (parentPin) => apiRequest<{ signedOut?: string[]; stillTrusted?: string[]; wallDisplays?: string[] }>('DELETE', `/api/members/${pathId(member!.id)}`, { parentPin }),
       ),
     onSuccess: async (res) => {
       if (res === null) return;
+      const name = member!.name;
       await afterChange(undefined);
-      toast(`${member!.name} removed`, 'success');
+      toast(`${name} removed`, 'success');
       onClose();
+      const devices = [
+        ...(res.signedOut?.length ? [`Signed out for good: ${formatList(res.signedOut)}.`] : []),
+        ...(res.stillTrusted?.length ? [`Still trusted: ${formatList(res.stillTrusted)}. If ${name} still has one of these, remove it in Trusted devices.`] : []),
+      ];
+      const lines = [
+        ...devices,
+        ...(res.wallDisplays?.length ? [`These wall displays were set up by ${name}: ${formatList(res.wallDisplays)}. Check them in Trusted devices.`] : []),
+      ];
+      if (!lines.length) return;
+      const open = await confirmDialog({
+        title: devices.length ? `${name}’s devices` : 'Check your wall displays',
+        body: lines.map((line) => (
+          <span key={line} style={{ display: 'block' }}>
+            {line}
+          </span>
+        )),
+        confirmLabel: 'Open Trusted devices',
+        cancelLabel: 'Later',
+      });
+      if (open) navigate('/settings/devices');
     },
     onError: toastError,
   });
@@ -359,6 +412,10 @@ function MemberDialog({
           <Notice tone="neutral" icon={<KeyRound size={18} />} title="Your PIN">
             Change your own PIN under Me.
           </Notice>
+        ) : signsOut ? (
+          <Notice tone="warning" icon={<KeyRound size={18} />} title="They choose their own PIN">
+            Saving signs {member!.name} out everywhere. Then you get a link to open on their phone, where they choose a PIN.
+          </Notice>
         ) : adminSetsPin && editing ? (
           <FormGroup
             label="PIN"
@@ -383,7 +440,7 @@ function MemberDialog({
           <Field label="PIN" hint={childPinsRequired ? '4 to 12 digits.' : 'Optional, 4 to 12 digits.'} error={tried ? pinError : null}>
             <PinField value={pin} onChange={setPin} />
           </Field>
-        ) : editing && member!.role !== 'child' ? (
+        ) : editing && (member!.role !== 'child' || member!.wasGrownUp) ? (
           <FormGroup label="PIN" hint={member!.hasPin ? undefined : `${member!.name} hasn't chosen a PIN yet.`}>
             {member!.hasPin ? (
               <Button icon={<KeySquare size={18} />} onClick={() => onReset?.(member!)}>
@@ -539,7 +596,7 @@ function ResetPinDialog({ member, onClose }: { member: Member; onClose: () => vo
   const fmtTime = useTimeFormatter();
   const [link, setLink] = useState<PinResetLink | null>(null);
   const make = useMutation({
-    mutationFn: () => withParentPin({ title: `Reset ${member.name}'s PIN?`, confirmLabel: 'Make the link' }, (parentPin) => api.post<PinResetLink>(`/api/members/${member.id}/reset-pin`, { parentPin })),
+    mutationFn: () => withParentPin({ title: `Reset ${member.name}'s PIN?`, confirmLabel: 'Make the link' }, (parentPin) => api.post<PinResetLink>(`/api/members/${pathId(member.id)}/reset-pin`, { parentPin })),
     onSuccess: (r) => r && setLink(r),
     onError: toastError,
   });
@@ -589,18 +646,29 @@ function ResetPinDialog({ member, onClose }: { member: Member; onClose: () => vo
 
 /* ───────── Signing-in rules ───────── */
 
-function SigningInSettings() {
+export function SigningInSettings({ members }: { members: Member[] }) {
   const settings = useSettings();
   const qc = useQueryClient();
   const update = useMutation({
     mutationFn: (v: boolean) =>
-      withParentPin({ title: v ? 'Ask children for a PIN?' : "Make children's PINs optional?" }, (parentPin) =>
-        api.patch<HouseholdSettings>('/api/settings', { security: { childPinsRequired: v }, parentPin }),
+      withParentPin(
+        {
+          title: v ? 'Ask children for a PIN?' : "Make children's PINs optional?",
+          body: v ? 'Children without a PIN are signed out. Give each of them a PIN, or send them a sign-in link.' : undefined,
+        },
+        (parentPin) => api.patch<HouseholdSettings>('/api/settings', { security: { childPinsRequired: v }, parentPin }),
       ),
     onSuccess: (data, v) => {
       if (!data) return;
       qc.setQueryData(['settings'], data);
       toast(v ? 'Children now need a PIN' : "Children's PINs are optional again", 'success');
+      const without = v ? members.filter((m) => m.role === 'child' && !m.hasPin).map((m) => m.name) : [];
+      if (!without.length) return;
+      void confirmDialog({
+        title: 'Give them a PIN or a link',
+        body: `${formatList(without)} ${without.length === 1 ? 'has' : 'have'} no PIN, so ${without.length === 1 ? 'is' : 'are'} signed out. Give ${without.length === 1 ? 'them' : 'each of them'} a PIN (the pencil by their name) or a sign-in link (the phone icon).`,
+        confirmLabel: 'OK',
+      });
     },
     onError: toastError,
   });
@@ -613,7 +681,7 @@ function SigningInSettings() {
           disabled={!settings || update.isPending}
           onChange={(v) => update.mutate(v)}
           label="Children need a PIN too"
-          description="Those without one choose one next time."
+          description="Those without one need a PIN or a sign-in link from you."
         />
       </Panel>
     </SettingsSection>

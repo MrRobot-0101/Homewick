@@ -42,6 +42,10 @@ export const MODES: PlanModeInfo[] = [
 
 export const MODE_KEYS = MODES.map((m) => m.mode) as [PlanMode, ...PlanMode[]];
 
+/** Kinds of plan whose calendar entry and household challenge lines do not say what they are. */
+const PRIVATE_KINDS: PlanMode[] = ['special-occasion', 'mystery-day-out'];
+export const isPrivateKind = (modes: PlanMode[]): boolean => modes.some((m) => PRIVATE_KINDS.includes(m));
+
 export interface ModeEffects {
   categoryBoost: Record<string, number>;
   novelty: PlanRequest['novelty'] | null;

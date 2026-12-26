@@ -22,6 +22,7 @@ import {
   urlBase64ToUint8Array,
   type NavigateMessage,
 } from './shared';
+import { PHOTO_LISTS } from './albumCopies';
 import { setOpenedNotification } from './opened';
 
 const hasServiceWorker = (): boolean => typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
@@ -222,11 +223,31 @@ export function registerServiceWorker(): void {
   else window.addEventListener('load', () => void register(), { once: true });
 }
 
-/** Forget cached API answers and photos on this device (e.g. before handing a phone to someone else). */
-export async function clearOfflineData(): Promise<void> {
+/**
+ * Forget cached API answers and photos on this device (e.g. before handing a phone to someone else). With
+ * `notifications`, what is still shown on the screen is taken down too.
+ */
+export async function clearOfflineData(opts: { notifications?: boolean } = {}): Promise<void> {
+  // From the page as well as by the worker: it works before a worker has taken over.
+  if (typeof caches !== 'undefined') await Promise.all([API_CACHE, MEDIA_CACHE, SHARE_CACHE, ...LEGACY_CACHES].map((name) => caches.delete(name).catch(() => false)));
   if (!hasServiceWorker()) return;
   const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
-  reg?.active?.postMessage({ type: MSG_CLEAR_PRIVATE });
+  reg?.active?.postMessage({ type: MSG_CLEAR_PRIVATE, ...(opts.notifications ? { notifications: true } : {}) });
+}
+
+/**
+ * Albums may have changed: if this device keeps copies of any, read the list again, so the service worker can drop
+ * those of an album that has been deleted or made private, even with no album on screen.
+ */
+export async function checkAlbumCopies(): Promise<void> {
+  try {
+    if (typeof caches === 'undefined' || !(await caches.has(API_CACHE))) return;
+    const kept = await (await caches.open(API_CACHE)).keys();
+    const namesPhotos = (path: string) => path.startsWith('/api/albums') || PHOTO_LISTS.includes(path);
+    if (kept.some((r) => namesPhotos(new URL(r.url).pathname))) await api.get('/api/albums');
+  } catch {
+    /* offline, or storage unavailable: asked again next time */
+  }
 }
 
 /** Drop this device's offline copies of these addresses (e.g. an album that has just been made private). */

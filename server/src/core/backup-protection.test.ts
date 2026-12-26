@@ -399,7 +399,8 @@ describe('restoring a protected backup', () => {
     const tar = path.join(tmp(), 'copy.tar.gz');
     expect(spawnSync('tar', ['czf', tar, '-C', source, '.']).status).toBe(0);
     // The first replaces data that can't be read, so nobody can tell which passphrase was in use; the second, the first.
-    for (const [from, typed, warnings] of [[source, PASSPHRASE, [EARLIER_PASSPHRASE]], [tar, recoveryKey, []]] as const) {
+    const unreadable = expect.stringMatching(/^The data being replaced couldn't be read\. /);
+    for (const [from, typed, warnings] of [[source, PASSPHRASE, [EARLIER_PASSPHRASE, unreadable]], [tar, recoveryKey, []]] as const) {
       const done = await restoreFiles({ source: from, dataDir, askPassphrase: answer('not it at all', typed) });
       expect(done).toMatchObject({ members: 1, warnings });
       expect(listsIn(dataDir)).toContain(SECRET_LIST);

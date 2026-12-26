@@ -194,6 +194,12 @@ household data in it. Each provider is asked no more often than its entry allows
 answers "slow down" (HTTP 429) or fails is left alone for a while, and the last good copy is shown
 meanwhile. A Discover source may only reach its own provider's addresses.
 
+From community calendar feeds Homewick takes at most 2,000 events from one calendar and 10,000 from all of them
+together, the soonest first. When there are more, the source says there were too many to collect them all, and
+while that is so, events are not marked as cancelled just because they are missing. A feed with more repeating
+events than Homewick can work through is skipped: the source shows that a feed failed and keeps the last list
+collected from it.
+
 ### Hidden, not deleted
 
 When a provider stops being allowed (withdrawn, switched off, or an agreement lapses), what it
@@ -792,20 +798,23 @@ someone uses Ember, and only what it needs to answer:
   have listed, and each family member's name as it is in Homewick, whether each is a grown-up or a
   child, a child's age in whole years, and "birthday on 3 May" (no year) when a birthday is within the
   next two weeks;
-- the message and the recent conversation;
+- the message and the recent conversation (messages Ember held back or blocked, and its standard replies to
+  them, are left out);
 - the results of anything Ember looked up for this question. If you ask about the weekend, the
   weekend's events are sent; if you ask about the shopping list, that list is sent;
 - the person's own notes, if they asked Ember to remember something.
 
 The chat page says which company messages go to. A model on your own network sends nothing outside
-your home, and a person can choose **Only use AI on our own network** for themselves.
+your home, and a person can choose **Only use AI on our own network** for themselves. Dictating a message
+uses your browser's speech service, so the microphone is hidden when messages must stay at home.
 
 Ember acts **as the person who is chatting**, with that person's permissions. Significant changes wait
 for that person to tap Confirm.
 
 **What is never sent:** dates of birth; the household name; people's medicines; the addresses saved
 for your home and your places; vehicle registrations; photos and files; PINs; API keys; anyone's
-coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are sent
+coordinates; flight booking references; the grown-ups-only lines on the In an emergency page; the contents of
+lists or events that nobody asked about. **Allergies and diets** are sent
 only for grown-ups who have agreed to share their own, never for children, and then only with meal
 questions. The Money area and the smart home are not sent unless an
 admin opens them to Ember. Anything typed into a chat, an event, a list or a note is sent as it is when
@@ -941,8 +950,17 @@ older one is in brackets.
      you; move it whenever you like. **Whole-family events too** adds the
      events that are for everyone.
 
+Finish connecting in the same browser where you pressed **Connect Google
+Calendar**.
+
 Children cannot connect an account. Events brought in by an adult appear on
-the family calendar for everyone, like any other event.
+the family calendar for everyone, like any other event. If a grown-up is changed
+to a child, their Google Calendar is disconnected: events already copied stay,
+and they and the admins are told.
+
+If the same event is on two linked calendars, a child added because of the
+second one is shown on it but cannot change or delete it. A grown-up can allow
+that by taking the child off the event and adding them again.
 
 ### What gets synced
 
@@ -1060,7 +1078,8 @@ box to remove the ones that came from Google instead. You can also remove
 Homewick's access from the Google side at
 [myaccount.google.com/connections](https://myaccount.google.com/connections).
 Connecting the same account again later picks the same events back up rather
-than duplicating them.
+than duplicating them, when it is clear they are the same. An event changed
+while disconnected may appear twice.
 
 Unticking a single calendar removes the events that came from it from Homewick
 (events you made in Homewick stay) and leaves Google as it is.
@@ -1081,6 +1100,9 @@ Unticking a single calendar removes the events that came from it from Homewick
   was mistyped, or the client was deleted in the Google console.
 - **A calendar shows an error line** — Homewick will try again by itself every
   five minutes; **Sync now** tries straight away.
+- **A calendar has more repeating events than Homewick can work through** — it
+  says so, changes nothing and tries again the next day; **Sync now** tries
+  straight away.
 
 ## Home Assistant
 
@@ -1111,6 +1133,17 @@ control, if you want a tighter limit than Homewick's own choices.
    person switches on **Show whether I'm home** on the Smart home page — the
    same promise as Location: only they can switch it on.
 
+**Who is who.** Every change of match is noted in the activity log, and the
+other grown-ups, and anyone it affects, are told. An admin can put a grown-up's
+match right until that person has chosen whether to show they are home. After
+that, only they can undo it, with **This isn't me**. The same goes for a child
+who used to be a grown-up. If a person was matched to someone else before and is
+now matched to an admin, that admin cannot switch on **Show whether I'm home** for it until the
+earlier person, or another grown-up who has been in the family for a week or
+more, says it is not theirs (**It isn't mine** or **It isn't theirs** on the
+Smart home page). Setting Smart home up afresh keeps who each person is, and
+everyone chooses again whether to show they are home.
+
 ### What children can do
 
 Children and wall displays can only control what a grown-up has ticked for
@@ -1122,6 +1155,8 @@ lights, to begin with; or those and the heating; or nothing), what wall
 displays may do (only show things, to begin with; or lights and light-only
 scenes), and a safe temperature range for each heating zone. Smart plugs,
 routines, locks and scenes that do more than lights are always for adults.
+A grown-up can still boost past a safe heating range; where a highest
+temperature is set, children cannot start a boost.
 Children and wall displays never see locks, alarms or who is home.
 
 ### What is sent, and to whom
@@ -1137,10 +1172,12 @@ last 48 hours of energy readings are kept in Homewick for the graphs.
 
 On a self-hosted server that address is usually on your home network, and that
 is allowed. On **Homewick Cloud** the server is not on your network, so Home
-Assistant has to be reachable from the internet at a public address (a private
-or `.local` address is refused), and Homewick checks the address it connects to
-every time. Cloud checks Home Assistant by regular polling rather than a live
-connection.
+Assistant has to be reachable from the internet at a public `https://` address
+(a private, `.local` or `http://` address is refused), and Homewick checks the
+address it connects to every time. If a saved Cloud address starts with `http`,
+Smart home stops connecting: an admin makes a new access token in Home
+Assistant, deletes the old one and connects again with the `https` address.
+Cloud checks Home Assistant by regular polling rather than a live connection.
 
 ### If it stops working
 
@@ -1232,6 +1269,9 @@ rules than everything else.
   a child cannot switch it on. An admin switches it on for them under
   **Settings → Location → Children**. The child is told, sees the sharing sign,
   and can switch it off again whenever they like.
+- **A change between grown-up and child** switches sharing off and deletes the
+  stored position. A child who [used to be a grown-up](ADMIN.md#changing-someones-role)
+  is the only one who can switch theirs on again.
 - **Each person decides who sees it.** **Who can see where I am** offers
   everyone, the grown-ups, chosen people, or only you. It starts as the
   grown-ups only. With only you, Homewick still uses your location for your

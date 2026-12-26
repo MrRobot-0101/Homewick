@@ -9,6 +9,7 @@
  */
 import { api } from './api';
 import type { StartPairing } from '@homewick/shared';
+import { pathId } from './apiPath';
 
 export const START_ORIGIN = 'https://start.homewick.app';
 const KEY = 'homewick.fromStart';
@@ -78,11 +79,11 @@ export async function claimStartCode(code: string, pairing: StartPairing): Promi
       body: JSON.stringify({ code, ticket, name: householdName }),
     });
   } catch {
-    await api.delete(`/api/security/devices/start/${encodeURIComponent(deviceId)}`).catch(() => undefined);
+    await api.delete(`/api/security/devices/start/${pathId(deviceId)}`).catch(() => undefined);
     throw new StartClaimError('Could not reach start.homewick.app. Check your connection and try again.', 'offline');
   }
   if (res.ok) return;
   const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-  await api.delete(`/api/security/devices/start/${encodeURIComponent(deviceId)}`).catch(() => undefined);
+  await api.delete(`/api/security/devices/start/${pathId(deviceId)}`).catch(() => undefined);
   throw new StartClaimError(body.message ?? 'That code was not recognised. Check it and try again.', body.error ?? 'refused');
 }

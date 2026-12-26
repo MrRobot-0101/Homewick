@@ -6,6 +6,7 @@ import type {
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { toastError } from '../../../ui';
+import { pathId } from '../../../lib/apiPath';
 
 /* Every key starts with 'discover': the server publishes that topic after every planner change. */
 
@@ -27,7 +28,7 @@ export function usePlans() {
 }
 
 export function usePlan(id: string | null) {
-  return useQuery({ queryKey: ['discover', 'plan', id], queryFn: () => api.get<Plan>(`/api/discover/plans/${encodeURIComponent(id!)}`), enabled: !!id });
+  return useQuery({ queryKey: ['discover', 'plan', id], queryFn: () => api.get<Plan>(`/api/discover/plans/${pathId(id)}`), enabled: !!id });
 }
 
 export function usePreview() {
@@ -63,22 +64,22 @@ function usePlanMutation<I, O>(fn: (input: I) => Promise<O>, planOf: (o: O) => P
   });
 }
 
-export const useEditPlan = (id: string) => usePlanMutation((e: PlanEditInput) => api.post<PlanEditResult>(`/api/discover/plans/${id}/edit`, e), (r) => r.plan);
-export const useUndoPlan = (id: string) => usePlanMutation((version: number) => api.post<Plan>(`/api/discover/plans/${id}/undo`, { version }), (p) => p);
-export const useSharePlan = (id: string) => usePlanMutation((b: { version: number; memberIds: string[] }) => api.post<Plan>(`/api/discover/plans/${id}/share`, b), (p) => p);
-export const useVote = (id: string) => usePlanMutation((b: { optionId: string; vote: 'yes' | 'maybe' | 'no' }) => api.post<Plan>(`/api/discover/plans/${id}/vote`, b), (p) => p);
-export const useConfirm = (id: string) => usePlanMutation((b: { version: number; optionId: string; confirmKey: string; acceptWarnings?: boolean }) => api.post<Plan>(`/api/discover/plans/${id}/confirm`, b), (p) => p);
-export const useCancelPlan = (id: string) => usePlanMutation((removeFromCalendar: boolean) => api.post<Plan>(`/api/discover/plans/${id}/cancel`, { removeFromCalendar }), (p) => p);
-export const useFeedback = (id: string) => usePlanMutation((f: PlanFeedbackInput) => api.post<Plan>(`/api/discover/plans/${id}/feedback`, f), (p) => p);
+export const useEditPlan = (id: string) => usePlanMutation((e: PlanEditInput) => api.post<PlanEditResult>(`/api/discover/plans/${pathId(id)}/edit`, e), (r) => r.plan);
+export const useUndoPlan = (id: string) => usePlanMutation((version: number) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/undo`, { version }), (p) => p);
+export const useSharePlan = (id: string) => usePlanMutation((b: { version: number; memberIds: string[] }) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/share`, b), (p) => p);
+export const useVote = (id: string) => usePlanMutation((b: { optionId: string; vote: 'yes' | 'maybe' | 'no' }) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/vote`, b), (p) => p);
+export const useConfirm = (id: string) => usePlanMutation((b: { version: number; optionId: string; confirmKey: string; acceptWarnings?: boolean }) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/confirm`, b), (p) => p);
+export const useCancelPlan = (id: string) => usePlanMutation((removeFromCalendar: boolean) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/cancel`, { removeFromCalendar }), (p) => p);
+export const useFeedback = (id: string) => usePlanMutation((f: PlanFeedbackInput) => api.post<Plan>(`/api/discover/plans/${pathId(id)}/feedback`, f), (p) => p);
 
 export function useConfirmPreview(id: string) {
-  return useMutation({ mutationFn: (b: { version: number; optionId: string }) => api.post<PlanConfirmPreview>(`/api/discover/plans/${id}/confirm/preview`, b), onError: toastError });
+  return useMutation({ mutationFn: (b: { version: number; optionId: string }) => api.post<PlanConfirmPreview>(`/api/discover/plans/${pathId(id)}/confirm/preview`, b), onError: toastError });
 }
 
 export function useAlternatives(planId: string, optionId: string | null, stopId: string | null) {
   return useQuery({
     queryKey: ['discover', 'plan', planId, 'alternatives', optionId, stopId],
-    queryFn: () => api.get<{ stopId: string; alternatives: { placeId: string; title: string; note: string }[] }>(`/api/discover/plans/${planId}/alternatives?optionId=${encodeURIComponent(optionId!)}&stopId=${encodeURIComponent(stopId!)}`),
+    queryFn: () => api.get<{ stopId: string; alternatives: { placeId: string; title: string; note: string }[] }>(`/api/discover/plans/${pathId(planId)}/alternatives?optionId=${encodeURIComponent(optionId!)}&stopId=${encodeURIComponent(stopId!)}`),
     enabled: !!optionId && !!stopId,
   });
 }
@@ -120,7 +121,7 @@ export function useProactive() {
 export function useProactiveAct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { id: string; action: 'show' | 'cheaper' | 'another-weekend' | 'dismiss' | 'stop' }) => api.post<{ request: PlanRequestPatch | null }>(`/api/discover/proactive/${b.id}`, { action: b.action }),
+    mutationFn: (b: { id: string; action: 'show' | 'cheaper' | 'another-weekend' | 'dismiss' | 'stop' }) => api.post<{ request: PlanRequestPatch | null }>(`/api/discover/proactive/${pathId(b.id)}`, { action: b.action }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['discover', 'proactive'] }),
     onError: toastError,
   });
@@ -153,10 +154,10 @@ export function useChallengeChange() {
   const done = () => qc.invalidateQueries({ queryKey: ['discover', 'challenges'] });
   return {
     create: useMutation({ mutationFn: (c: ChallengeInput) => api.post<Challenge>('/api/discover/challenges', c), onSuccess: done, onError: toastError }),
-    patch: useMutation({ mutationFn: (b: { id: string; patch: { title?: string; target?: number; dismissed?: boolean } }) => api.patch<Challenge>(`/api/discover/challenges/${b.id}`, b.patch), onSuccess: done, onError: toastError }),
-    tick: useMutation({ mutationFn: (b: { id: string; title: string }) => api.post<Challenge>(`/api/discover/challenges/${b.id}/entries`, { title: b.title }), onSuccess: done, onError: toastError }),
-    untick: useMutation({ mutationFn: (b: { id: string; entryId: string }) => api.delete<Challenge>(`/api/discover/challenges/${b.id}/entries/${b.entryId}`), onSuccess: done, onError: toastError }),
-    remove: useMutation({ mutationFn: (id: string) => api.delete(`/api/discover/challenges/${id}`), onSuccess: done, onError: toastError }),
+    patch: useMutation({ mutationFn: (b: { id: string; patch: { title?: string; target?: number; dismissed?: boolean } }) => api.patch<Challenge>(`/api/discover/challenges/${pathId(b.id)}`, b.patch), onSuccess: done, onError: toastError }),
+    tick: useMutation({ mutationFn: (b: { id: string; title: string }) => api.post<Challenge>(`/api/discover/challenges/${pathId(b.id)}/entries`, { title: b.title }), onSuccess: done, onError: toastError }),
+    untick: useMutation({ mutationFn: (b: { id: string; entryId: string }) => api.delete<Challenge>(`/api/discover/challenges/${pathId(b.id)}/entries/${pathId(b.entryId)}`), onSuccess: done, onError: toastError }),
+    remove: useMutation({ mutationFn: (id: string) => api.delete(`/api/discover/challenges/${pathId(id)}`), onSuccess: done, onError: toastError }),
   };
 }
 

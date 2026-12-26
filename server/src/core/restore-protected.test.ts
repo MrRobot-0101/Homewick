@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { buildApp } from '../app.js';
 import { cookieFrom, TEST_PIN } from '../test/helpers.js';
 import { backupControl, scanBackups } from './backup.js';
-import { PROTECTION_KEY, readProtectedHeader, readProtection, unlock } from './backup-protection.js';
+import { PROTECTION_KEY, protectedNames, readProtectedHeader, readProtection, unlock } from './backup-protection.js';
 import { applyPendingRestore, openProtected, readHistory, restoreRoot, stageRestore, undoInterruptedRestore } from './restore.js';
 import { restoreFiles, RestoreRefused, undoInterruptedSwap } from './restore-files.js';
 import { VERSION_KEY } from './upgrade.js';
@@ -188,6 +188,37 @@ describe('restoring a protected backup from Settings', () => {
     const dataDir = copyOf(live);
     await restoreFiles({ source: path.join(disk, first.name), dataDir, askPassphrase: async () => FIRST });
     expect(modes(dataDir)).toEqual(['640', '640']);
+  });
+
+  /** Puts an ordinary backup of the same name where the protected one was, with what is in it now readable. */
+  async function replaceWithPlain(dataDir: string, backupDir: string, name: string): Promise<void> {
+    const at = path.join(backupDir, name);
+    const opened = await openProtected(at, dataDir, SECOND);
+    const from = (opened as { folder: string }).folder;
+    const manifest = JSON.parse(fs.readFileSync(path.join(from, 'manifest.json'), 'utf8')) as { database: { sha256: string } };
+    fs.rmSync(at, { recursive: true });
+    fs.cpSync(from, at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'verified.json'), JSON.stringify({ verifiedAt: new Date().toISOString(), sha256: manifest.database.sha256 }));
+    fs.rmSync(from, { recursive: true });
+  }
+
+  it.each(['noted by name', 'made before names were noted'])('asks before restoring one that is no longer protected, %s', async (which) => {
+    const [dataDir, backupDir] = [copyOf(live), copyOf(backups)];
+    const { app, restarts } = await start(dataDir, backupDir);
+    expect(protectedNames(app.db)).toContain(first.name);
+    expect(await backupControl(app).run('manual')).toMatchObject({ state: 'verified' });
+    const name = (await scanBackups(backupDir))[0]!.name;
+    expect(protectedNames(app.db)).toContain(name);
+    if (which !== 'noted by name') app.db.prepare("DELETE FROM backup_settings WHERE key = 'protected-backups'").run();
+    await replaceWithPlain(dataDir, backupDir, name);
+
+    const asked = await send(app, 'POST', RESTORE, { name, parentPin: TEST_PIN });
+    expect([asked.status, asked.body.error]).toEqual([409, 'was_protected']);
+    expect(asked.body.message).toMatch(/the copy in the backup folder is not protected/);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(restarts()).toBe(0);
+    const agreed = await send(app, 'POST', RESTORE, { name, parentPin: TEST_PIN, unprotected: true });
+    expect([agreed.status, agreed.body.restore?.state]).toEqual([200, 'pending']);
   });
 
   it('says so when backups are not protected any more', async () => {

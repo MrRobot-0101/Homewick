@@ -29,10 +29,11 @@ import type {
   WishlistItemInput,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'occasions' topic so realtime invalidation reaches it. */
 const ALL = ['occasions'] as const;
-const enc = encodeURIComponent;
+const enc = pathId;
 
 function useInvalidate() {
   const qc = useQueryClient();

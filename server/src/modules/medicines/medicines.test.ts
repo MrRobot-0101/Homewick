@@ -8,7 +8,7 @@ import type { ActivityPage, DeletedItem, Medicine, MedicinePerson, MedicinesExpo
 import { buildApp } from '../../app.js';
 import { loadConfig } from '../../core/config.js';
 import { openDb, runMigrations } from '../../core/db.js';
-import { createTestApp, type TestApp, downloadExport } from '../../test/helpers.js';
+import { cookieFrom, createTestApp, type TestApp, TEST_PIN, downloadExport } from '../../test/helpers.js';
 import { medicinesRuntime } from './index.js';
 import { doseState, possessive, scheduledOn } from './logic.js';
 import { medicineMigrations } from './schema.js';
@@ -151,6 +151,20 @@ describe('medicines: privacy', () => {
     await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.alex.id] });
     expect((await as(t, h.admin, 'GET', `/api/medicines/${med.id}`)).status).toBe(200);
     expect((await as(t, h.patCookie, 'GET', `/api/medicines/${med.id}`)).status).toBe(404);
+  });
+
+  it('adds or removes one carer at a time, so an older list never brings someone back', async () => {
+    const med = await sertraline();
+    await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.pat.id, h.alex.id] });
+    // Two ticks in a row, the second from a page still showing both.
+    expect((await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.pat.id, on: false } })).status).toBe(200);
+    expect((await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.alex.id, on: false } })).status).toBe(200);
+    for (const cookie of [h.patCookie, h.admin]) expect((await as(t, cookie, 'GET', `/api/medicines/${med.id}`)).status).toBe(404);
+    expect((await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.pat.id, on: true } })).status).toBe(200);
+    expect((await as(t, h.patCookie, 'GET', `/api/medicines/${med.id}`)).status).toBe(200);
+    // The same rules as for a whole list.
+    expect((await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.sam.id, on: true } })).status).toBe(400);
+    expect((await settings(h.patCookie, h.jamie.id, { carer: { id: h.alex.id, on: true } })).status).toBe(403);
   });
 
   it("a child's medicines: every grown-up and the child see them; the child logs only when allowed, never past the limits", async () => {
@@ -461,6 +475,55 @@ describe('medicines: recently deleted and export', () => {
     expect(back.stock).toBe(9);
   });
 
+  it('a carer who is taken off no longer sees a deleted medicine, and cannot remove it for good', async () => {
+    await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.pat.id] });
+    const med = await sertraline();
+    expect((await as(t, h.jamieCookie, 'DELETE', `/api/medicines/${med.id}`)).status).toBe(200);
+    const bin = async (cookie: string) => (await as<DeletedItem[]>(t, cookie, 'GET', '/api/trash')).body.filter((i) => i.module === 'medicines');
+    const [item] = await bin(h.patCookie);
+    expect(item!.title).toBe("Jamie's Sertraline");
+
+    await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.pat.id, on: false } });
+    expect(await bin(h.patCookie)).toEqual([]);
+    expect((await as(t, h.patCookie, 'DELETE', `/api/trash/${item!.id}`)).status).toBe(404);
+    expect((await as(t, h.patCookie, 'POST', `/api/trash/${item!.id}/restore`)).status).toBe(404);
+
+    // Still there for its owner; the log says it came back without saying what it is.
+    expect((await as(t, h.jamieCookie, 'POST', `/api/trash/${item!.id}/restore`)).status).toBe(200);
+    const feed = async (cookie: string) => JSON.stringify((await as<ActivityPage>(t, cookie, 'GET', '/api/activity')).body);
+    expect(await feed(h.jamieCookie)).toContain('put back a medicine for Jamie');
+    expect(await feed(h.jamieCookie)).not.toContain('Sertraline');
+    expect(await feed(h.patCookie)).not.toContain('put back');
+  });
+
+  it('shows a deleted medicine to whoever may see it now, a carer added since included', async () => {
+    const med = await sertraline();
+    expect((await as(t, h.jamieCookie, 'DELETE', `/api/medicines/${med.id}`)).status).toBe(200);
+    const bin = async (cookie: string) => (await as<DeletedItem[]>(t, cookie, 'GET', '/api/trash')).body.filter((i) => i.module === 'medicines');
+    expect(await bin(h.patCookie)).toEqual([]);
+    await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.pat.id] });
+    const [item] = await bin(h.patCookie);
+    expect(item!.title).toBe("Jamie's Sertraline");
+    // Still nobody else.
+    expect(await bin(h.admin)).toEqual([]);
+    expect((await as(t, h.patCookie, 'POST', `/api/trash/${item!.id}/restore`)).status).toBe(200);
+    const feed = async (cookie: string) => JSON.stringify((await as<ActivityPage>(t, cookie, 'GET', '/api/activity')).body);
+    expect(await feed(h.jamieCookie)).toContain('put back a medicine for Jamie');
+    expect(await feed(h.admin)).not.toContain('put back');
+  });
+
+  it('a carer who was taken off does not see the last deleted medicine again when its owner is made a child', async () => {
+    await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.pat.id] });
+    const med = await sertraline();
+    expect((await as(t, h.jamieCookie, 'DELETE', `/api/medicines/${med.id}`)).status).toBe(200);
+    const bin = async () => (await as<DeletedItem[]>(t, h.patCookie, 'GET', '/api/trash')).body.filter((i) => i.module === 'medicines');
+    const [item] = await bin();
+    await settings(h.jamieCookie, h.jamie.id, { carer: { id: h.pat.id, on: false } });
+    expect((await t.api('PATCH', `/api/members/${h.jamie.id}`, { role: 'child', parentPin: '482613' })).status).toBe(200);
+    expect(await bin()).toEqual([]);
+    expect((await as(t, h.patCookie, 'DELETE', `/api/trash/${item!.id}`)).status).toBe(404);
+  });
+
   it("the person's own export has their medicines and every log; the admin's household export leaves them out", async () => {
     const med = await sertraline();
     setClock(t, at('08:00'));
@@ -503,6 +566,137 @@ describe('medicines: recently deleted and export', () => {
 });
 
 /* ──────────────────────────────────── Migration ─────────────────────────────────── */
+
+describe('medicines: a grown-up made a child', () => {
+  const setRole = async (id: string, role: 'adult' | 'child') => {
+    const res = await as(t, h.admin, 'PATCH', `/api/members/${id}`, { role, parentPin: TEST_PIN });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+  const seenBy = async (cookie: string) => (await as<MedicinesOverview>(t, cookie, 'GET', '/api/medicines')).body.people.map((p) => p.memberId);
+
+  it('keeps the medicines they had to themself and the carers they chose, until they choose otherwise', async () => {
+    const send = stubNotify(t);
+    const med = await sertraline();
+    await settings(h.jamieCookie, h.jamie.id, { carerIds: [h.pat.id] });
+    await setRole(h.jamie.id, 'child');
+
+    expect(await seenBy(h.admin)).not.toContain(h.jamie.id);
+    for (const [method, url, body] of [
+      ['GET', `/api/medicines/${med.id}`],
+      ['GET', `/api/medicines/export?memberId=${h.jamie.id}`],
+      ['PUT', `/api/medicines/people/${h.jamie.id}/settings`, { carerIds: [h.alex.id] }],
+      ['DELETE', `/api/medicines/${med.id}`],
+    ] as const) {
+      expect((await as(t, h.admin, method, url, body)).status, `${method} ${url}`).toBe(404);
+    }
+    expect(await seenBy(h.patCookie)).toContain(h.jamie.id);
+    // Only they choose who sees them; they can still tick off their own, and their reminders stay with them and their carer.
+    expect((await settings(h.patCookie, h.jamie.id, { carerIds: [h.pat.id, h.alex.id] })).status).toBe(403);
+    const mine = await as<MedicinePerson>(t, h.jamieCookie, 'GET', `/api/medicines/people/${h.jamie.id}`);
+    expect(mine.body).toMatchObject({ canLog: true, canChangeSettings: true, canManage: false, settings: { keptPrivate: true, carerIds: [h.pat.id] } });
+    setClock(t, at('08:00'));
+    await runJobs(t);
+    expect(send.mock.calls.map((c) => c[0].memberIds?.slice().sort())).toEqual([[h.jamie.id, h.pat.id].sort()]);
+    expect((await log(h.jamieCookie, med.id)).status).toBe(200);
+
+    // Their own choice opens them to every grown-up.
+    expect((await settings(h.jamieCookie, h.jamie.id, { keptPrivate: false })).status).toBe(200);
+    expect(await seenBy(h.admin)).toContain(h.jamie.id);
+  });
+
+  it('goes back to the grown-up rule, and marks nothing for someone who had no medicines', async () => {
+    await sertraline();
+    await setRole(h.jamie.id, 'child');
+    await setRole(h.jamie.id, 'adult');
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM medicines_people WHERE kept_private = 1').get()).toEqual({ n: 0 });
+    expect(await seenBy(h.admin)).not.toContain(h.jamie.id);
+
+    await setRole(h.pat.id, 'child');
+    expect(await seenBy(h.admin)).toContain(h.pat.id);
+    await addMedicine(h.admin, h.pat.id, { name: 'Antihistamine', schedule: 'daily', times: ['08:00'] });
+    expect(await seenBy(h.jamieCookie)).toContain(h.pat.id);
+  });
+});
+
+describe('medicines: a child who was made a grown-up and changed back', () => {
+  // With a PIN from the start, so their sign-in stays when they are made a grown-up.
+  beforeEach(async () => {
+    const robin = await t.addMember({ name: 'Robin', role: 'child', pin: '739164' });
+    h = { ...h, sam: robin.member, samCookie: robin.cookie };
+  });
+  const setRole = async (id: string, role: 'adult' | 'child') => {
+    // So that what was added just before is clearly before the change.
+    await new Promise((r) => setTimeout(r, 5));
+    const res = await as(t, h.admin, 'PATCH', `/api/members/${id}`, { role, parentPin: TEST_PIN });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+  const namesSeen = async (cookie: string) => ((await as<MedicinesOverview>(t, cookie, 'GET', '/api/medicines')).body.people.find((p) => p.memberId === h.sam.id)?.medicines ?? []).map((m) => m.name).sort();
+  const mine = async (cookie: string) => (await as<MedicinePerson>(t, cookie, 'GET', `/api/medicines/people/${h.sam.id}`)).body;
+  // Sam has a PIN, so stays signed in through the changes of role.
+  beforeEach(async () => {
+    expect((await as(t, h.admin, 'PATCH', `/api/members/${h.sam.id}`, { pin: '739164', parentPin: TEST_PIN })).status).toBe(200);
+    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: t.deviceCookie }, payload: { memberId: h.sam.id, pin: '739164' } });
+    h.samCookie = cookieFrom(login, t.deviceCookie);
+  });
+
+  it('keeps every medicine the parents had added in front of them', async () => {
+    const send = stubNotify(t);
+    const med = await addMedicine(h.admin, h.sam.id, { name: 'Inhaler', schedule: 'daily', times: ['08:00'] });
+    await setRole(h.sam.id, 'adult');
+    await setRole(h.sam.id, 'child');
+    expect(await namesSeen(h.admin)).toEqual(['Inhaler']);
+    expect((await mine(h.samCookie)).settings).toEqual({ carerIds: [], childMayLog: false, showNamesInNotifications: false, followUpMinutes: 30 });
+    expect((await log(h.admin, med.id)).status).toBe(200);
+    setClock(t, at('08:00'));
+    await runJobs(t);
+    expect(send).not.toHaveBeenCalled();
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM medicines_people WHERE kept_private = 1').get()).toEqual({ n: 0 });
+  });
+
+  it('keeps what they added as a grown-up between them and the carers they chose then', async () => {
+    const send = stubNotify(t);
+    await addMedicine(h.admin, h.sam.id, { name: 'Inhaler', schedule: 'daily', times: ['08:00'] });
+    await setRole(h.sam.id, 'adult');
+    // As a grown-up, Sam confirms their PIN and uses Medicines for themself.
+    expect((await as(t, h.samCookie, 'POST', '/api/auth/pin-upgrade', { currentPin: '739164' })).status).toBe(200);
+    expect((await settings(h.samCookie, h.sam.id, { carerIds: [h.pat.id] })).status).toBe(200);
+    const own = await addMedicine(h.samCookie, h.sam.id, { name: 'Sertraline', schedule: 'daily', times: ['08:00'] });
+    await setRole(h.sam.id, 'child');
+
+    for (const [cookie, names] of [
+      [h.admin, ['Inhaler']],
+      [h.jamieCookie, ['Inhaler']],
+      [h.patCookie, ['Inhaler', 'Sertraline']],
+      [h.samCookie, ['Inhaler', 'Sertraline']],
+    ] as const) {
+      expect(await namesSeen(cookie)).toEqual(names);
+    }
+    for (const url of [`/api/medicines/${own.id}`, `/api/medicines/export?memberId=${h.sam.id}`, '/api/medicines/today', '/api/activity?limit=200']) {
+      expect(JSON.stringify((await as(t, h.admin, 'GET', url)).body), url).not.toContain('Sertraline');
+    }
+    expect((await as<SearchResults>(t, h.admin, 'GET', '/api/search?q=Sertraline')).body.hits).toEqual([]);
+    expect((await log(h.admin, own.id)).status).toBe(404);
+    expect((await as(t, h.admin, 'DELETE', `/api/medicines/${own.id}`)).status).toBe(404);
+    // A parent is told nothing of it, and cannot let others see it.
+    expect((await mine(h.admin)).settings.somePrivate).toBeUndefined();
+    expect((await settings(h.admin, h.sam.id, { keptPrivate: false })).status).toBe(200);
+    expect(await namesSeen(h.admin)).toEqual(['Inhaler']);
+
+    // Each reminder goes only to the people who may see what it is about.
+    setClock(t, at('08:00'));
+    await runJobs(t);
+    expect(send.mock.calls.map((c) => c[0].memberIds!.slice().sort()).sort()).toEqual([[h.alex.id, h.jamie.id, h.pat.id, h.sam.id].sort(), [h.pat.id, h.sam.id].sort()].sort());
+    expect(new Set(send.mock.calls.map((c) => c[0].dedupeKey)).size).toBe(2);
+
+    // Sam can tick off the private one, and may choose to let every grown-up see it.
+    expect((await log(h.samCookie, own.id)).status).toBe(200);
+    expect((await mine(h.samCookie)).settings.somePrivate).toBe(true);
+    expect((await settings(h.samCookie, h.sam.id, { childMayLog: true })).status).toBe(403);
+    expect((await settings(h.samCookie, h.sam.id, { keptPrivate: false })).status).toBe(200);
+    expect(await namesSeen(h.admin)).toEqual(['Inhaler', 'Sertraline']);
+    expect((await mine(h.samCookie)).settings.somePrivate).toBeUndefined();
+  });
+});
 
 describe('medicines: upgrading an existing household', () => {
   it('adds its tables to a database from before medicines, keeping everything that was there', async () => {

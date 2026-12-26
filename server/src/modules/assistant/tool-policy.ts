@@ -10,7 +10,7 @@
  * There are no tools for SQL, shell, code, arbitrary web requests, locks, alarms, garage doors or medical
  * and care records, and none will be added here.
  */
-import type { EmberConfig, EmberToolGroup } from '@homewick/shared';
+import type { EmberConfig, EmberToolGroup, ModuleKey } from '@homewick/shared';
 
 export type Sensitivity = 'normal' | 'personal' | 'location' | 'financial' | 'health' | 'device';
 
@@ -149,6 +149,43 @@ export interface PolicyAudience {
   memory?: boolean;
 }
 
+/** The tool group whose switches cover each area of Homewick. Null: Ember is never given that area's lines. */
+export const AREA_GROUPS: Record<ModuleKey, EmberToolGroup | null> = {
+  lists: 'lists',
+  chores: 'chores',
+  meals: 'meals',
+  photos: null,
+  discover: 'discover',
+  occasions: 'occasions',
+  trips: 'trips',
+  pets: 'pets',
+  medicines: null,
+  house: 'home',
+  smarthome: 'smarthome',
+  vehicles: 'vehicles',
+  money: 'money',
+  renewals: 'renewals',
+};
+
+/** Whether Ember's switches let it pass on this group's lines to this person: for tools that gather from several areas. */
+export function groupOpen(group: EmberToolGroup, who: PolicyAudience): boolean {
+  if (group === 'money' && !who.config.tools.money) return false;
+  if (group === 'smarthome' && !who.config.tools.smarthome) return false;
+  return !who.groups || who.groups.includes(group);
+}
+
+/** Tools that put words where other people in the family can read them. */
+export const WRITES_WORDS: ReadonlySet<string> = new Set(['add_list_items', 'create_event', 'add_meal_request', 'add_to_trip', 'add_gift_idea', 'mark_home_job_done']);
+
+/** Tools whose answer holds nothing that someone else wrote, and nothing that not everyone may see. */
+const NOTHING_OF_OTHERS: ReadonlySet<string> = new Set(['get_family', 'get_weather']);
+
+/**
+ * Whether what a tool sent back counts as household text. Anything not named here does. The tools that add words
+ * only repeat what they were just given; an error from any tool counts, whatever this says (chat.ts).
+ */
+export const readsHousehold = (name: string): boolean => !NOTHING_OF_OTHERS.has(name) && !WRITES_WORDS.has(name);
+
 /** Why a tool is not for this person, in words Ember can relay — or null when it is. */
 export function policyRefusal(name: string, who: PolicyAudience): string | null {
   const p = TOOL_POLICY[name];
@@ -162,10 +199,15 @@ export function policyRefusal(name: string, who: PolicyAudience): string | null 
   return null;
 }
 
-export const needsConfirmation = (name: string, input?: unknown): boolean => {
+/**
+ * `fromElsewhere`: the words to be written are not all the person's own, and the model has had household or outside
+ * text in front of it, in this turn or earlier in the chat (tools.ts: mustConfirm). Adding them is then shown to the
+ * person first; a plain "add milk to the shopping list" is not.
+ */
+export const needsConfirmation = (name: string, input?: unknown, fromElsewhere = false): boolean => {
   const p = TOOL_POLICY[name];
   if (!p) return true;
-  return p.confirm || (p.confirmWhen?.(input) ?? false);
+  return p.confirm || (p.confirmWhen?.(input) ?? false) || (fromElsewhere && WRITES_WORDS.has(name));
 };
 
 /** In-memory per-member hourly counts. */

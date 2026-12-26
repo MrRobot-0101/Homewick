@@ -1,13 +1,14 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant } from '@homewick/shared';
+import type { AuthStatus, DeviceRequestResult, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant, TrustedDevicesView } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
-import { isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
+import { createResetLink, isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
 import { plusLicence, TEST_KEYS } from '../test/licence-fixtures.js';
 
 // Every PIN check is a deliberate scrypt hash, so these tests are slower than most.
@@ -53,6 +54,27 @@ describe('core auth', () => {
     expect(status.body.session.member.name).toBe('Alex');
     expect(status.body.session.mustSetPin).toBeUndefined();
     expect((await t.api('GET', '/api/members')).body).toHaveLength(1);
+  });
+
+  it('does not apply a change kept for one person as whoever is signed in by the time it arrives', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const list = await t.api('POST', '/api/lists', { name: 'Shopping', type: 'shopping' });
+    const url = `/api/lists/${list.body.id}/items`;
+    const add = (cookie: string, owner: string, text: string) => call(t.app, cookie, 'POST', url, { text }, { 'x-homewick-change-owner': owner });
+
+    const refused = await add(sam.cookie, t.admin.id, 'Milk');
+    expect(refused.status).toBe(401);
+    expect(refused.body.error).toBe('signed_in_changed');
+    expect((await call(t.app, t.cookie, 'GET', `/api/lists/${list.body.id}`)).body.items).toEqual([]);
+    expect((await add(sam.cookie, sam.member.id, 'Eggs')).status).toBe(200);
+  });
+
+  it('knows a wall display’s own changes by its display id', async () => {
+    const display = await t.pairDisplay('Hall');
+    const status = await call<AuthStatus>(t.app, display.cookie, 'GET', '/api/auth/status');
+    const chores = (owner: string) => call(t.app, display.cookie, 'GET', '/api/chores', undefined, { 'x-homewick-change-owner': owner });
+    expect((await chores(`display:${status.body.session!.display!.id}`)).status).toBe(200);
+    expect((await chores('display:another')).status).toBe(401);
   });
 
   it('invites a new member and enforces roles', async () => {
@@ -282,14 +304,19 @@ describe('PINs', () => {
   it('a household can require children’s PINs', async () => {
     const kid = await t.addMember({ name: 'Kit', role: 'child' });
     expect((await t.api<HouseholdSettings>('PATCH', '/api/settings', { security: { childPinsRequired: true }, parentPin: TEST_PIN })).body.security?.childPinsRequired).toBe(true);
-    expect((await call(t.app, kid.cookie, 'PATCH', '/api/settings', { security: { childPinsRequired: false } })).status).toBe(403);
+    // Turning it on signs out a child who has no PIN; a child with one is still refused a parent's setting.
+    expect((await call(t.app, kid.cookie, 'PATCH', '/api/settings', { security: { childPinsRequired: false } })).status).toBe(401);
+    const jo = await t.addMember({ name: 'Jo', role: 'child', pin: '2468' });
+    expect((await call(t.app, jo.cookie, 'PATCH', '/api/settings', { security: { childPinsRequired: false } })).status).toBe(403);
     expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: 'yes' }, parentPin: TEST_PIN })).status).toBe(400);
     expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: false } })).body.error).toBe('parent_pin_required');
     expect((await login(t, kid.member.id)).body.error).toBe('pin_not_set');
     const status = await call<AuthStatus>(t.app, kid.cookie, 'GET', '/api/auth/status');
     expect(status.body.members.find((m) => m.id === kid.member.id)!.canSignIn).toBe(false);
-    expect(status.body.session!.mustSetPin).toBe(true);
-    expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { pin: '1111' })).status).toBe(200);
+    // The sign-in made without a PIN has ended: an admin gives the child a PIN.
+    expect(status.body.session).toBeNull();
+    expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { pin: '1111' })).status).toBe(401);
+    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: '1111', parentPin: TEST_PIN })).status).toBe(200);
     expect((await login(t, kid.member.id, '1111')).status).toBe(200);
   });
 });
@@ -501,6 +528,23 @@ describe('sessions and devices', () => {
     const id2 = await sessionIdOf(again.cookie);
     t.app.db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(daysAgo(61), id2);
     expect((await call(t.app, again.cookie, 'GET', '/api/members')).status).toBe(401);
+  });
+
+  it('says whose session a browser has, without that counting as use', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const id = await sessionIdOf(sam.cookie);
+    const long = daysAgo(59);
+    t.app.db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(long, id);
+
+    expect((await call(t.app, sam.cookie, 'GET', '/api/auth/who')).body).toEqual({ who: sam.member.id });
+    expect((t.app.db.prepare('SELECT last_seen_at FROM sessions WHERE id = ?').get(id) as { last_seen_at: string }).last_seen_at).toBe(long);
+
+    const display = await displayCookie(t);
+    expect((await call<{ who: string }>(t.app, display, 'GET', '/api/auth/who')).body.who).toMatch(/^display:.+/);
+
+    expect((await t.api('DELETE', `/api/auth/devices/${id}`)).status).toBe(200);
+    expect((await call(t.app, sam.cookie, 'GET', '/api/auth/who')).body).toEqual({ who: null });
+    expect((await call(t.app, null, 'GET', '/api/auth/who')).body).toEqual({ who: null });
   });
 
   it('a wall display stays signed in as long as its link exists', async () => {
@@ -804,5 +848,776 @@ describe('step-up on a wall display', () => {
     expect((await call(app, hall.cookie, 'POST', '/api/test/anyone')).body.error).toBe('display_look_only');
     const grant = await stepUp(hall.cookie, adminId, TEST_PIN);
     expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-homewick-step-up': grant.body.token })).status).toBe(200);
+  });
+});
+
+/**
+ * Sends a change the way a slow connection does: its headers and first byte, then `meanwhile` happens, then the rest.
+ */
+async function slowly(app: FastifyInstance, cookie: string, method: Method, url: string, body: unknown, meanwhile: () => Promise<unknown>, type = 'application/json') {
+  if (!app.server.listening) await app.listen({ port: 0, host: '127.0.0.1' });
+  const { port } = app.server.address() as { port: number };
+  const data = Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  const arrived = new Promise<void>((resolve) => app.server.once('request', () => setTimeout(resolve, 50)));
+  const req = http.request({ host: '127.0.0.1', port, method, path: url, agent: false, headers: { cookie, 'content-type': type, 'content-length': data.length } });
+  const answer = new Promise<{ status: number; body: any }>((resolve, reject) => {
+    req.on('error', reject);
+    req.on('response', (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode!, body: JSON.parse(text) }));
+    });
+  });
+  req.write(data.subarray(0, 1));
+  await arrived;
+  await meanwhile();
+  req.end(data.subarray(1));
+  return answer;
+}
+
+describe('a change is checked again once its body has arrived', () => {
+  let t: TestApp;
+  let kim: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    kim = await t.addMember({ name: 'Kim', role: 'admin' });
+  });
+  afterEach(() => t.close());
+
+  const demote = async (role: 'adult' | 'child' = 'adult') => {
+    expect((await t.api('PATCH', `/api/members/${kim.member.id}`, { role, parentPin: TEST_PIN })).status).toBe(200);
+  };
+  const roleOf = (id: string) => t.app.getMember(id).role;
+
+  it('someone who stops being an admin part-way cannot finish an admin change', async () => {
+    const own = await slowly(t.app, kim.cookie, 'PATCH', `/api/members/${kim.member.id}`, { role: 'admin', parentPin: TEST_PIN }, demote);
+    expect([own.status, own.body.error]).toEqual([403, 'forbidden']);
+    expect(roleOf(kim.member.id)).toBe('adult');
+
+    await t.api('PATCH', `/api/members/${kim.member.id}`, { role: 'admin', parentPin: TEST_PIN });
+    const before = t.app.settings.get().householdName;
+    const settings = await slowly(t.app, kim.cookie, 'PATCH', '/api/settings', { householdName: 'Changed' }, demote);
+    expect(settings.status).toBe(403);
+    expect(t.app.settings.get().householdName).toBe(before);
+  });
+
+  it('keeps the grown-up checks too', async () => {
+    const res = await slowly(t.app, kim.cookie, 'POST', '/api/money/goals', { name: 'Holiday', target: 100 }, () => demote('child'));
+    expect([res.status, res.body.message]).toEqual([403, 'Only a grown-up can do that']);
+  });
+
+  it('refuses the change once the person has been signed out or their device removed', async () => {
+    const out = await slowly(t.app, kim.cookie, 'POST', '/api/lists', { name: 'After', type: 'todo' }, async () => {
+      t.app.db.prepare('DELETE FROM sessions WHERE member_id = ?').run(kim.member.id);
+    });
+    expect([out.status, out.body.error]).toEqual([401, 'unauthenticated']);
+
+    const again = await login(t, kim.member.id, TEST_PIN);
+    const gone = await slowly(t.app, again.cookie, 'POST', '/api/lists', { name: 'After', type: 'todo' }, async () => {
+      t.app.db.prepare("UPDATE devices SET status = 'revoked' WHERE id IN (SELECT device_id FROM sessions WHERE member_id = ?)").run(kim.member.id);
+    });
+    expect(gone.status).toBe(401);
+    expect(t.app.db.prepare("SELECT COUNT(*) AS n FROM lists WHERE name = 'After'").get()).toEqual({ n: 0 });
+  });
+
+  it('does not sign anyone in on a device removed part-way', async () => {
+    const phone = await t.newDevice();
+    const res = await slowly(t.app, phone.cookie, 'POST', '/api/auth/login', { memberId: kim.member.id, pin: TEST_PIN }, async () => {
+      expect((await t.api('POST', `/api/security/devices/${phone.deviceId}/revoke`, { parentPin: TEST_PIN })).status).toBe(200);
+    });
+    expect([res.status, res.body.error]).toEqual([403, 'device_not_trusted']);
+  });
+
+  it('checks a file upload again after its last part', async () => {
+    const file = '--b\r\nContent-Disposition: form-data; name="file"; filename="a.ics"\r\nContent-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:slow-1\r\nDTSTART:20260601T100000Z\r\nSUMMARY:Slow\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\r\n--b--\r\n';
+    const res = await slowly(t.app, kim.cookie, 'POST', '/api/calendar/import', file, async () => {
+      t.app.db.prepare('DELETE FROM sessions WHERE member_id = ?').run(kim.member.id);
+    }, 'multipart/form-data; boundary=b');
+    expect([res.status, res.body.error]).toEqual([401, 'unauthenticated']);
+    expect(t.app.db.prepare("SELECT COUNT(*) AS n FROM calendar_events WHERE title = 'Slow'").get()).toEqual({ n: 0 });
+  });
+
+  it('asks the member row, not only the session, before accepting a parent’s PIN', () => {
+    t.app.db.prepare("UPDATE members SET role = 'adult' WHERE id = ?").run(kim.member.id);
+    const req = { auth: { sessionId: 'x', role: 'admin', memberId: kim.member.id }, homewickDevice: null, ip: '127.0.0.1', headers: {} };
+    expect(() => t.app.homewickAuth.confirmParent(req as never, TEST_PIN)).toThrow('Only a family admin can do that');
+  });
+});
+
+describe('links made by an admin, or for an old PIN, stop working', () => {
+  let t: TestApp;
+  let kim: { member: Member; cookie: string };
+  let sam: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    kim = await t.addMember({ name: 'Kim', role: 'admin' });
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+  });
+  afterEach(() => t.close());
+
+  const reset = async (cookie: string, id: string) => (await call<PinResetLink>(t.app, cookie, 'POST', `/api/members/${id}/reset-pin`, { parentPin: TEST_PIN })).body.code;
+  const invite = async (cookie: string) => (await call<{ code: string }>(t.app, cookie, 'POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN })).body.code;
+  const opens = async (code: string) => (await call(t.app, null, 'GET', `/api/auth/invites/${code}`)).status;
+  const setRole = (id: string, role: string) => t.api('PATCH', `/api/members/${id}`, { role, parentPin: TEST_PIN });
+
+  it('when their maker stops being an admin, for good', async () => {
+    const forAlex = await reset(kim.cookie, t.admin.id);
+    const someone = await invite(kim.cookie);
+    const alexs = await invite(t.cookie);
+    expect(await opens(forAlex)).toBe(200);
+    expect((await setRole(kim.member.id, 'adult')).status).toBe(200);
+    expect(await opens(forAlex)).toBe(410);
+    expect((await call(t.app, null, 'POST', '/api/auth/join', { code: forAlex, pin: '739104' })).status).toBe(410);
+    expect(await opens(someone)).toBe(410);
+    // Made an admin again: the old links stay dead. Another admin's links are untouched.
+    await setRole(kim.member.id, 'admin');
+    expect(await opens(someone)).toBe(410);
+    expect(await opens(alexs)).toBe(200);
+  });
+
+  it('when their maker is removed; a link from the server’s command line is not tied to anyone', async () => {
+    const someone = await invite(kim.cookie);
+    const server = createResetLink(t.app.db, sam.member.id, 'http://localhost').code;
+    expect((await t.api('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(await opens(someone)).toBe(410);
+    expect(await opens(server)).toBe(200);
+  });
+
+  it('when the person’s PIN changes: by themselves, or set by an admin', async () => {
+    const forSam = await reset(t.cookie, sam.member.id);
+    expect((await call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '739104', currentPin: TEST_PIN })).status).toBe(200);
+    expect(await opens(forSam)).toBe(410);
+
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const forKit = await reset(t.cookie, kit.member.id);
+    expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+    expect(await opens(forKit)).toBe(410);
+
+    const again = await reset(t.cookie, sam.member.id);
+    expect((await call(t.app, sam.cookie, 'POST', '/api/auth/pin-upgrade', { currentPin: '739104', newPin: '582913' })).status).toBe(200);
+    expect(await opens(again)).toBe(410);
+  });
+});
+
+describe('a request to trust a device made before a PIN change', () => {
+  let t: TestApp;
+  let sam: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+  });
+  afterEach(() => t.close());
+
+  const ask = async () => {
+    const res = await call(t.app, null, 'POST', '/api/auth/device/request', { via: 'sign-in', name: 'Sam', pin: TEST_PIN });
+    expect(res.status).toBe(200);
+    const id = (t.app.db.prepare("SELECT id FROM devices WHERE status = 'pending'").get() as { id: string }).id;
+    return { cookie: res.cookie, id };
+  };
+  const changePin = () => call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '739104', currentPin: TEST_PIN });
+  const approve = (id: string) => t.api('POST', `/api/security/devices/${id}/approve`, { parentPin: TEST_PIN });
+
+  it('can no longer be approved', async () => {
+    const phone = await ask();
+    await changePin();
+    expect((await approve(phone.id)).status).toBe(409);
+    const status = await call<AuthStatus>(t.app, phone.cookie, 'GET', '/api/auth/status');
+    expect(status.body.device!.status).toBe('expired');
+    expect(status.body.session).toBeNull();
+  });
+
+  it('does not sign in if it was approved but not yet collected', async () => {
+    const phone = await ask();
+    expect((await approve(phone.id)).status).toBe(200);
+    await changePin();
+    const status = await call<AuthStatus>(t.app, phone.cookie, 'GET', '/api/auth/status');
+    expect(status.body.device!.status).toBe('expired');
+    expect(status.body.session).toBeNull();
+    expect(status.cookie).not.toContain('homewick_session=');
+  });
+
+  it('a reset link opened on a new device ends older requests, and its own still works', async () => {
+    const old = await ask();
+    const link = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body;
+    const join = await call(t.app, null, 'POST', '/api/auth/join', { code: link.code, pin: '739104' });
+    expect(join.status).toBe(200);
+    expect((await approve(old.id)).status).toBe(409);
+    const mine = (t.app.db.prepare("SELECT id FROM devices WHERE status = 'pending'").get() as { id: string }).id;
+    expect((await approve(mine)).status).toBe(200);
+    const status = await call<AuthStatus>(t.app, join.cookie, 'GET', '/api/auth/status');
+    expect(status.body.session!.member!.name).toBe('Sam');
+  });
+});
+
+describe('removing a person ends trust in the devices only they used', () => {
+  let t: TestApp;
+  let sam: { member: Member; cookie: string };
+  let kit: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    kit = await t.addMember({ name: 'Kit', role: 'child' });
+  });
+  afterEach(() => t.close());
+
+  const status = (id: string) => (t.app.db.prepare('SELECT status FROM devices WHERE id = ?').get(id) as { status: string }).status;
+  const signInOn = (cookie: string, id: string, pin?: string) => call(t.app, cookie, 'POST', '/api/auth/login', { memberId: id, ...(pin ? { pin } : {}) });
+  const removeSam = () => t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
+
+  it('their own phone needs approving again', async () => {
+    const phone = await t.newDevice();
+    await signInOn(phone.cookie, sam.member.id, TEST_PIN);
+    const record = spyActivity(t.app);
+    expect((await removeSam()).status).toBe(200);
+    expect(status(phone.deviceId)).toBe('revoked');
+    const tried = await signInOn(phone.cookie, kit.member.id);
+    expect([tried.status, tried.body.error]).toEqual([403, 'device_not_trusted']);
+    expect(record.mock.calls.find((c) => c[0].action === 'member-removed')![0].summary).toBe('Alex removed Sam from the family. 1 phone or computer was signed out for good');
+  });
+
+  it('a device a child with a PIN has used stays trusted, even when nobody else is signed in on it now', async () => {
+    expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+    const tablet = await t.newDevice();
+    const first = await signInOn(tablet.cookie, kit.member.id, '2468');
+    await call(t.app, first.cookie, 'POST', '/api/auth/logout');
+    await signInOn(tablet.cookie, sam.member.id, TEST_PIN);
+    const record = spyActivity(t.app);
+    expect((await removeSam()).status).toBe(200);
+    expect(status(tablet.deviceId)).toBe('approved');
+    expect((await signInOn(tablet.cookie, kit.member.id, '2468')).status).toBe(200);
+    // The family computer, which the admin asked for and others have used, stays too.
+    expect((await signInOn(t.deviceCookie, kit.member.id, '2468')).status).toBe(200);
+    expect(record.mock.calls.find((c) => c[0].action === 'member-removed')![0].summary).toBe('Alex removed Sam from the family');
+  });
+
+  it('a child without a PIN does not count as another user, and the answer names what was and was not signed out', async () => {
+    const tablet = await t.newDevice();
+    const child = await signInOn(tablet.cookie, kit.member.id);
+    await call(t.app, child.cookie, 'POST', '/api/auth/logout');
+    const sams = await signInOn(tablet.cookie, sam.member.id, TEST_PIN);
+    await call(t.app, sams.cookie, 'POST', '/api/auth/logout');
+    const onTablet = await signInOn(tablet.cookie, kit.member.id);
+    t.app.db.prepare("UPDATE devices SET name = 'Old tablet' WHERE id = ?").run(tablet.deviceId);
+    t.app.db.prepare("UPDATE devices SET name = 'Family computer' WHERE requested_via = 'setup'").run();
+    await signInOn(t.deviceCookie, sam.member.id, TEST_PIN);
+    const removed = await removeSam();
+    expect(removed.body).toEqual({ ok: true, signedOut: ['Old tablet'], stillTrusted: ['Family computer'] });
+    expect(status(tablet.deviceId)).toBe('revoked');
+    expect((await call(t.app, onTablet.cookie, 'GET', '/api/members')).status).toBe(401);
+    expect((await signInOn(tablet.cookie, kit.member.id)).status).toBe(403);
+  });
+
+  it('a phone they asked for is signed out for good though a child without a PIN is the one signed in on it', async () => {
+    const asked = await call(t.app, null, 'POST', '/api/auth/device/request', { via: 'sign-in', name: 'Sam', pin: TEST_PIN });
+    const id = (t.app.db.prepare("SELECT id FROM devices WHERE status = 'pending'").get() as { id: string }).id;
+    expect((await t.api('POST', `/api/security/devices/${id}/approve`, { parentPin: TEST_PIN })).status).toBe(200);
+    const sams = await call(t.app, asked.cookie, 'GET', '/api/auth/status');
+    await call(t.app, sams.cookie, 'POST', '/api/auth/logout');
+    const phone = sams.cookie.split('; ').filter((c) => c.startsWith('homewick_device=')).join('; ');
+    expect((await signInOn(phone, kit.member.id)).status).toBe(200);
+    // The record of Sam signing in there is not needed: asking for it is enough.
+    t.app.db.prepare('DELETE FROM auth_device_members WHERE device_id = ? AND member_id = ?').run(id, sam.member.id);
+    await removeSam();
+    expect(status(id)).toBe('revoked');
+  });
+
+  /** Sam, made an admin, adds a phone with the code it shows. */
+  const addedBySam = async () => {
+    expect((await t.api('PATCH', `/api/members/${sam.member.id}`, { role: 'admin', parentPin: TEST_PIN })).status).toBe(200);
+    const sams = await signInOn(t.deviceCookie, sam.member.id, TEST_PIN);
+    const asked = await call<DeviceRequestResult>(t.app, null, 'POST', '/api/auth/device/request', { via: 'code' });
+    const added = await call<{ id: string }>(t.app, sams.cookie, 'POST', '/api/security/devices/pair', { code: asked.body.pairCode, kind: 'member', parentPin: TEST_PIN, name: 'Second phone' });
+    expect(added.status).toBe(200);
+    return { id: added.body.id, asked: asked.cookie };
+  };
+  const collected = async (asked: string) => (await call(t.app, asked, 'GET', '/api/auth/status')).cookie.split('; ').filter((c) => c.startsWith('homewick_device=')).join('; ');
+  const setUpBy = (id: string) => (t.app.db.prepare('SELECT set_up_by_name AS name FROM devices WHERE id = ?').get(id) as { name: string | null }).name;
+
+  it('a phone they added with a code, used only by a child without a PIN, is named as still trusted and keeps their name', async () => {
+    const added = await addedBySam();
+    const phone = await collected(added.asked);
+    expect((await signInOn(phone, kit.member.id)).status).toBe(200);
+    const record = spyActivity(t.app);
+    const removed = await removeSam();
+    expect((removed.body as { stillTrusted: string[] }).stillTrusted).toContain('Second phone');
+    expect(status(added.id)).toBe('approved');
+    expect(setUpBy(added.id)).toBe('Sam');
+    expect(record.mock.calls.find((c) => c[0].action === 'member-removed')![0].summary).toContain('Added with a code by Sam and still trusted: 1 phone. Check Trusted devices');
+    const listed = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.devices.find((d) => d.id === added.id)!;
+    expect(listed.setUpByName).toBe('Sam');
+  });
+
+  it('the same for one nobody has signed in on', async () => {
+    const idle = await addedBySam();
+    await collected(idle.asked);
+    const removed = await removeSam();
+    expect((removed.body as { stillTrusted: string[] }).stillTrusted).toContain('Second phone');
+    expect(setUpBy(idle.id)).toBe('Sam');
+  });
+
+  it('one they added with a code that has not been collected yet is ended', async () => {
+    const added = await addedBySam();
+    const removed = await removeSam();
+    expect((removed.body as { signedOut: string[] }).signedOut).toContain('Second phone');
+    expect(status(added.id)).toBe('revoked');
+    expect(await collected(added.asked)).toBe('');
+  });
+
+  it('a request they made and nobody else has used is ended too', async () => {
+    const asked = await call(t.app, null, 'POST', '/api/auth/device/request', { via: 'sign-in', name: 'Sam', pin: TEST_PIN });
+    const id = (t.app.db.prepare("SELECT id FROM devices WHERE status = 'pending'").get() as { id: string }).id;
+    await removeSam();
+    expect((await t.api('POST', `/api/security/devices/${id}/approve`, { parentPin: TEST_PIN })).status).toBe(409);
+    const after = await call<AuthStatus>(t.app, asked.cookie, 'GET', '/api/auth/status');
+    expect(after.body.members).toEqual([]);
+  });
+});
+
+describe('“Forget this device too” at sign-out', () => {
+  let t: TestApp;
+  let sam: { member: Member; cookie: string };
+  let kit: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    kit = await t.addMember({ name: 'Kit', role: 'child' });
+  });
+  afterEach(() => t.close());
+
+  const status = (id: string) => (t.app.db.prepare('SELECT status FROM devices WHERE id = ?').get(id) as { status: string }).status;
+  const signInOn = (cookie: string, id: string, pin?: string) => call(t.app, cookie, 'POST', '/api/auth/login', { memberId: id, ...(pin ? { pin } : {}) });
+  /** Sam's own phone, signed in. */
+  const samsPhone = async () => {
+    const phone = await t.newDevice();
+    const session = await signInOn(phone.cookie, sam.member.id, TEST_PIN);
+    return { ...phone, device: phone.cookie, cookie: session.cookie };
+  };
+  const sessionIn = async (cookie: string) => (await call<DeviceSession[]>(t.app, cookie, 'GET', '/api/auth/devices')).body.find((d) => d.current)!.id;
+
+  it('on the phone in your hand: its trust ends and its cookies are cleared', async () => {
+    const phone = await samsPhone();
+    const out = await call(t.app, phone.cookie, 'POST', '/api/auth/logout', { forget: true });
+    expect(out.status).toBe(200);
+    expect(out.res.cookies.filter((c) => !c.value).map((c) => c.name)).toEqual(expect.arrayContaining(['homewick_session', 'homewick_device', 'hearth_device', 'homewick_device_request']));
+    expect(status(phone.deviceId)).toBe('revoked');
+    // The old device cookie no longer lets anyone sign in.
+    const tried = await signInOn(phone.device, kit.member.id);
+    expect([tried.status, tried.body.error]).toEqual([403, 'device_not_trusted']);
+  });
+
+  it('a plain sign-out leaves the device trusted, as before', async () => {
+    const phone = await samsPhone();
+    expect((await call(t.app, phone.cookie, 'POST', '/api/auth/logout')).status).toBe(200);
+    expect(status(phone.deviceId)).toBe('approved');
+    expect((await signInOn(phone.device, kit.member.id)).status).toBe(200);
+  });
+
+  it('for a lost phone that only you have used, from the device list, without an admin', async () => {
+    const phone = await samsPhone();
+    const list = (await call<DeviceSession[]>(t.app, sam.cookie, 'GET', '/api/auth/devices')).body;
+    const lost = await sessionIn(phone.cookie);
+    expect(list.find((d) => d.id === lost)!.onlyTheirs).toBe(true);
+    // The family computer, where Sam is also signed in, is used by others.
+    expect(list.find((d) => d.current)!.onlyTheirs).toBe(false);
+    expect((await call(t.app, sam.cookie, 'DELETE', `/api/auth/devices/${lost}`, { forget: true })).status).toBe(200);
+    expect(status(phone.deviceId)).toBe('revoked');
+    expect((await signInOn(phone.device, kit.member.id)).status).toBe(403);
+    expect((await call(t.app, sam.cookie, 'GET', '/api/members')).status).toBe(200);
+  });
+
+  /** Kit, given a PIN: someone else who counts. */
+  const pinForKit = async () => expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+
+  it('a device others use is for an admin to forget, with their PIN', async () => {
+    await pinForKit();
+    const tablet = await t.newDevice();
+    const first = await signInOn(tablet.cookie, kit.member.id, '2468');
+    await call(t.app, first.cookie, 'POST', '/api/auth/logout');
+    const onTablet = await signInOn(tablet.cookie, sam.member.id, TEST_PIN);
+    const id = await sessionIn(onTablet.cookie);
+    const bySam = await call(t.app, sam.cookie, 'DELETE', `/api/auth/devices/${id}`, { forget: true });
+    expect([bySam.status, bySam.body.error]).toEqual([403, 'forbidden']);
+    // Refused means nothing changed.
+    expect((await call(t.app, onTablet.cookie, 'GET', '/api/members')).status).toBe(200);
+    expect((await t.api('DELETE', `/api/auth/devices/${id}`, { forget: true })).body.error).toBe('parent_pin_required');
+    expect(status(tablet.deviceId)).toBe('approved');
+    expect((await t.api('DELETE', `/api/auth/devices/${id}`, { forget: true, parentPin: TEST_PIN })).status).toBe(200);
+    expect(status(tablet.deviceId)).toBe('revoked');
+  });
+
+  it('is refused for the only device an admin can approve others from, and nothing changes', async () => {
+    const computer = (t.app.db.prepare("SELECT id FROM devices WHERE requested_via = 'setup'").get() as { id: string }).id;
+    const onTablet = await t.newDevice();
+    await signInOn(onTablet.cookie, kit.member.id);
+    const mine = await sessionIn(t.cookie);
+    for (const refused of [
+      await call(t.app, t.cookie, 'POST', '/api/auth/logout', { forget: true }),
+      await call(t.app, t.cookie, 'DELETE', `/api/auth/devices/${mine}`, { forget: true }),
+      await call(t.app, sam.cookie, 'POST', '/api/auth/logout', { forget: true }),
+    ]) {
+      expect([refused.status, refused.body.error]).toEqual([400, 'only_admin_device']);
+    }
+    expect(status(computer)).toBe('approved');
+    expect((await call(t.app, t.cookie, 'GET', '/api/members')).status).toBe(200);
+    expect((await call(t.app, sam.cookie, 'GET', '/api/members')).status).toBe(200);
+    // With a second device the admin has signed in on, the first can be forgotten.
+    const second = await t.newDevice();
+    await signInOn(second.cookie, t.admin.id, TEST_PIN);
+    expect((await call(t.app, t.cookie, 'POST', '/api/auth/logout', { forget: true })).status).toBe(200);
+    expect(status(computer)).toBe('revoked');
+  });
+
+  it('signing out the others can forget the ones only you have used, and names the ones that stay trusted', async () => {
+    await pinForKit();
+    const phone = await samsPhone();
+    const tablet = await t.newDevice();
+    const first = await signInOn(tablet.cookie, kit.member.id, '2468');
+    await call(t.app, first.cookie, 'POST', '/api/auth/logout');
+    await signInOn(tablet.cookie, sam.member.id, TEST_PIN);
+    t.app.db.prepare("UPDATE devices SET name = 'Kit’s tablet' WHERE id = ?").run(tablet.deviceId);
+    t.app.db.prepare("UPDATE devices SET name = 'Family computer' WHERE requested_via = 'setup'").run();
+    const laptop = await samsPhone();
+    const out = await call(t.app, laptop.cookie, 'POST', '/api/auth/devices/sign-out-others', { forget: true });
+    expect(out.status).toBe(200);
+    expect([status(phone.deviceId), status(tablet.deviceId), status(laptop.deviceId)]).toEqual(['revoked', 'approved', 'approved']);
+    expect((out.body as { stillTrusted: string[] }).stillTrusted.sort()).toEqual(['Family computer', 'Kit’s tablet']);
+    expect((await call(t.app, laptop.cookie, 'GET', '/api/members')).status).toBe(200);
+  });
+
+  it('a lost phone is forgotten though a child without a PIN was tapped on it since', async () => {
+    const phone = await samsPhone();
+    expect((await signInOn(phone.device, kit.member.id)).status).toBe(200);
+    const laptop = await samsPhone();
+    const out = await call(t.app, laptop.cookie, 'POST', '/api/auth/devices/sign-out-others', { forget: true });
+    expect(out.status).toBe(200);
+    expect(status(phone.deviceId)).toBe('revoked');
+    expect((await signInOn(phone.device, kit.member.id)).status).toBe(403);
+  });
+
+  it('without the forget choice, every other device stays trusted and is named', async () => {
+    const phone = await samsPhone();
+    t.app.db.prepare("UPDATE devices SET name = 'Lost phone' WHERE id = ?").run(phone.deviceId);
+    const laptop = await samsPhone();
+    const out = await call(t.app, laptop.cookie, 'POST', '/api/auth/devices/sign-out-others', {});
+    expect((out.body as { stillTrusted: string[] }).stillTrusted).toContain('Lost phone');
+    expect(status(phone.deviceId)).toBe('approved');
+  });
+});
+
+describe('a removed admin’s wall displays', () => {
+  let t: TestApp;
+  let kim: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    kim = await t.addMember({ name: 'Kim', role: 'admin' });
+  });
+  afterEach(() => t.close());
+
+  it('carry on working, and the admins who are left are told which they are', async () => {
+    const hall = await pairWithCode(t.app, kim.cookie, 'display', { name: 'Hall' });
+    await t.pairDisplay('Kitchen');
+    const removed = await t.api<{ ok: boolean; wallDisplays?: string[] }>('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN });
+    // Kim has also signed in on the family computer, which others use.
+    expect(removed.body).toEqual({ ok: true, wallDisplays: ['Hall'], stillTrusted: [expect.any(String)] });
+    expect((await call(t.app, hall.cookie, 'GET', '/api/auth/display')).status).toBe(200);
+    const view = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body;
+    expect(view.devices.find((d) => d.id === hall.deviceId)).toMatchObject({ status: 'approved', decidedBy: null, setUpByName: 'Kim' });
+    await vi.waitFor(async () => expect(JSON.stringify((await t.api('GET', '/api/notifications')).body)).toContain('These wall displays were set up by Kim: Hall. Check them in Trusted devices.'));
+  });
+
+  it('says nothing when they set none up', async () => {
+    await t.pairDisplay('Kitchen');
+    expect((await t.api('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN })).body).toEqual({ ok: true, stillTrusted: [expect.any(String)] });
+  });
+});
+
+describe('the PIN of a grown-up who is now a child', () => {
+  let t: TestApp;
+  let sam: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+  });
+  afterEach(() => t.close());
+
+  const patch = (body: object) => t.api('PATCH', `/api/members/${sam.member.id}`, { ...body, parentPin: TEST_PIN });
+
+  it('is still theirs: an admin sends a reset link instead of setting or removing it', async () => {
+    const demoted = await patch({ role: 'child' });
+    expect(demoted.body).toMatchObject({ role: 'child', wasGrownUp: true });
+    for (const pin of ['2468', null]) {
+      const res = await patch({ pin });
+      expect([res.status, res.body.error]).toEqual([403, 'use_reset_link']);
+    }
+    expect((await login(t, sam.member.id, TEST_PIN)).status).toBe(200);
+    expect((await t.api('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).status).toBe(200);
+  });
+
+  it('cannot be taken off in the same step as the change of role', async () => {
+    const res = await patch({ role: 'child', pin: null });
+    expect([res.status, res.body.error]).toEqual([403, 'use_reset_link']);
+    expect(t.app.getMember(sam.member.id)).toMatchObject({ role: 'adult', hasPin: true });
+  });
+
+  it('forgets the mark once they are a grown-up again, and a real child never has it', async () => {
+    const mark = (id: string) => (t.app.db.prepare('SELECT was_grown_up_at FROM members WHERE id = ?').get(id) as { was_grown_up_at: string | null }).was_grown_up_at;
+    await patch({ role: 'child' });
+    expect(mark(sam.member.id)).toBeTruthy();
+    await patch({ name: 'Sammy' });
+    expect(mark(sam.member.id)).toBeTruthy();
+    await patch({ role: 'adult' });
+    expect(mark(sam.member.id)).toBeNull();
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '1357' });
+    expect(mark(kit.member.id)).toBeNull();
+    expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await t.api('PATCH', `/api/members/${kit.member.id}`, { pin: null, parentPin: TEST_PIN })).status).toBe(200);
+  });
+});
+
+describe('sign-ins opened without a PIN', () => {
+  let t: TestApp;
+  let kit: { member: Member; cookie: string };
+  beforeEach(async () => {
+    t = await createTestApp();
+    kit = await t.addMember({ name: 'Kit', role: 'child' });
+  });
+  afterEach(() => t.close());
+
+  const patch = (body: object) => t.api('PATCH', `/api/members/${kit.member.id}`, { ...body, parentPin: TEST_PIN });
+  const reads = async (cookie: string) => (await call(t.app, cookie, 'GET', '/api/members')).status;
+  const invite = async () => (await t.api<{ code: string }>('POST', '/api/auth/invites', { memberId: kit.member.id, parentPin: TEST_PIN })).body.code;
+  const opens = async (code: string) => (await call(t.app, null, 'GET', `/api/auth/invites/${code}`)).status;
+
+  it('end at once, with unused links and requests, when a child without a PIN is made a grown-up', async () => {
+    const code = await invite();
+    const asked = await call(t.app, null, 'POST', '/api/auth/join', { code: await invite() });
+    expect(asked.status).toBe(200);
+    const request = (t.app.db.prepare("SELECT id FROM devices WHERE status = 'pending'").get() as { id: string }).id;
+    expect((await patch({ role: 'adult' })).status).toBe(200);
+    expect(await reads(kit.cookie)).toBe(401);
+    expect(await opens(code)).toBe(410);
+    expect((await t.api('POST', `/api/security/devices/${request}/approve`, { parentPin: TEST_PIN })).status).toBe(409);
+    // A link made now has them choose a PIN.
+    expect((await call(t.app, null, 'GET', `/api/auth/invites/${await invite()}`)).body.pin).toBe('new');
+  });
+
+  it('end when the admin sets a PIN in the same step, and a child with a PIN who is made a grown-up stays signed in', async () => {
+    const code = await invite();
+    expect((await patch({ role: 'admin', pin: '739104' })).status).toBe(200);
+    expect(await reads(kit.cookie)).toBe(401);
+    expect(await opens(code)).toBe(410);
+    const jo = await t.addMember({ name: 'Jo', role: 'child', pin: '2468' });
+    expect((await t.api('PATCH', `/api/members/${jo.member.id}`, { role: 'adult', parentPin: TEST_PIN })).status).toBe(200);
+    expect(await reads(jo.cookie)).toBe(200);
+  });
+
+  it('end when a grown-up who never chose a PIN is made an admin', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    t.app.db.prepare('UPDATE members SET pin_hash = NULL WHERE id = ?').run(sam.member.id);
+    expect(await reads(sam.cookie)).toBe(200);
+    expect((await t.api('PATCH', `/api/members/${sam.member.id}`, { role: 'admin', parentPin: TEST_PIN })).status).toBe(200);
+    expect(await reads(sam.cookie)).toBe(401);
+  });
+
+  it('end when a first PIN is chosen with a link', async () => {
+    const phone = await t.newDevice();
+    const joined = await call(t.app, phone.cookie, 'POST', '/api/auth/join', { code: await invite(), pin: '2468' });
+    expect(joined.status).toBe(200);
+    expect(await reads(kit.cookie)).toBe(401);
+    expect(await reads(joined.cookie)).toBe(200);
+  });
+
+  it('are left alone by a link used without choosing a PIN', async () => {
+    const phone = await t.newDevice();
+    expect((await call(t.app, phone.cookie, 'POST', '/api/auth/join', { code: await invite() })).status).toBe(200);
+    expect(await reads(kit.cookie)).toBe(200);
+  });
+
+  it('end when children need a PIN', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'child', pin: '2468' });
+    const drop = vi.spyOn(t.app.bus, 'drop');
+    expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: true }, parentPin: TEST_PIN })).status).toBe(200);
+    // Ended with the change itself, so an open live connection closes too.
+    expect(drop.mock.calls.flatMap(([ids]) => ids)).toHaveLength(1);
+    expect((await call(t.app, kit.cookie, 'PATCH', `/api/members/${kit.member.id}`, { pin: '1357' })).status).toBe(401);
+    expect(t.app.getMember(kit.member.id).hasPin).toBe(false);
+    expect(await reads(jo.cookie)).toBe(200);
+  });
+
+  it('are not accepted where children already need a PIN', async () => {
+    // A sign-in left open from before: the rule is on already.
+    t.app.settings.patch({ security: { childPinsRequired: true } });
+    expect((await call(t.app, kit.cookie, 'PATCH', `/api/members/${kit.member.id}`, { pin: '1357' })).status).toBe(401);
+    expect(t.app.getMember(kit.member.id).hasPin).toBe(false);
+  });
+});
+
+describe('who keeps a grown-up’s own say once they are a child', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    t = await createTestApp();
+  });
+  afterEach(() => t.close());
+
+  const role = async (id: string, next: 'adult' | 'child') => expect((await t.api('PATCH', `/api/members/${id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+  const former = (id: string) => t.app.services.members!.isFormerGrownUp!(id);
+  const times = (id: string) => t.app.services.members!.grownUpTimes!(id);
+  const setPin = async (id: string) => (await t.api('PATCH', `/api/members/${id}`, { pin: '2468', parentPin: TEST_PIN })).status;
+
+  it('is not someone added as a grown-up by mistake who never signed in', async () => {
+    const added = await t.api<Member>('POST', '/api/members', { name: 'Finn', role: 'adult', parentPin: TEST_PIN });
+    await role(added.body.id, 'child');
+    expect(former(added.body.id)).toBe(false);
+    expect(times(added.body.id)).toEqual([]);
+    expect(t.app.getMember(added.body.id).wasGrownUp).toBeUndefined();
+    expect(await setPin(added.body.id)).toBe(200);
+  });
+
+  it('is not a child who was made a grown-up and changed back, though the time as one is noted', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '1357' });
+    await role(kit.member.id, 'adult');
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(false);
+    expect(times(kit.member.id)).toEqual([{ since: expect.stringMatching(/^\d{4}-/), until: expect.stringMatching(/^\d{4}-/) }]);
+    expect(await setPin(kit.member.id)).toBe(200);
+  });
+
+  it('is someone who used Homewick as a grown-up, and stays so after going back and forth', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    for (const next of ['child', 'adult', 'child'] as const) await role(sam.member.id, next);
+    expect(former(sam.member.id)).toBe(true);
+    expect(times(sam.member.id)).toContainEqual({ since: '', until: expect.any(String) });
+    expect(await setPin(sam.member.id)).toBe(403);
+  });
+
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const backdate = (id: string, column: 'created_at' | 'grown_up_since', days: number) => t.app.db.prepare(`UPDATE members SET ${column} = ? WHERE id = ?`).run(daysAgo(days), id);
+  const signIn = async (id: string, pin: string) => expect((await call(t.app, t.deviceCookie, 'POST', '/api/auth/login', { memberId: id, pin })).status).toBe(200);
+  /** The times as a grown-up, none of which starts before the person was made one. */
+  const fromTheChange = (id: string) => {
+    expect(times(id).length).toBeGreaterThan(0);
+    for (const time of times(id)) expect(time.since).toMatch(/^\d{4}-/);
+  };
+
+  it('is a child who grew up and signed in as a grown-up, with what they did as a child kept apart', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '739164' });
+    await role(kit.member.id, 'adult');
+    await signIn(kit.member.id, '739164');
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(true);
+    expect(await setPin(kit.member.id)).toBe(403);
+    fromTheChange(kit.member.id);
+    // A grown-up again and back: still theirs, and the childhood before stays outside the grown-up times.
+    await role(kit.member.id, 'adult');
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(true);
+    fromTheChange(kit.member.id);
+  });
+
+  it('is someone who chose a PIN with a link as a grown-up, or typed theirs', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'child' });
+    await role(jo.member.id, 'adult');
+    const link = await t.api<{ code: string }>('POST', '/api/auth/invites', { memberId: jo.member.id, parentPin: TEST_PIN });
+    const phone = await t.newDevice();
+    expect((await call(t.app, phone.cookie, 'POST', '/api/auth/join', { code: link.body.code, pin: '739164' })).status).toBe(200);
+    await role(jo.member.id, 'child');
+    expect(former(jo.member.id)).toBe(true);
+
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '739164' });
+    await role(kit.member.id, 'adult');
+    expect((await call(t.app, kit.cookie, 'POST', '/api/auth/pin-upgrade', { currentPin: '739164' })).status).toBe(200);
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(true);
+  });
+
+  it('is someone who has been a grown-up for 7 days, signed in or not', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '1357' });
+    await role(kit.member.id, 'adult');
+    backdate(kit.member.id, 'grown_up_since', 8);
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(true);
+    fromTheChange(kit.member.id);
+
+    const added = await t.api<Member>('POST', '/api/members', { name: 'Finn', role: 'adult', parentPin: TEST_PIN });
+    backdate(added.body.id, 'created_at', 8);
+    await role(added.body.id, 'child');
+    expect(former(added.body.id)).toBe(true);
+
+    // Six days is still a change that can be put back.
+    const lee = await t.addMember({ name: 'Lee', role: 'child', pin: '1357' });
+    await role(lee.member.id, 'adult');
+    backdate(lee.member.id, 'grown_up_since', 6);
+    await role(lee.member.id, 'child');
+    expect(former(lee.member.id)).toBe(false);
+  });
+
+  it('notes each time as a grown-up on its own, for a former grown-up too', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    await role(sam.member.id, 'child');
+    await wait();
+    await role(sam.member.id, 'adult');
+    await wait();
+    await role(sam.member.id, 'child');
+    const [first, second, ...more] = times(sam.member.id).sort((a, b) => a.since.localeCompare(b.since));
+    expect(more).toEqual([]);
+    expect(first.since).toBe('');
+    expect(second.since > first.until).toBe(true);
+    expect(second.until > second.since).toBe(true);
+    expect(former(sam.member.id)).toBe(true);
+  });
+
+  it('goes by the activity log for a child made a grown-up before those times were noted', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '1357' });
+    await role(kit.member.id, 'adult');
+    // As on a household that has just updated: nothing noted about when.
+    t.app.db.prepare('UPDATE members SET grown_up_since = NULL WHERE id = ?').run(kit.member.id);
+    await role(kit.member.id, 'child');
+    expect(former(kit.member.id)).toBe(false);
+    expect(times(kit.member.id)).toEqual([{ since: expect.stringMatching(/^\d{4}-/), until: expect.stringMatching(/^\d{4}-/) }]);
+    expect(await setPin(kit.member.id)).toBe(200);
+  });
+});
+
+describe('the warning at start when no admin can approve a device', () => {
+  let t: TestApp;
+  let dir: string;
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-warning-'));
+    t = await createTestApp({ config: { dbFile: path.join(dir, 'homewick.db') } });
+  });
+  afterEach(async () => {
+    await t.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Does another start on the same household say how to get back in? (Without a logger, apps share its methods.) */
+  const warnsAtStart = async () => {
+    const warn = vi.spyOn(Object.getPrototypeOf(t.app.log) as typeof t.app.log, 'warn');
+    const app = await buildApp({ dataDir: t.app.config.dataDir, dbFile: t.app.config.dbFile, disableJobs: true, webDist: t.app.config.webDist });
+    await app.close();
+    const said = warn.mock.calls.some((c) => String(c[0]).includes('No family admin has a trusted device'));
+    warn.mockRestore();
+    return said;
+  };
+
+  it('counts a phone added with a code that an admin has signed in on', async () => {
+    const phone = await t.newDevice();
+    expect((await call(t.app, phone.cookie, 'POST', '/api/auth/login', { memberId: t.admin.id, pin: TEST_PIN })).status).toBe(200);
+    t.app.db.exec('DELETE FROM sessions');
+    t.app.db.prepare("UPDATE devices SET status = 'revoked', token_hash = NULL WHERE id != ?").run(phone.deviceId);
+    expect(await warnsAtStart()).toBe(false);
+  });
+
+  it('does not count a browser from before trusted devices that has no credential and nobody signed in', async () => {
+    t.app.db.exec('DELETE FROM sessions');
+    t.app.db.prepare("UPDATE devices SET requested_via = 'migrated', token_hash = NULL").run();
+    expect(await warnsAtStart()).toBe(true);
+  });
+
+  it('counts one while the admin is still signed in on it', async () => {
+    expect((await call(t.app, t.deviceCookie, 'POST', '/api/auth/login', { memberId: t.admin.id, pin: TEST_PIN })).status).toBe(200);
+    t.app.db.prepare("UPDATE devices SET requested_via = 'migrated', token_hash = NULL").run();
+    expect(await warnsAtStart()).toBe(false);
   });
 });

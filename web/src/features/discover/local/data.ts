@@ -19,6 +19,7 @@ import { api, apiRequest, qs } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { toast, toastError } from '../../../ui';
 import { showActionToast } from '../actionToast';
+import { pathId } from '../../../lib/apiPath';
 
 // Every key starts with 'discover' so the server's 'discover' live updates refresh them all.
 const K = {
@@ -44,7 +45,7 @@ export function useLocalEvents(q: LocalEventQuery, enabled = true) {
 export function useLocalEvent(id: string | undefined) {
   return useQuery({
     queryKey: K.one(id ?? ''),
-    queryFn: () => api.get<LocalEvent>(`/api/discover/local/${encodeURIComponent(id!)}`),
+    queryFn: () => api.get<LocalEvent>(`/api/discover/local/${pathId(id)}`),
     enabled: Boolean(id),
     retry: false,
   });
@@ -84,7 +85,7 @@ export function useSources(enabled = true) {
 export function useMark() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, mark, on }: { id: string; mark: 'saved' | 'hidden'; on: boolean }) => api.put<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/${mark}`, { on }),
+    mutationFn: ({ id, mark, on }: { id: string; mark: 'saved' | 'hidden'; on: boolean }) => api.put<LocalEvent>(`/api/discover/local/${pathId(id)}/${mark}`, { on }),
     onSuccess: (event, v) => {
       qc.setQueryData(K.one(event.id), event);
       void qc.invalidateQueries({ queryKey: ['discover', 'local', 'list'] });
@@ -123,7 +124,7 @@ export function useHideListings() {
 export function useAddToCalendar() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: AddLocalEventToCalendarInput }) => api.post<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/calendar`, input),
+    mutationFn: ({ id, input }: { id: string; input: AddLocalEventToCalendarInput }) => api.post<LocalEvent>(`/api/discover/local/${pathId(id)}/calendar`, input),
     onSuccess: (event) => {
       qc.setQueryData(K.one(event.id), event);
       void qc.invalidateQueries({ queryKey: ['discover'] });
@@ -204,12 +205,12 @@ export function useSourceActions() {
   const refresh = () => qc.invalidateQueries({ queryKey: K.sources });
   return {
     patch: useMutation({
-      mutationFn: ({ id, patch }: { id: string; patch: DiscoverSourcePatch }) => api.patch<DiscoverSourceStatus>(`/api/discover/admin/sources/${encodeURIComponent(id)}`, patch),
+      mutationFn: ({ id, patch }: { id: string; patch: DiscoverSourcePatch }) => api.patch<DiscoverSourceStatus>(`/api/discover/admin/sources/${pathId(id)}`, patch),
       onSuccess: refresh,
       onError: toastError,
     }),
     sync: useMutation({
-      mutationFn: (id: string) => api.post<DiscoverSourceStatus>(`/api/discover/admin/sources/${encodeURIComponent(id)}/sync`),
+      mutationFn: (id: string) => api.post<DiscoverSourceStatus>(`/api/discover/admin/sources/${pathId(id)}/sync`),
       onMutate: () => setTimeout(refresh, 500),
       onSuccess: (s) => {
         void refresh();

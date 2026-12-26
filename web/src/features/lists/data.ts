@@ -12,13 +12,17 @@
  * the phone and sent when it is back, and the screen keeps showing them in the meantime (the outbox lays
  * them over every answer read from the server). Removing items, clearing ticked ones and reordering
  * need a connection and say so.
+ *
+ * A change belongs to the person who made it, also while it waits its turn here: see `enqueue`.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import type { ID, List, ListInput, ListItem, ListItemBase, ListItemInput, ListItemPatch, ListWithItems } from '@homewick/shared';
-import { api, qs } from '../../lib/api';
+import { CHANGE_OWNER_HEADER, type ID, type List, type ListInput, type ListItem, type ListItemBase, type ListItemInput, type ListItemPatch, type ListWithItems } from '@homewick/shared';
+import { api, apiRequest, qs } from '../../lib/api';
 import { addLabel, isHeld, isTempId, outbox, TEMP_PREFIX, type Change } from '../../lib/outbox';
 import { queryClient as qc } from '../../lib/queryClient';
+import { onSessionOwner, sessionOwner, unsentMark } from '../../lib/sessionOwner';
 import { toast, toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 /* ───────── Query keys (all start with the 'lists' topic) ───────── */
 
@@ -26,7 +30,7 @@ export const listsKey = ['lists'] as const;
 export const archivedListsKey = ['lists', { archived: true }] as const;
 export const listKey = (id: ID) => ['lists', id] as const;
 
-const itemUrl = (listId: ID, itemId?: ID) => `/api/lists/${encodeURIComponent(listId)}/items${itemId ? `/${encodeURIComponent(itemId)}` : ''}`;
+const itemUrl = (listId: ID, itemId?: ID) => `/api/lists/${pathId(listId)}/items${itemId ? `/${pathId(itemId)}` : ''}`;
 
 /* ───────── Pending ops ───────── */
 
@@ -240,11 +244,35 @@ function settleSoon(listId: ID): void {
   );
 }
 
-/** Requests for one list go out one at a time, in the order the taps happened. */
+// What is laid over the screen is the last person's: somebody else starts from what the server says.
+onSessionOwner((_next, previous) => {
+  if (previous === null) return;
+  pending.clear();
+  for (const timer of settleTimers.values()) clearTimeout(timer);
+  settleTimers.clear();
+});
+
+/** Who a queued change belongs to, and whether that is still who is here. */
+interface Maker {
+  who: string | null;
+  here(): boolean;
+}
+
+/** Headers that stop the server applying a change as whoever has signed in since (from another tab, say). */
+const asMaker = ({ who }: Maker) => (who ? { headers: { [CHANGE_OWNER_HEADER]: who } } : undefined);
+
+/**
+ * Requests for one list go out one at a time, in the order the taps happened. A change still waiting when its maker
+ * signs out on purpose is dropped (`gone`), like the rest of their unsent changes.
+ */
 const chains = new Map<ID, Promise<unknown>>();
-function enqueue<T>(listId: ID, run: () => Promise<T>): Promise<T> {
+function enqueue<T>(listId: ID, gone: T, run: (maker: Maker) => Promise<T>): Promise<T> {
+  const who = sessionOwner();
+  const mark = unsentMark(who);
+  const maker: Maker = { who, here: () => sessionOwner() === who };
+  const turn = () => (unsentMark(who) === mark ? run(maker) : Promise.resolve(gone));
   const prev = chains.get(listId) ?? Promise.resolve();
-  const next = prev.then(run, run);
+  const next = prev.then(turn, turn);
   chains.set(
     listId,
     next.catch(() => undefined),
@@ -299,9 +327,11 @@ export function addItem(listId: ID, input: ListItemInput, createdBy: ID | null):
   const op: AddOp = { kind: 'add', opId: nextOpId++, listId, temp, known: new Set(list?.items.map((i) => i.id)) };
   begin(op);
   const listName = listNameOf(listId);
-  const saved = enqueue(listId, async () => {
+  const saved = enqueue<ListItem | null>(listId, null, async (maker) => {
     try {
-      const item = await outbox.send<ListItem>(listItemAddChange({ id: listId, name: listName }, temp, input));
+      // If they are no longer signed in, the outbox keeps it for when they are.
+      const item = await outbox.send<ListItem>(listItemAddChange({ id: listId, name: listName }, temp, input), maker.who);
+      if (!maker.here()) return null;
       if (!item) {
         handOver(op);
         return null;
@@ -310,7 +340,7 @@ export function addItem(listId: ID, input: ListItemInput, createdBy: ID | null):
       commit(op, (l) => upsertItem(l, item, temp.id));
       return item;
     } catch (err) {
-      rollback(op, err);
+      if (maker.here()) rollback(op, err);
       return null;
     }
   });
@@ -413,9 +443,10 @@ export function patchItem(listId: ID, itemId: ID, body: ItemPatch, me: ID | null
   const { patch, prev } = change.effect;
   const op: PatchOp = { kind: 'patch', opId: nextOpId++, listId, itemId, patch, prev: item ? prev : {} };
   begin(op);
-  return enqueue(listId, async () => {
+  return enqueue(listId, false, async (maker) => {
     try {
-      const saved = await outbox.send<ListItem>(change);
+      const saved = await outbox.send<ListItem>(change, maker.who);
+      if (!maker.here()) return true;
       if (!saved) {
         handOver(op);
         return true;
@@ -423,7 +454,7 @@ export function patchItem(listId: ID, itemId: ID, body: ItemPatch, me: ID | null
       commit(op, (l) => upsertItem(l, saved));
       return true;
     } catch (err) {
-      rollback(op, err);
+      if (maker.here()) rollback(op, err);
       return false;
     }
   });
@@ -448,15 +479,17 @@ export async function removeItem(listId: ID, itemId: ID): Promise<string | null 
   }
   const op: RemoveOp = { kind: 'remove', opId: nextOpId++, listId, itemId, prev };
   begin(op);
-  return enqueue(listId, async () => {
+  return enqueue<string | null | false>(listId, false, async (maker) => {
     try {
       // Removing needs a connection; anything queued before it goes first.
       await outbox.idle();
-      const res = await api.delete<{ ok: true; trashId?: string | null }>(itemUrl(listId, itemId));
-      commit(op, (l) => l);
+      // Never kept for later: with its maker gone, it is not sent.
+      if (!maker.here()) return false;
+      const res = await apiRequest<{ ok: true; trashId?: string | null }>('DELETE', itemUrl(listId, itemId), undefined, asMaker(maker));
+      if (maker.here()) commit(op, (l) => l);
       return res?.trashId ?? null;
     } catch (err) {
-      rollback(op, err);
+      if (maker.here()) rollback(op, err);
       return false;
     }
   });
@@ -467,14 +500,15 @@ export function reorderItems(listId: ID, itemIds: ID[]): Promise<boolean> {
   const prev = new Map((currentList(listId)?.items ?? []).map((i) => [i.id, i.sortOrder] as const));
   const op: ReorderOp = { kind: 'reorder', opId: nextOpId++, listId, itemIds, prev };
   begin(op);
-  return enqueue(listId, async () => {
+  return enqueue(listId, false, async (maker) => {
     try {
       await outbox.idle();
-      const fresh = await api.post<ListWithItems>(`/api/lists/${encodeURIComponent(listId)}/reorder`, { itemIds: itemIds.filter((id) => !isTempId(id)) });
-      commit(op, () => fresh);
+      if (!maker.here()) return false;
+      const fresh = await apiRequest<ListWithItems>('POST', `/api/lists/${pathId(listId)}/reorder`, { itemIds: itemIds.filter((id) => !isTempId(id)) }, asMaker(maker));
+      if (maker.here()) commit(op, () => fresh);
       return true;
     } catch (err) {
-      rollback(op, err);
+      if (maker.here()) rollback(op, err);
       return false;
     }
   });
@@ -485,14 +519,15 @@ export function clearDone(listId: ID): Promise<number | null> {
   const ids = done.map((i) => i.id);
   const op: ClearOp = { kind: 'clear', opId: nextOpId++, listId, itemIds: ids, prev: done };
   begin(op);
-  return enqueue(listId, async () => {
+  return enqueue<number | null>(listId, null, async (maker) => {
     try {
       await outbox.idle();
-      const res = await api.post<{ removed: number }>(`/api/lists/${encodeURIComponent(listId)}/clear-done`);
-      commit(op, (l) => l);
+      if (!maker.here()) return null;
+      const res = await apiRequest<{ removed: number }>('POST', `/api/lists/${pathId(listId)}/clear-done`, {}, asMaker(maker));
+      if (maker.here()) commit(op, (l) => l);
       return res.removed;
     } catch (err) {
-      rollback(op, err);
+      if (maker.here()) rollback(op, err);
       return null;
     }
   });
@@ -528,14 +563,17 @@ export async function updateList(id: ID, patch: Partial<ListInput>): Promise<boo
     });
     qc.setQueryData<ListWithItems>(listKey(id), (old) => (old ? { ...old, ...next } : old));
   };
+  const who = sessionOwner();
   apply(patch);
   try {
-    const saved = await api.patch<List>(`/api/lists/${encodeURIComponent(id)}`, patch);
+    const saved = await api.patch<List>(`/api/lists/${pathId(id)}`, patch);
     // Counts come from the item cache, which may be ahead of this response.
     const { itemCount: _i, openCount: _o, ...rest } = saved;
-    apply(rest);
+    if (sessionOwner() === who) apply(rest);
     return true;
   } catch (err) {
+    // What was on screen before was theirs: not put back for somebody else.
+    if (sessionOwner() !== who) return false;
     qc.setQueryData(listsKey, snap.active);
     qc.setQueryData(archivedListsKey, snap.archived);
     if (snap.detail) qc.setQueryData<ListWithItems>(listKey(id), (old) => (old ? { ...old, ...summaryOf(snap.detail!), itemCount: old.itemCount, openCount: old.openCount } : old));
@@ -553,12 +591,14 @@ export async function deleteList(id: ID): Promise<string | null | false> {
   const without = (old: List[] | undefined) => old?.filter((l) => l.id !== id);
   qc.setQueryData<List[]>(listsKey, without);
   qc.setQueryData<List[]>(archivedListsKey, without);
+  const who = sessionOwner();
   try {
-    const res = await api.delete<{ ok: true; trashId?: string | null }>(`/api/lists/${encodeURIComponent(id)}`);
+    const res = await api.delete<{ ok: true; trashId?: string | null }>(`/api/lists/${pathId(id)}`);
     pending.delete(id);
     qc.removeQueries({ queryKey: listKey(id), exact: true });
     return res?.trashId ?? null;
   } catch (err) {
+    if (sessionOwner() !== who) return false;
     qc.setQueryData(listsKey, snap.active);
     qc.setQueryData(archivedListsKey, snap.archived);
     toastError(err);
@@ -584,7 +624,7 @@ function overlayCounts(lists: List[]): List[] {
   });
 }
 
-const fetchList = (id: ID) => api.get<ListWithItems>(`/api/lists/${encodeURIComponent(id)}`).then((l) => applyOps(l, opsFor(id)));
+const fetchList = (id: ID) => api.get<ListWithItems>(`/api/lists/${pathId(id)}`).then((l) => applyOps(l, opsFor(id)));
 
 export function useLists() {
   return useQuery({ queryKey: listsKey, queryFn: () => api.get<List[]>('/api/lists').then(overlayCounts) });
@@ -608,7 +648,7 @@ export function useList(id: ID | undefined) {
 export function useSuggestions(listId: ID, q: string) {
   return useQuery({
     queryKey: ['lists', listId, 'suggestions', q] as const,
-    queryFn: () => api.get<string[]>(`/api/lists/${encodeURIComponent(listId)}/suggestions${qs({ q })}`),
+    queryFn: () => api.get<string[]>(`/api/lists/${pathId(listId)}/suggestions${qs({ q })}`),
     enabled: q.length > 0,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
@@ -620,7 +660,7 @@ export function useSuggestions(listId: ID, q: string) {
 export function useFrequentItems(listId: ID, enabled: boolean) {
   return useQuery({
     queryKey: ['lists', listId, 'suggestions', ''] as const,
-    queryFn: () => api.get<string[]>(`/api/lists/${encodeURIComponent(listId)}/suggestions`),
+    queryFn: () => api.get<string[]>(`/api/lists/${pathId(listId)}/suggestions`),
     enabled,
     staleTime: 60_000,
     retry: false,

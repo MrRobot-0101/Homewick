@@ -7,6 +7,8 @@
  */
 
 export const MAX_NAME_LENGTH = 120;
+/** A longer name than this, as sent, is only looked at from its two ends: the middle would be cut anyway. */
+const MAX_SENT_LENGTH = 1000;
 
 /** Control characters, zero-width characters and the bidi overrides used to disguise extensions ("exe.gpj"). */
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
@@ -17,6 +19,13 @@ const AWKWARD = /[<>:"|?*]/g;
 export function extensionOf(name: string): string {
   const m = /\.([A-Za-z0-9]{1,10})$/.exec(name);
   return m ? m[1].toLowerCase() : '';
+}
+
+/** Without the dots and spaces at its end, read from the end in one pass. */
+function withoutTrailingDots(s: string): string {
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === '.' || s[end - 1] === ' ')) end--;
+  return s.slice(0, end);
 }
 
 function capLength(name: string): string {
@@ -36,12 +45,17 @@ function capLength(name: string): string {
  */
 export function sanitiseName(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  let s = raw.normalize('NFC');
-  s = s.split(/[\\/]/).pop() ?? '';
+  let s = raw.split(/[\\/]/).pop() ?? '';
+  if (s.length > MAX_SENT_LENGTH) {
+    // By characters, so that none is cut in half. The end is where the extension is.
+    const chars = Array.from(s);
+    s = chars.slice(0, MAX_SENT_LENGTH / 2).join('') + chars.slice(-MAX_SENT_LENGTH / 2).join('');
+  }
+  s = s.normalize('NFC');
   s = s.replace(/\t/g, ' ').replace(INVISIBLE, '').replace(AWKWARD, ' ');
   s = s.replace(/\s+/g, ' ').trim();
-  s = s.replace(/^[. ]+/, '').replace(/[. ]+$/, '');
-  return capLength(s);
+  s = s.replace(/^[. ]+/, '');
+  return capLength(withoutTrailingDots(s));
 }
 
 /**

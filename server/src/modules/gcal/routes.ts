@@ -49,42 +49,6 @@ const dismissInput = z.object({ ids: z.array(z.string().min(1).max(64)).max(100)
 
 const canWrite = (accessRole: string | undefined): boolean => accessRole === 'owner' || accessRole === 'writer';
 
-const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
-
-/**
- * The page the phone's browser lands on when "Connect" was started inside the
- * Android app: the app's own sign-in lives in the app, not in this browser, so
- * it hands straight back with a `homewick://open` link the app understands.
- */
-function handBackPage(path: string, ok: boolean): string {
-  const link = `homewick://open?path=${encodeURIComponent(path)}`;
-  const heading = ok ? 'Google Calendar is connected' : "That didn't work";
-  const line = ok ? 'You can go back to Homewick now to choose which calendars to keep in step.' : 'Nothing was connected. Go back to Homewick to try again.';
-  return `<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta http-equiv="refresh" content="0;url=${escapeHtml(link)}">
-<title>Homewick</title>
-<style>
-  body { font: 1rem/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; }
-  main { max-width: 22rem; padding: 2rem 1.5rem; text-align: center; }
-  h1 { font-size: 1.375rem; margin: 0 0 0.5rem; }
-  a { display: inline-block; margin-top: 1rem; padding: 0.75rem 1.5rem; border: 1px solid; border-radius: 999px; font-weight: 600; text-decoration: none; color: inherit; }
-</style>
-</head>
-<body>
-<main>
-  <h1>${escapeHtml(heading)}</h1>
-  <p>${escapeHtml(line)}</p>
-  <a href="${escapeHtml(link)}">Back to Homewick</a>
-</main>
-</body>
-</html>`;
-}
-
 export function registerRoutes(app: FastifyInstance, state: GcalState, cal: CalendarStore): void {
   const { store: gs, engine } = state;
 
@@ -198,66 +162,65 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     gs.pruneStates(now);
     const value = crypto.randomBytes(32).toString('base64url');
     const redirectUri = redirectUriFor(req);
-    gs.insertState({ state: value, memberId, sessionId: req.auth!.sessionId, redirectUri, returnTo: body.returnTo ?? 'web', ...(body.page === 'setup' ? { page: 'setup' as const } : {}), expiresAt: now + STATE_TTL_MS });
-    // In a browser, the connection can only be finished by the browser that started it: a link passed to someone else does nothing.
-    // The phone app finishes in the system browser, which has no Homewick sign-in, so there the single-use `state` is what ties it.
-    if ((body.returnTo ?? 'web') === 'web') {
-      reply.setCookie(CONNECT_COOKIE, stateDigest(value), { path: '/api/gcal', httpOnly: true, sameSite: 'lax', secure: secureCookie(req), maxAge: STATE_TTL_MS / 1000 });
-    }
+    gs.insertState({ state: value, memberId, sessionId: req.auth!.sessionId, redirectUri, ...(body.page === 'setup' ? { page: 'setup' as const } : {}), expiresAt: now + STATE_TTL_MS });
+    // The connection is finished by the browser that started it.
+    // (`returnTo`, which the old Android app sent, is accepted and ignored.)
+    reply.setCookie(CONNECT_COOKIE, stateDigest(value), { path: '/api/gcal', httpOnly: true, sameSite: 'lax', secure: secureCookie(req), maxAge: STATE_TTL_MS / 1000 });
     const existing = gs.accountOf(memberId);
     return { url: consentUrl({ clientId, redirectUri, state: value, loginHint: existing?.email || undefined }) };
   });
 
   const sessionAlive = app.db.prepare('SELECT 1 AS ok FROM sessions WHERE id = ? AND member_id = ? AND expires_at > ?');
 
-  // Public by necessity: Google sends the browser here, and on Android that is the system browser, which
-  // holds no Homewick session. The random, single-use, short-lived `state` is what ties it to whoever pressed Connect.
+  // Public by necessity: Google sends the browser here. The random, single-use, short-lived `state` says who pressed
+  // Connect, and the cookie shows this is the browser they pressed it in.
   app.get<{ Querystring: { state?: string; code?: string; error?: string } }>('/api/gcal/callback', { config: { public: true } }, async (req, reply) => {
     let back = SETTINGS_PATH;
-    const finish = (returnTo: 'web' | 'app', result: 'connected' | 'error', reason?: string): FastifyReply => {
-      const path = `${back}?google=${result}${reason ? `&reason=${encodeURIComponent(reason)}` : ''}`;
+    const finish = (result: 'connected' | 'error', reason?: string): FastifyReply => {
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
-      if (returnTo === 'app') return reply.type('text/html; charset=utf-8').send(handBackPage(path, result === 'connected'));
-      return reply.redirect(path);
+      return reply.redirect(`${back}?google=${result}${reason ? `&reason=${encodeURIComponent(reason)}` : ''}`);
     };
 
     const given = typeof req.query.state === 'string' ? req.query.state : '';
     const attempt = given ? gs.takeState(given) : null; // single use: gone from here on, whatever happens next
-    if (!attempt || attempt.expiresAt < state.now()) return finish('web', 'error', 'expired');
-    const { returnTo, memberId } = attempt;
+    if (!attempt || attempt.expiresAt < state.now()) return finish('error', 'expired');
+    const { memberId } = attempt;
     if (attempt.page === 'setup') back = SETUP_PATH;
-    if (returnTo === 'web') {
-      const held = typeof req.cookies?.[CONNECT_COOKIE] === 'string' ? req.cookies[CONNECT_COOKIE]! : '';
-      reply.clearCookie(CONNECT_COOKIE, { path: '/api/gcal' });
-      if (held !== stateDigest(given)) return finish('web', 'error', 'expired');
-    }
+    const held = typeof req.cookies?.[CONNECT_COOKIE] === 'string' ? req.cookies[CONNECT_COOKIE]! : '';
+    reply.clearCookie(CONNECT_COOKIE, { path: '/api/gcal' });
+    if (held !== stateDigest(given)) return finish('error', 'expired');
 
     const member = app.listMembers().find((m) => m.id === memberId);
     const stillSignedIn = Boolean(sessionAlive.get(attempt.sessionId, memberId, new Date(state.now()).toISOString()));
-    if (!member || member.role === 'child' || !stillSignedIn) return finish(returnTo, 'error', 'expired');
+    if (!member || member.role === 'child' || !stillSignedIn) return finish('error', 'expired');
 
-    if (req.query.error) return finish(returnTo, 'error', req.query.error === 'access_denied' ? 'denied' : 'google');
+    if (req.query.error) return finish('error', req.query.error === 'access_denied' ? 'denied' : 'google');
     const code = typeof req.query.code === 'string' ? req.query.code : '';
-    if (!code) return finish(returnTo, 'error', 'google');
-    if (!isConfigured()) return finish(returnTo, 'error', 'not_configured');
+    if (!code) return finish('error', 'google');
+    if (!isConfigured()) return finish('error', 'not_configured');
 
     let tokens;
     try {
       tokens = await exchangeCode(state.fetch, credentials(), code, attempt.redirectUri);
     } catch (err) {
-      return finish(returnTo, 'error', isTransient(err) ? 'unreachable' : 'exchange');
+      return finish('error', isTransient(err) ? 'unreachable' : 'exchange');
     }
     // Google lets people untick individual permissions on the consent screen.
     if (tokens.scope && !tokens.scope.split(/\s+/).includes(CALENDAR_SCOPE)) {
       void revokeToken(state.fetch, tokens.refreshToken ?? tokens.accessToken);
-      return finish(returnTo, 'error', 'permission');
+      return finish('error', 'permission');
     }
 
     const email = emailFromIdToken(tokens.idToken) || (await fetchEmail(state.fetch, tokens.accessToken));
+    // Checked again once Google has answered.
+    if (!app.listMembers().some((m) => m.id === memberId && m.role !== 'child')) {
+      void revokeToken(state.fetch, tokens.refreshToken ?? tokens.accessToken);
+      return finish('error', 'expired');
+    }
     const existing = gs.accountOf(memberId);
     const sameGoogleAccount = Boolean(existing && (!existing.email || !email || existing.email.toLowerCase() === email.toLowerCase()));
     const refreshToken = tokens.refreshToken ?? (existing && sameGoogleAccount && !existing.needsReconnect ? existing.refreshToken : null);
-    if (!refreshToken) return finish(returnTo, 'error', 'no_refresh');
+    if (!refreshToken) return finish('error', 'no_refresh');
 
     let eventsChanged = false;
     if (existing && !sameGoogleAccount) {
@@ -288,7 +251,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     if (eventsChanged) app.bus.publish('events');
     // Pick up where it left off (after a reconnect); a brand-new connection has no calendars chosen yet.
     if (gs.linksOf(account.id).length > 0) void engine.syncAccount(account.id).catch(() => undefined);
-    return finish(returnTo, 'connected');
+    return finish('connected');
   });
 
   /* ────────────────────────────── Disconnect ──────────────────────────── */
@@ -302,13 +265,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     if (!account) throw notFound('No Google Calendar is connected');
     const keep = !['0', 'false', 'no'].includes(String(req.query.keepEvents ?? '1').toLowerCase());
     await engine.idle();
-    let removedEvents = 0;
-    const hadLinks = gs.linksOf(account.id);
-    for (const link of hadLinks) removedEvents += engine.unlink(link, !keep);
-    gs.deleteAccount(account.id);
-    gs.deleteStatesOf(account.memberId);
-    app.bus.publish('feeds');
-    if (hadLinks.length > 0) app.bus.publish('events');
+    const removedEvents = engine.disconnect(account, !keep);
     logActivity(req, 'deleted', `${nameOf(account.memberId)} disconnected Google Calendar`);
     // Best effort: if Google cannot be reached the tokens are still gone from here.
     await revokeToken(state.fetch, account.refreshToken);
@@ -395,6 +352,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     const widenedPreview = widened ? engine.previewSend(account.id, { googleCalendarId: widened.values.googleCalendarId, pushFamily: widened.values.pushFamily }) : null;
 
     await engine.idle();
+    accountFor(req); // still connected after waiting for Google
     const added: Link[] = [];
     let eventsChanged = false;
     gs.transaction(() => {
@@ -465,6 +423,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
       importFutureMonths: clampMonths(body.importFutureMonths ?? account.importFutureMonths, 12, IMPORT_FUTURE_MAX, 1),
     };
     await engine.idle();
+    accountFor(req);
     gs.setOptions(account.id, next);
     const changes: { field: string; from: string | null; to: string | null }[] = [];
     if (next.sendToGoogle !== account.sendToGoogle) {

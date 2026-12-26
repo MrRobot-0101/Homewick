@@ -45,6 +45,8 @@ export interface Member {
   birthday: IsoDate | null;
   hasPin: boolean;
   createdAt: IsoDateTime;
+  /** A child who was a grown-up here before: an admin sends a PIN reset link, as for a grown-up. */
+  wasGrownUp?: boolean;
 }
 
 export interface MemberInput {
@@ -243,6 +245,8 @@ export interface TrustedDevice {
   approvedAt: IsoDateTime | null;
   /** The parent who approved, rejected or revoked it. */
   decidedBy: Pick<Member, 'id' | 'name'> | null;
+  /** A wall display set up by someone since removed from the family: their name. */
+  setUpByName?: string;
   decidedAt: IsoDateTime | null;
   lastActiveAt: IsoDateTime | null;
   /** For a wall display: its display settings. */
@@ -375,6 +379,8 @@ export interface DeviceSession {
   expiresAt: IsoDateTime | null;
   /** This is the device asking. */
   current: boolean;
+  /** Only the person signed in here has ever used this device (set by GET /api/auth/devices). */
+  onlyTheirs?: boolean;
 }
 
 /** POST /api/members/:id/reset-pin (admin): a one-time link that lets someone choose a new PIN. */
@@ -593,6 +599,11 @@ export interface CalendarEvent {
   categoryId: ID | null;
   /** Who this involves. Empty = whole family. */
   memberIds: ID[];
+  /**
+   * Those of `memberIds` named only because the event is also on a calendar of theirs: being named that way does not
+   * let a child change or delete it. Left out when nobody is.
+   */
+  seeOnlyIds?: ID[];
   allDay: boolean;
   /** IsoDateTime when timed, IsoDate when allDay. */
   start: string;
@@ -631,12 +642,14 @@ export interface CalendarEvent {
 
 /**
  * Who may delete a calendar event: grown-ups always; a child only an event they made or one they are named on
- * (so a child can't remove the grown-ups' plans or a whole-family event). The server enforces the same rule.
+ * (so a child can't remove the grown-ups' plans or a whole-family event). Being named in `seeOnlyIds` does not count.
+ * The server enforces the same rule.
  */
-export function mayDeleteEvent(e: Pick<CalendarEvent, 'createdBy' | 'memberIds'>, viewer: { role: SessionRole; memberId: ID | null }): boolean {
+export function mayDeleteEvent(e: Pick<CalendarEvent, 'createdBy' | 'memberIds' | 'seeOnlyIds'>, viewer: { role: SessionRole; memberId: ID | null }): boolean {
   if (viewer.role === 'admin' || viewer.role === 'adult') return true;
   if (viewer.role !== 'child' || !viewer.memberId) return false;
-  return e.createdBy === viewer.memberId || e.memberIds.includes(viewer.memberId);
+  if (e.createdBy === viewer.memberId) return true;
+  return e.memberIds.includes(viewer.memberId) && !e.seeOnlyIds?.includes(viewer.memberId);
 }
 
 /** One concrete occurrence of an event within a queried range. */
@@ -802,7 +815,7 @@ export type CalendarFeedInput = Pick<CalendarFeed, 'name' | 'url'> & Partial<Pic
 export interface CalendarExportInfo {
   /** Absolute https/http URL of the household ICS feed (secret token in path); null while an admin has turned it off. */
   icsUrl: string | null;
-  /** Same feed with the webcal:// scheme; null while turned off. */
+  /** Same feed with the webcal:// scheme (webcals:// when the address is https); null while turned off. */
   webcalUrl: string | null;
 }
 
@@ -966,9 +979,9 @@ export interface GoogleSendPreview {
   twoWayCalendars: string[];
 }
 
-/** POST /api/gcal/connect body. `returnTo: "app"` finishes on a page that hands back to the Android app. */
+/** POST /api/gcal/connect body. `page: "setup"` comes back to the setup guide. */
 export interface GoogleConnectInput {
-  returnTo?: 'web' | 'app';
+  page?: 'calendars' | 'setup';
 }
 
 /* ────────────────────────────────── Lists ───────────────────────────────── */
@@ -1079,7 +1092,7 @@ export interface Album {
    */
   private?: boolean;
   /**
-   * Private albums only, off by default: downloads of the originals keep their location (GPS) and other
+   * Private albums only, off by default: the owner's downloads of originals they added keep their location (GPS) and other
    * camera details. Everywhere else, and in every shared album, the location is always removed.
    */
   keepLocation?: boolean;
@@ -1778,6 +1791,8 @@ export interface ChildLocationSharing {
   sharing: boolean;
   state: LocationSharingState;
   shareWith: LocationShareWith;
+  /** They were a grown-up in this household before: only they can turn their sharing on. */
+  ownSay?: boolean;
 }
 
 export type LocationShareWith = 'everyone' | 'adults' | 'chosen' | 'nobody';
@@ -1794,6 +1809,10 @@ export interface LocationRecipient {
 export type LocationPrefsInput = Partial<Pick<LocationPrefs, 'sharing' | 'visibleToFamily' | 'travelMode' | 'shareWith' | 'shareWithMemberIds' | 'showOnDisplay'>> & {
   /** Pause sharing for this many minutes (up to 7 days); 0 or null resumes. */
   pauseMinutes?: number | null;
+  /** Add one person to the chosen people, or take one off. */
+  chosen?: { id: ID; on: boolean };
+  /** Who the app was acting for: refused if someone else is signed in by the time it arrives. */
+  forMember?: ID;
 };
 
 /** GET /api/location/settings (signed-in members) · PUT (admins). */
@@ -1808,6 +1827,8 @@ export interface LocationUpdate {
   longitude: number;
   accuracyM?: number;
   recordedAt?: IsoDateTime;
+  /** Who the app was acting for: refused if someone else is signed in by the time it arrives. */
+  forMember?: ID;
 }
 
 /** Last known whereabouts of a member who shares. */

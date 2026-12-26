@@ -21,7 +21,8 @@ import type {
 } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toast, toastError } from '../../ui';
-import { withParentPin } from '../auth/ParentPin';
+import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
+import { pathId } from '../../lib/apiPath';
 
 /** Under the `assistant` topic, so the server's realtime "assistant" messages refresh them. */
 export const emberAdminKeys = {
@@ -47,7 +48,7 @@ export const useChildrenChats = () => useQuery({ queryKey: emberAdminKeys.childr
 export const useTranscript = (id: ID | null) =>
   useQuery({
     queryKey: emberAdminKeys.transcript(id ?? ''),
-    queryFn: () => api.get<SafeguardingTranscript>(`/api/admin/ember/children/conversations/${encodeURIComponent(id ?? '')}`),
+    queryFn: () => api.get<SafeguardingTranscript>(`/api/admin/ember/children/conversations/${pathId(id)}`),
     enabled: Boolean(id),
   });
 
@@ -56,16 +57,50 @@ function useInvalidate() {
   return () => qc.invalidateQueries({ queryKey: ['assistant'] });
 }
 
-/** Save the whole config, built from the latest saved one so two panels never undo each other. */
+/** Some of the settings: a section may hold only some of its own. */
+export type EmberConfigChange = { [K in keyof EmberConfig]?: EmberConfig[K] extends object ? Partial<EmberConfig[K]> : EmberConfig[K] };
+
+/** Only the settings `next` changes from `current`, setting by setting within each section. Null when it changes none. */
+export function configChanges(current: EmberConfig, next: EmberConfig): EmberConfigChange | null {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const changes: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(next)) {
+    const before: unknown = current[key as keyof EmberConfig];
+    if (same(before, value)) continue;
+    changes[key] =
+      value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([k, v]) => !same((before as Record<string, unknown>)[k], v))) : value;
+  }
+  return Object.keys(changes).length ? (changes as EmberConfigChange) : null;
+}
+
+/** Save settings. The server asks for the admin's PIN to keep chats for less time. Null when they cancel. */
+export const saveEmberConfig = (config: EmberConfigChange) =>
+  withParentPinIfAsked(
+    {
+      title: 'Keep chats for less time?',
+      body: 'Older chats are deleted for everyone, children’s chats included. They can’t be brought back.',
+      confirmLabel: 'Keep for less time',
+      danger: true,
+    },
+    (parentPin) => api.put<EmberConfig>('/api/admin/ember/config', parentPin ? { ...config, parentPin } : config),
+  );
+
+/**
+ * Save what a change alters, and nothing else. Saves go one at a time, each worked out from what the one before
+ * saved, so quick changes never undo each other.
+ */
 export function useSaveConfig() {
   const qc = useQueryClient();
   const invalidate = useInvalidate();
   return useMutation({
+    scope: { id: 'ember-config' },
     mutationFn: async (change: (c: EmberConfig) => EmberConfig) => {
       const current = qc.getQueryData<EmberAdminState>(emberAdminKeys.state)?.config ?? (await api.get<EmberAdminState>('/api/admin/ember')).config;
-      return api.put<EmberConfig>('/api/admin/ember/config', change(structuredClone(current)));
+      const changes = configChanges(current, change(structuredClone(current)));
+      return changes ? saveEmberConfig(changes) : current;
     },
     onSuccess: (config) => {
+      if (!config) return;
       qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, config } : s));
       void invalidate();
     },
@@ -95,13 +130,13 @@ export function useProviderMutations() {
   return {
     create: useMutation({ mutationFn: (input: EmberProviderInput) => api.post<EmberProvider>('/api/admin/ember/providers', input), onSuccess: done('Provider added'), onError: toastError }),
     update: useMutation({
-      mutationFn: ({ id, input }: { id: ID; input: Partial<EmberProviderInput> }) => api.put<EmberProvider>(`/api/admin/ember/providers/${id}`, input),
+      mutationFn: ({ id, input }: { id: ID; input: Partial<EmberProviderInput> }) => api.put<EmberProvider>(`/api/admin/ember/providers/${pathId(id)}`, input),
       onSuccess: done('Provider saved'),
       onError: toastError,
     }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/providers/${id}`), onSuccess: done('Provider removed'), onError: toastError }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/providers/${pathId(id)}`), onSuccess: done('Provider removed'), onError: toastError }),
     test: useMutation({
-      mutationFn: (id: ID) => api.post<{ ok: boolean; message: string; models: string[]; latencyMs: number | null }>(`/api/admin/ember/providers/${id}/test`),
+      mutationFn: (id: ID) => api.post<{ ok: boolean; message: string; models: string[]; latencyMs: number | null }>(`/api/admin/ember/providers/${pathId(id)}/test`),
       onSuccess: (r) => {
         toast(r.message, r.ok ? 'success' : 'error');
         void invalidate();
@@ -112,16 +147,45 @@ export function useProviderMutations() {
 }
 
 export function useSetMemberAccess() {
+  const qc = useQueryClient();
   const invalidate = useInvalidate();
   return useMutation({
+    // One at a time, each worked out from the person's row as the save before left it.
+    scope: { id: 'ember-access' },
     // Letting a child use Ember is confirmed with the parent's PIN (the server checks it).
-    mutationFn: ({ id, input, child, name }: { id: ID; input: EmberMemberAccessInput; child?: boolean; name?: string }) =>
-      child && input.enabled
-        ? withParentPin({ title: `Let ${name ?? 'this child'} use Ember?`, body: 'You can read their chats with Ember, and switch it off again at any time.', confirmLabel: 'Allow' }, (parentPin) =>
-            api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, { ...input, parentPin }),
+    mutationFn: ({ member, change }: { member: EmberMemberAccess; change: (m: EmberMemberAccess) => EmberMemberAccessInput }) => {
+      const latest = qc.getQueryData<EmberAdminState>(emberAdminKeys.state)?.members.find((m) => m.memberId === member.memberId) ?? member;
+      const input = change(latest);
+      const url = `/api/admin/ember/members/${pathId(member.memberId)}`;
+      return member.role === 'child' && input.enabled
+        ? withParentPin({ title: `Let ${member.name} use Ember?`, body: 'You can read their chats with Ember, and switch it off again at any time.', confirmLabel: 'Allow' }, (parentPin) =>
+            api.put<EmberMemberAccess>(url, { ...input, parentPin }),
           )
-        : api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, input),
-    onSuccess: () => void invalidate(),
+        : api.put<EmberMemberAccess>(url, input);
+    },
+    onSuccess: (saved) => {
+      if (!saved) return;
+      qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, members: s.members.map((m) => (m.memberId === saved.memberId ? saved : m)) } : s));
+      void invalidate();
+    },
+    onError: toastError,
+  });
+}
+
+/** Change the restricted categories: only the list that changes is sent, and saves go one at a time. */
+function useSaveSafety() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate();
+  return useMutation({
+    scope: { id: 'ember-safety' },
+    mutationFn: async (change: (s: EmberSafetySettings) => Partial<EmberSafetySettings>) => {
+      const current = qc.getQueryData<EmberAdminState>(emberAdminKeys.state)?.safety ?? (await api.get<EmberAdminState>('/api/admin/ember')).safety;
+      return api.put<EmberSafetySettings>('/api/admin/ember/safety', change(current));
+    },
+    onSuccess: (safety) => {
+      qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, safety } : s));
+      void invalidate();
+    },
     onError: toastError,
   });
 }
@@ -130,15 +194,15 @@ export function useRules() {
   const invalidate = useInvalidate();
   return {
     add: useMutation({ mutationFn: (input: { text: string; scope: EmberRuleScope }) => api.post<EmberRule>('/api/admin/ember/rules', input), onSuccess: () => void invalidate(), onError: toastError }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/rules/${id}`), onSuccess: () => void invalidate(), onError: toastError }),
-    safety: useMutation({ mutationFn: (s: EmberSafetySettings) => api.put<EmberSafetySettings>('/api/admin/ember/safety', s), onSuccess: () => void invalidate(), onError: toastError }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/rules/${pathId(id)}`), onSuccess: () => void invalidate(), onError: toastError }),
+    safety: useSaveSafety(),
     test: useMutation({ mutationFn: (input: { text: string; child: boolean }) => api.post<EmberRuleTestResult>('/api/admin/ember/rules/test', input), onError: toastError }),
   };
 }
 
 export const useDiagnostics = () => useMutation({ mutationFn: () => api.post<EmberDiagnostics>('/api/admin/ember/diagnostics'), onError: toastError });
 
-export const fetchModels = (id: ID) => api.get<{ ok: boolean; message: string; models: string[] }>(`/api/admin/ember/providers/${id}/models`);
+export const fetchModels = (id: ID) => api.get<{ ok: boolean; message: string; models: string[] }>(`/api/admin/ember/providers/${pathId(id)}/models`);
 
 export const CURRENCY_SYMBOL: Record<string, string> = { GBP: '£', EUR: '€', USD: '$' };
 export const money = (n: number, currency: string) => {

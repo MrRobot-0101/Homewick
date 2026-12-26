@@ -141,6 +141,9 @@ describe('money maths', () => {
 
   describe('schedules', () => {
     it('weekly, fortnightly and four-weekly step in days from the known date, in both directions', () => {
+      // Past the years Homewick keeps there is nothing to find, however far off the window is.
+      expect(occurrences({ frequency: 'monthly', anchor: '2026-12-09' }, '9999-12-01', '9999-12-31')).toEqual([]);
+      expect(occurrences({ frequency: 'weekly', anchor: '2026-12-09' }, '2200-12-20', '9999-12-31')).toHaveLength(2);
       expect(occurrences({ frequency: 'weekly', anchor: '2026-12-09' }, '2026-12-01', '2026-12-31')).toEqual(['2026-12-02', '2026-12-09', '2026-12-16', '2026-12-23', '2026-12-30']);
       expect(occurrences({ frequency: 'fortnightly', anchor: '2026-12-09' }, '2026-12-01', '2027-01-10')).toEqual(['2026-12-09', '2026-12-23', '2027-01-06']);
       expect(occurrences({ frequency: 'four-weekly', anchor: '2026-12-09' }, '2026-11-01', '2027-02-28')).toEqual(['2026-11-11', '2026-12-09', '2027-01-06', '2027-02-03']);
@@ -781,6 +784,9 @@ describe('money module', () => {
 
       expect((await t.api('GET', '/api/money/budget?month=2027-02')).status).toBe(400); // not started yet
       expect((await t.api('GET', '/api/money/budget?month=december')).status).toBe(400);
+      for (const range of ['from=9999-12-01&to=9999-12-31', 'from=1899-12-01&to=1899-12-31', 'from=2027-02-30&to=2027-03-01']) {
+        expect((await t.api('GET', `/api/money/calendar?${range}`)).status, range).toBe(400);
+      }
     });
 
     it('looks after categories: built-in ones stay, family ones can be renamed, archived or deleted', async () => {

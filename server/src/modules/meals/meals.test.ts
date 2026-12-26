@@ -576,6 +576,7 @@ describe('recipe library', () => {
     await t.api('POST', `/api/meals/recipes/${r.id}/cooked`, { date: day(-3) });
     expect((await t.api<RecipeSummary[]>('GET', '/api/meals/recipes')).body[0]).toMatchObject({ timesCooked: 3, lastCooked: MON });
     expect((await t.api('POST', `/api/meals/recipes/${r.id}/cooked`, { date: day(1) })).status).toBe(400);
+    for (const date of ['2025-99-99', '2026-11-31']) expect((await t.api('POST', `/api/meals/recipes/${r.id}/cooked`, { date })).status).toBe(400);
   });
 
   it('keeps favourites per person (children included) and tidies up when a recipe is deleted', async () => {

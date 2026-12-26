@@ -16,6 +16,7 @@ import { ShortForm } from './PlanStart';
 import { MoneyBreakdown, Timeline } from './Timeline';
 import './plan.css';
 import { PROVIDER_CREDITS } from '../ProviderCredits';
+import { pathId } from '../../../lib/apiPath';
 
 const STATUS: Record<Plan['status'], string> = { draft: 'Private draft', shared: 'Shared', confirmed: 'On the calendar', cancelled: 'Cancelled', done: 'Done' };
 const SOURCE_WORD = { you: 'you said', profile: 'from your profile', settings: 'from settings', calendar: 'from your calendar', default: 'assumed' } as const;
@@ -173,13 +174,18 @@ function FeedbackPanel({ plan }: { plan: Plan }) {
   );
 }
 
-function ShareSheet({ plan, onClose }: { plan: Plan; onClose: () => void }) {
+export function ShareSheet({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   const share = useSharePlan(plan.id);
-  const [ids, setIds] = useState<string[]>(plan.sharedWith);
+  // Only the ticks made here are kept, and laid over the list as the plan has it now.
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const ids = [...new Set([...plan.sharedWith, ...Object.keys(ticked)])].filter((id) => ticked[id] ?? true);
+  const shown = ids.filter((x) => x !== plan.ownerId);
+  const pick = (next: string[]) =>
+    setTicked((t) => ({ ...t, ...Object.fromEntries([...shown.filter((x) => !next.includes(x)).map((x) => [x, false]), ...next.filter((x) => !shown.includes(x)).map((x) => [x, true])]) }));
   const adultsOnly = plan.request.modes.some((m) => m === 'date-night' || m === 'special-occasion');
   return (
     <Modal open onClose={onClose} title="Share with" footer={<Button variant="primary" loading={share.isPending} onClick={() => share.mutate({ version: plan.version, memberIds: ids }, { onSuccess: onClose })}>Save</Button>}>
-      <MemberPicker multiple grownUpsOnly={adultsOnly} value={ids.filter((x) => x !== plan.ownerId)} onChange={setIds} />
+      <MemberPicker multiple grownUpsOnly={adultsOnly} value={shown} onChange={pick} />
       <p className="pln-small">People you share with can see it, vote and suggest changes. Taking someone off hides it from them again.</p>
     </Modal>
   );
@@ -253,7 +259,7 @@ export function PlanView() {
                   const remove = await confirmDialog({ title: 'Remove its calendar entry too?', confirmLabel: 'Remove the entry', cancelLabel: 'Keep the entry' });
                   cancel.mutate(remove);
                 } else if (await confirmDialog({ title: 'Delete this plan?', confirmLabel: 'Delete', danger: true })) {
-                  await api.delete(`/api/discover/plans/${p.id}`).catch(toastError);
+                  await api.delete(`/api/discover/plans/${pathId(p.id)}`).catch(toastError);
                   nav('/discover/plan');
                 }
               }}

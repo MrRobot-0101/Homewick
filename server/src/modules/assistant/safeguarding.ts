@@ -4,9 +4,24 @@
  * when Ember stops something a child sent.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberMessageFlag, ID, Member, SafeguardingChild, SafeguardingTranscript } from '@homewick/shared';
-import { notFound } from '../../core/util.js';
+import type { EmberMessageFlag, ID, Member, SafeguardingChild, SafeguardingConversation, SafeguardingMessage, SafeguardingTranscript } from '@homewick/shared';
+import type { Migration } from '../../core/types.js';
+import { notFound, nowIso } from '../../core/util.js';
+import { oneLine } from './format.js';
 import type { AssistantState } from './state.js';
+
+/** When a former grown-up was first made a child: what they wrote before then stays private to them. */
+export const safeguardingMigrations: Migration[] = [
+  {
+    id: 'assistant-004-kept-private',
+    sql: `
+      CREATE TABLE assistant_kept_private (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        until TEXT NOT NULL
+      );
+    `,
+  },
+];
 
 /** One alert per conversation in this window, so a child retrying does not flood every phone. */
 const ALERT_WINDOW_MS = 10 * 60_000;
@@ -56,13 +71,37 @@ export function registerSafeguarding(app: FastifyInstance, state: AssistantState
   const lastRead = new Map<string, number>();
   const children = () => app.listMembers().filter((m) => m.role === 'child');
 
+  app.services.members?.onRoleChanged?.((memberId, { from, to }) => {
+    // Everything so far is kept back only for someone who was a grown-up from the start. For someone who was a child
+    // first, and for later times as a grown-up, the grown-up times say what is, and what they wrote outside those stays readable.
+    if (from !== 'child' && to === 'child' && app.services.members?.grownUpTimes?.(memberId).some((t) => t.since === '')) {
+      app.db.prepare('INSERT OR IGNORE INTO assistant_kept_private (member_id, until) VALUES (?, ?)').run(memberId, nowIso());
+    }
+  });
+
+  /** What an admin may read of one of a child's conversations; null when all of it was written while they were a grown-up. */
+  function readable(memberId: ID, conversation: SafeguardingConversation): { conversation: SafeguardingConversation; messages: () => SafeguardingMessage[] } | null {
+    const before = (app.db.prepare('SELECT until FROM assistant_kept_private WHERE member_id = ?').get(memberId) as { until: string } | undefined)?.until;
+    const times = app.services.members?.grownUpTimes?.(memberId) ?? [];
+    if (before === undefined && !times.length) return { conversation, messages: () => store.flaggedMessages(conversation.id) };
+    const hidden = (at: string): boolean => (before !== undefined && at <= before) || times.some((t) => at >= t.since && at < t.until);
+    const all = store.flaggedMessages(conversation.id);
+    const open = all.filter((m) => !hidden(m.createdAt));
+    if (!open.length) return null;
+    if (open.length === all.length) return { conversation, messages: () => open };
+    // The title comes from the first message and the preview from the last, so neither may be one kept back.
+    const last = open[open.length - 1];
+    const trimmed = { ...(hidden(all[0].createdAt) && { title: 'Earlier chat' }), preview: oneLine(last.text.replace(/\*\*/g, '').replace(/^\s*- /gm, ''), 120), updatedAt: last.createdAt, flagged: open.filter((m) => m.flag).length };
+    return { conversation: { ...conversation, ...trimmed }, messages: () => open };
+  }
+
   app.get('/api/admin/ember/children', admin, async (): Promise<SafeguardingChild[]> => {
     const kids = children();
     const all = store.safeguardingList(kids.map((k) => k.id));
     return kids.map((k) => ({
       memberId: k.id,
       name: k.name,
-      conversations: all.filter((c) => c.memberId === k.id).map(({ memberId: _owner, ...c }) => c),
+      conversations: all.filter((c) => c.memberId === k.id).flatMap(({ memberId: _owner, ...c }) => readable(k.id, c)?.conversation ?? []),
     }));
   });
 
@@ -71,6 +110,8 @@ export function registerSafeguarding(app: FastifyInstance, state: AssistantState
     const child = conversation ? app.getMember(conversation.memberId) : null;
     // Only children's chats: a grown-up's conversation is private to them, so it reads as missing.
     if (!conversation || !child || child.role !== 'child') throw notFound('No such conversation');
+    const open = readable(child.id, conversation);
+    if (!open) throw notFound('No such conversation');
     const reader = req.auth?.memberId ?? null;
     const key = `${reader}:${conversation.id}`;
     const now = state.now().getTime();
@@ -80,6 +121,6 @@ export function registerSafeguarding(app: FastifyInstance, state: AssistantState
       const who = reader ? app.getMember(reader)?.name : null;
       ember.log('safeguarding', reader, `${who ?? 'An admin'} read a conversation of ${child.name}'s`);
     }
-    return { ...conversation, name: child.name, messages: store.flaggedMessages(conversation.id) };
+    return { ...open.conversation, memberId: child.id, name: child.name, messages: open.messages() };
   });
 }

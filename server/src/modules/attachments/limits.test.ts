@@ -135,3 +135,27 @@ describe('a storage limit set by whoever runs the server', () => {
     expect((await t.api<StorageUsage>('GET', '/api/storage')).body).toMatchObject({ usedBytes: 0, deletedBytes: 600 * 1024, operatorQuotaBytes: null });
   });
 });
+
+describe('the pieces of text sent beside the files', () => {
+  const file: Part = { field: 'file', file: { name: 'a.txt', data: text(1) } };
+  const nothingKept = () => {
+    expect(tmpFiles()).toEqual([]);
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 0 });
+  };
+
+  it('are limited in number', async () => {
+    const res = await send([...owner(), ...Array.from({ length: 30 }, (_, i): Part => ({ field: `extra${i}`, value: 'x' })), file]);
+    expect(res.status).toBe(413);
+    expect(res.body.message).toBe('There is too much in that upload. Try sending just the files.');
+    nothingKept();
+  });
+
+  it('are limited in length, and a long one is turned away rather than cut', async () => {
+    for (const part of [{ field: 'label', value: 'x'.repeat(5000) }, { field: 'other', value: 'x'.repeat(5000) }]) {
+      const res = await send([...owner(), part, file]);
+      expect(res.status, part.field).toBe(413);
+      nothingKept();
+    }
+    expect((await send([...owner(), { field: 'label', value: '🧾'.repeat(40) }, file])).status).toBe(200);
+  });
+});

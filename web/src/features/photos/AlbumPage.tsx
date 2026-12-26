@@ -15,6 +15,7 @@ import { UploadPanel } from './UploadPanel';
 import { bulkFailureMessage, forgetAlbum, isAccessDenied, useAlbum, useBulkFavourite, useDeleteAlbum, useDeletePhotos, useMovePhotos, useRemoveRights, useUpdateAlbum } from './data';
 import { albumDateLong, photoCountLabel, plural } from './format';
 import { enqueueUploads } from './uploads';
+import { pathId } from '../../lib/apiPath';
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
@@ -68,7 +69,7 @@ function useFileDrop(onFiles: (files: File[]) => void, enabled: boolean): boolea
 
 /** The calendar event this album belongs to, if it can still be found. */
 function LinkedEvent({ eventId }: { eventId: ID }) {
-  const q = useQuery({ queryKey: ['events', 'one', eventId], queryFn: () => api.get<CalendarEvent>(`/api/events/${eventId}`), retry: false, staleTime: 5 * 60_000 });
+  const q = useQuery({ queryKey: ['events', 'one', eventId], queryFn: () => api.get<CalendarEvent>(`/api/events/${pathId(eventId)}`), retry: false, staleTime: 5 * 60_000 });
   if (!q.data) return null;
   return (
     <span className="ph-album__event">

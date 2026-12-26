@@ -24,6 +24,7 @@ import clsx from 'clsx';
 import { Check, Plus, X } from 'lucide-react';
 import { contrastRatio, type ID, type Member } from '@homewick/shared';
 import { useMembers } from '../lib/hooks';
+import { onSessionOwner, sessionOwner } from '../lib/sessionOwner';
 import { ColorWheel } from './ColorWheel';
 import './ui.css';
 
@@ -273,10 +274,10 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
   );
 }
 
-export function Checkbox({ checked, onChange, label, color }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; color?: string }) {
+export function Checkbox({ checked, onChange, label, color, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; color?: string; disabled?: boolean }) {
   return (
     <label className={clsx('h-check', checked && 'is-on')} style={color ? ({ '--check-color': color, '--check-ink': '#fff' } as CSSProperties) : undefined}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="h-check__box">{checked && <Check size={14} strokeWidth={3} />}</span>
       {label && <span className="h-check__label">{label}</span>}
     </label>
@@ -484,6 +485,25 @@ export function UiProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3200);
   }, []);
   askConfirm = useCallback((o: ConfirmOptions) => new Promise<boolean>((resolve) => setConfirm({ ...o, resolve })), []);
+
+  // This sits above the sign-in screen. When a session ends or passes to someone else, a question left open (it may
+  // name something private) is answered "no", and messages still showing go.
+  useEffect(() => {
+    const reset = () => {
+      setConfirm((c) => {
+        c?.resolve(false);
+        return null;
+      });
+      setToasts([]);
+    };
+    const off = onSessionOwner((_next, previous) => previous !== null && reset());
+    const ended = () => sessionOwner() !== null && reset();
+    window.addEventListener('homewick:unauthenticated', ended);
+    return () => {
+      off();
+      window.removeEventListener('homewick:unauthenticated', ended);
+    };
+  }, []);
 
   const settle = (v: boolean) => {
     confirm?.resolve(v);

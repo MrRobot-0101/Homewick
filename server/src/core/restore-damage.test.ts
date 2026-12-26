@@ -96,6 +96,16 @@ function flip(file: string, at: number): void {
   fs.writeFileSync(file, b);
 }
 const db = (dir: string) => path.join(dir, 'homewick.db');
+/** Every row of every table but the sign-ins, which a restore never brings back. */
+function rows(dir: string): Record<string, unknown[]> {
+  const d = new Database(db(dir), { readonly: true });
+  try {
+    const tables = d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sessions' ORDER BY name").all() as { name: string }[];
+    return Object.fromEntries(tables.map((t) => [t.name, d.prepare(`SELECT * FROM "${t.name}"`).all()]));
+  } finally {
+    d.close();
+  }
+}
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-damage-'));
@@ -676,6 +686,12 @@ describe('restoring by hand', () => {
     expect(spawnSync('tar', ['czf', file, ...args, '-C', dir, '.']).status).toBe(0);
     return file;
   };
+  /** The data folder as a restore of `source` that nothing goes wrong with leaves it. */
+  const restoredFrom = async (source: string) => {
+    const target = copyOf(live);
+    await restoreFiles({ source, dataDir: target });
+    return snapshot(target, new RegExp(`^${BEFORE_RESTORE}`));
+  };
   beforeAll(() => {
     good = copyOf(backup);
     for (const f of ['manifest.json', 'verified.json', 'README.txt']) fs.rmSync(path.join(good, f));
@@ -697,6 +713,7 @@ describe('restoring by hand', () => {
   it('a .tar.gz with a flipped byte is refused, or the byte made no difference', async () => {
     const file = tarOf(good);
     const bytes = fs.readFileSync(file);
+    const wanted = await restoredFrom(file);
     let refusals = 0;
     for (let i = 0; i < 40; i++) {
       const b = Buffer.from(bytes);
@@ -708,7 +725,7 @@ describe('restoring by hand', () => {
         expect(err).toBeInstanceOf(RestoreRefused);
         return false;
       });
-      if (done) expect(snapshot(target, new RegExp(`^${BEFORE_RESTORE}`))).toEqual(snapshot(good));
+      if (done) expect(snapshot(target, new RegExp(`^${BEFORE_RESTORE}`))).toEqual(wanted);
       else {
         refusals++;
         expect(snapshot(target, whole)).toEqual(before);
@@ -735,7 +752,7 @@ describe('restoring by hand', () => {
         const target = copyOf(live);
         const { kept } = await restoreFiles({ source, dataDir: target });
         expect(snapshot(kept!, whole), what).toEqual(before);
-        expect(await sha256File(db(target)), what).toBe(await sha256File(db(copy)));
+        expect(rows(target), what).toEqual(rows(copy));
       }
     }
   });
@@ -800,7 +817,7 @@ describe('restoring by hand', () => {
   });
 
   it('a power cut at any moment, and another while putting things right, leaves the old data or the new, never a mixture', async () => {
-    const wanted = snapshot(good);
+    const wanted = await restoredFrom(good);
     const ignore = new RegExp(`^(${BEFORE_RESTORE}|\\.restore-)`);
     let cut = true;
     let undone = 0;

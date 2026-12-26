@@ -93,6 +93,16 @@ export const smarthomeMigrations: Migration[] = [
       );
     `,
   },
+  {
+    // A row only: matches made before now that nobody has switched on can still be corrected by an admin.
+    id: 'smarthome-005-open-matches',
+    sql: `
+      INSERT OR IGNORE INTO smarthome_kv (key, value, updated_at)
+      SELECT 'openMatches', json_group_array(DISTINCT member_id), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      FROM smarthome_things
+      WHERE kind = 'person' AND member_id IS NOT NULL AND member_id NOT IN (SELECT member_id FROM smarthome_presence_shown);
+    `,
+  },
 ];
 
 /** Who an allow-list belongs to. */
@@ -463,6 +473,65 @@ export function createStore(db: Database.Database) {
       else q.unshow.run(memberId);
     },
 
+    /* ───── who a Home Assistant person is ───── */
+    /** A former grown-up (core's rule): their match stays theirs to undo, as a grown-up's is. */
+    wasGrownUp: (memberId: ID): boolean => kv<ID[]>('formerGrownUps', () => []).includes(memberId),
+    setWasGrownUp(memberId: ID, was: boolean): void {
+      const others = kv<ID[]>('formerGrownUps', () => []).filter((id) => id !== memberId);
+      setKv('formerGrownUps', was ? [...others, memberId] : others);
+    },
+    /** A match made since which the matched person has made no choice about presence: an admin may still correct it. */
+    matchOpen: (memberId: ID): boolean => kv<ID[]>('openMatches', () => []).includes(memberId),
+    setMatchOpen(memberId: ID, open: boolean): void {
+      const others = kv<ID[]>('openMatches', () => []).filter((id) => id !== memberId);
+      setKv('openMatches', open ? [...others, memberId] : others);
+    },
+    /** Everyone a Home Assistant person has been matched to before (kept through a fresh set-up). */
+    holders: (entityId: string): ID[] => kv<Record<string, ID[]>>('holders', () => ({}))[entityId] ?? [],
+    rememberHolder(entityId: string, memberId: ID): void {
+      const all = kv<Record<string, ID[]>>('holders', () => ({}));
+      setKv('holders', { ...all, [entityId]: [...new Set([...(all[entityId] ?? []), memberId])] });
+    },
+    /** They have said it is not theirs, or have left the family. */
+    dropHolder(entityId: string, memberId: ID): void {
+      const all = kv<Record<string, ID[]>>('holders', () => ({}));
+      setKv('holders', { ...all, [entityId]: (all[entityId] ?? []).filter((id) => id !== memberId) });
+    },
+    /** Another grown-up has agreed that the person is `memberId`'s, not an earlier holder's. Ends when the match changes. */
+    agreedFor: (entityId: string): ID | null => kv<Record<string, ID>>('agreedHolders', () => ({}))[entityId] ?? null,
+    agree(entityId: string, memberId: ID): void {
+      setKv('agreedHolders', { ...kv<Record<string, ID>>('agreedHolders', () => ({})), [entityId]: memberId });
+    },
+    /** A Home Assistant person has just been matched to `memberId` (or to nobody), at `at`. */
+    noteMatch(entityId: string, memberId: ID | null, at: number): void {
+      const made = { ...kv<Record<string, { memberId: ID; at: number }>>('matchedAt', () => ({})) };
+      if (memberId) made[entityId] = { memberId, at };
+      else delete made[entityId];
+      setKv('matchedAt', made);
+      const agreed = { ...kv<Record<string, ID>>('agreedHolders', () => ({})) };
+      delete agreed[entityId];
+      setKv('agreedHolders', agreed);
+    },
+    /** Whether the match with `memberId` was made at or after `since`. */
+    matchedSince(entityId: string, memberId: ID, since: number): boolean {
+      const made = kv<Record<string, { memberId: ID; at: number }>>('matchedAt', () => ({}))[entityId];
+      return made?.memberId === memberId && made.at >= since;
+    },
+    /** The match remembered through a fresh set-up for this person, used once. */
+    takeKeptMatch(entityId: string): ID | null {
+      const kept = { ...kv<Record<string, ID>>('keptPeople', () => ({})) };
+      const memberId = kept[entityId] ?? null;
+      if (memberId) {
+        delete kept[entityId];
+        setKv('keptPeople', kept);
+      }
+      return memberId;
+    },
+    dropKeptMatches(memberId: ID): void {
+      const kept = kv<Record<string, ID>>('keptPeople', () => ({}));
+      if (Object.values(kept).includes(memberId)) setKv('keptPeople', Object.fromEntries(Object.entries(kept).filter(([, id]) => id !== memberId)));
+    },
+
     /**
      * Someone has left the family: their Home Assistant person is no longer anyone's, their
      * "show whether I'm home" choice goes, and they are taken off every recipient list.
@@ -471,6 +540,10 @@ export function createStore(db: Database.Database) {
       db.transaction(() => {
         db.prepare('UPDATE smarthome_things SET member_id = NULL WHERE member_id = ?').run(memberId);
         q.unshow.run(memberId);
+        this.setWasGrownUp(memberId, false);
+        this.setMatchOpen(memberId, false);
+        this.dropKeptMatches(memberId);
+        for (const entityId of Object.keys(kv<Record<string, ID[]>>('holders', () => ({})))) this.dropHolder(entityId, memberId);
         q.accessClear.run(`member:${memberId}`);
         const alerts = kv<Partial<SmartAlertSettings>>('alerts', () => ({}));
         if (alerts.memberIds?.includes(memberId)) setKv('alerts', { ...alerts, memberIds: alerts.memberIds.filter((id) => id !== memberId) });
@@ -485,8 +558,17 @@ export function createStore(db: Database.Database) {
       memberKey = '';
     },
 
-    /** Forget everything found and chosen (not the connection). */
+    /**
+     * Forget everything found and chosen (not the connection). Who each person is stays, as undoing a grown-up's
+     * match is theirs to do; they each choose again whether to show they are home.
+     */
     wipeSetup(): void {
+      for (const t of this.things()) {
+        if (t.kind !== 'person' || !t.memberId) continue;
+        this.dropKeptMatches(t.memberId);
+        setKv('keptPeople', { ...kv<Record<string, ID>>('keptPeople', () => ({})), [t.entityId]: t.memberId });
+        q.unshow.run(t.memberId);
+      }
       db.exec('DELETE FROM smarthome_access; DELETE FROM smarthome_things; DELETE FROM smarthome_rooms; DELETE FROM smarthome_appliances; DELETE FROM smarthome_samples;');
       for (const key of ['energy', 'alerts', 'permissions', 'proposed', 'setupDone', 'meters', 'boosts', 'bedtime', 'houseName', 'openSince', 'everyoneLeftAt', 'heatingLimits', 'history']) {
         q.kvDel.run(key);

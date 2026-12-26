@@ -12,6 +12,7 @@ import { splitShoppingText } from '../lists/util';
 import { HomeCard, Skeleton } from './parts';
 import { SHOPPING_INPUT_ID } from './QuickActions';
 import { itemName, shoppingChips, tickAnnouncement, tickLabel } from './shopping';
+import { pathId } from '../../lib/apiPath';
 
 const CHIPS_SHOWN = 6;
 /** How long a just-ticked item stays on the card (struck through, tap again to put it back) before it goes. */
@@ -33,7 +34,7 @@ export function ShoppingQuickAdd() {
   const detailKey = detailKeyOf(list?.id ?? '');
   const detail = useQuery({
     queryKey: detailKey,
-    queryFn: () => api.get<ListWithItems>(`/api/lists/${encodeURIComponent(list!.id)}`),
+    queryFn: () => api.get<ListWithItems>(`/api/lists/${pathId(list!.id)}`),
     enabled: Boolean(list),
   });
 

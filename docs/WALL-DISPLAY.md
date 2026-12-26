@@ -71,6 +71,9 @@ If you remove it in **Settings → Trusted devices**, it goes back to
 start.homewick.app and shows a new code. To make a screen forget your
 household by hand, open **start.homewick.app/reset** on it.
 
+If the set-up opens on a phone or computer that is in use, Homewick asks first:
+carrying on turns it into a wall display and signs out whoever is on it.
+
 Your household never contacts start.homewick.app. Your phone hands the screen
 a one-time ticket through it, which works once, for ten minutes, and
 start.homewick.app keeps nothing about your household. Only someone with
@@ -134,6 +137,10 @@ devices** (this keeps its name and set-up, ready for a new screen), or remove
 the display in **Settings → Wall display** (this removes them too). It goes
 blank straight away and has to be paired again. A paired screen stays paired as
 long as it is used at least once every 400 days.
+
+A display stays on if the admin who set it up leaves the family. The other
+admins are told to check it, and **Settings → Trusted devices** still shows who
+set it up.
 
 Screens paired with an old pairing link before this version keep working.
 An old pairing link opened again no longer signs anything in: it only asks a
@@ -542,7 +549,8 @@ screen:
   are there, and none are to begin with.
 
 When something asks for a PIN, a touch screen shows a large number pad. The PIN
-appears only as dots, and a real keyboard still works. The rules are the same as
+appears only as dots, and a real keyboard still works. The box closes by itself
+after 25 seconds if left alone. The rules are the same as
 everywhere else: 6 to 12 digits for grown-ups, 4 to 12 for children, and a pause
 after several wrong tries.
 

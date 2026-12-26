@@ -356,6 +356,15 @@ describe('access: adults only, except the emergency page', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('stops looking for meter reminders after a few years, whatever end date it is given', async () => {
+    await t.api('POST', '/api/house/meters', { kind: 'gas' });
+    await t.api('PATCH', '/api/house/settings', { meterReminder: true, meterReminderDay: 1 });
+    const began = performance.now();
+    const reminders = t.app.registry.allAgenda(TODAY, '9999-99-99').filter((a) => a.id.startsWith('meter-readings:'));
+    expect(reminders.length).toBeLessThanOrEqual(36);
+    expect(performance.now() - began).toBeLessThan(2000);
+  });
+
   it('keeps house dates off the agenda for children and displays', async () => {
     const child = await t.addMember({ name: 'Mia', role: 'child' });
     const display = await displayCookie(t);

@@ -28,6 +28,8 @@ let running = false;
 let queued = false;
 let channelReady = false;
 let lastSyncAt = 0;
+/** Goes up each time the reminders are cancelled: a sync begun before that is for whoever was signed in then. */
+let era = 0;
 
 export function lastReminderSyncAt(): number {
   return lastSyncAt;
@@ -92,14 +94,36 @@ async function cancelIds(ids: number[]): Promise<void> {
   await plugins().LocalNotifications?.cancel({ notifications: ids.map((id) => ({ id })) });
 }
 
-/** Forget every reminder we scheduled (signed out, or switching to another Homewick). */
+/** Reminders that have already fired stay in the phone's notification list until dismissed: take those down too. */
+async function removeShown(): Promise<void> {
+  const ln = plugins().LocalNotifications;
+  if (!ln) return;
+  try {
+    if (typeof ln.getAll === 'function') {
+      const res = await ln.getAll({ state: 'TRIGGERED' });
+      await cancelIds((res?.notifications ?? []).filter((n) => extraOf(n)?.homewick === true && typeof n.id === 'number').map((n) => n.id));
+    }
+  } catch (err) {
+    warn('could not take down shown reminders', err);
+  }
+  try {
+    // Everything this app has on screen is Homewick's, and the list above may not carry our mark.
+    await ln.removeAllDeliveredNotifications?.();
+  } catch (err) {
+    warn('could not take down shown reminders', err);
+  }
+}
+
+/** Forget every reminder we scheduled or showed (signed out, a new role, or switching to another Homewick). */
 export async function cancelAllReminders(): Promise<void> {
+  era++;
   try {
     const mine = await scheduledByUs();
     await cancelIds([...mine.keys()]);
   } catch (err) {
     warn('could not cancel reminders', err);
   }
+  await removeShown();
 }
 
 /** Where notification permission stands, without prompting. */
@@ -173,6 +197,7 @@ async function exactAlarmsAllowed(): Promise<boolean> {
 async function runSync(): Promise<void> {
   const ln = plugins().LocalNotifications;
   if (!ln) return;
+  const startedIn = era;
 
   const res = await quietApi<unknown>('GET', `/api/notifications/upcoming?hours=${HOURS_AHEAD}`);
   if (!res.ok) {
@@ -180,6 +205,8 @@ async function runSync(): Promise<void> {
     if (res.status === 401 || res.status === 403) await cancelAllReminders();
     return;
   }
+  // A saved copy from the service worker is not the server's word on who is signed in: the same as no answer.
+  if (res.saved) return;
   lastSyncAt = Date.now();
 
   const now = Date.now();
@@ -221,7 +248,10 @@ async function runSync(): Promise<void> {
 
   await ensureChannel();
   const exact = await exactAlarmsAllowed();
+  if (startedIn !== era) return;
   await ln.schedule({ notifications: exact ? fresh : fresh.map((n) => ({ ...n, isExactNotification: false })) });
+  // Cancelled while they were being set.
+  if (startedIn !== era) await cancelIds(fresh.map((n) => n.id));
 }
 
 /**

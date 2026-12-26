@@ -8,6 +8,7 @@ import { collectionDates } from './binSchedule';
 import { OVERRIDES_KEY } from './data';
 import { BinSwatch, Callout, Panel } from './parts';
 import { addDaysIso, fmtDay, fmtLongDay, isIsoDate, todayIso } from './util';
+import { pathId } from '../../../lib/apiPath';
 
 const listNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
@@ -40,7 +41,7 @@ export function OverrideList({ overrides, bins, holidays, canEdit }: { overrides
   const holidayNames = useMemo(() => new Map(holidays.map((h) => [h.date, h.name])), [holidays]);
 
   const remove = useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/bins/overrides/${id}`),
+    mutationFn: (id: ID) => api.delete(`/api/bins/overrides/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: OVERRIDES_KEY });
       const previous = qc.getQueryData<BinOverride[]>(OVERRIDES_KEY);

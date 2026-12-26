@@ -163,8 +163,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.description=Homewick: a private, self-hosted household management app
             org.opencontainers.image.licenses=Elastic-2.0
-          cache-from: type=gha,scope=image${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=image${{ matrix.variant }}
+          # No build cache: what is published is built from this commit alone.
       - name: Signed record of where this image was built
         if: steps.plan.outputs.action == 'build'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4

@@ -87,6 +87,15 @@ describe('pairing a wall display with a start.homewick.app code', () => {
     expect(display.cookie).toContain('homewick_session=');
   });
 
+  it('a ticket stops working if the admin who paired it stops being one before the display arrives', async () => {
+    t = await cloudApp();
+    const kim = await t.addMember({ name: 'Kim', role: 'admin' });
+    const res = await t.app.inject({ method: 'POST', url: '/api/security/devices/pair', headers: { cookie: kim.cookie }, payload: { code: 'KX7P-3MRD', parentPin: TEST_PIN, kind: 'display', name: 'Kitchen' } });
+    const { ticket } = (res.json() as StartPairing).start;
+    expect((await t.api('PATCH', `/api/members/${kim.member.id}`, { role: 'adult', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await redeem(ticket)).status).toBe(404);
+  });
+
   it('a ticket lasts ten minutes; a withdrawn one never works; nonsense is refused', async () => {
     t = await cloudApp();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -153,6 +162,20 @@ describe('pairing a wall display with a start.homewick.app code', () => {
     let last = 0;
     for (let i = 0; i < 21; i++) last = (await redeem('B'.repeat(43))).status;
     expect(last).toBe(429);
+  });
+});
+
+describe('a set-up link opened on a device somebody is using', () => {
+  it('changes nothing unless they agreed to it', async () => {
+    t = await cloudApp();
+    const { ticket } = (await startPair()).body.start;
+    const open = (payload: Record<string, unknown>) => t.app.inject({ method: 'POST', url: '/api/auth/device/start-ticket', headers: { ...PI, cookie: t.cookie }, payload });
+
+    const refused = await open({ ticket });
+    expect(refused.statusCode).toBe(409);
+    expect((await t.api<AuthStatus>('GET', '/api/auth/status')).body.session?.member?.name).toBe('Alex');
+    // The ticket is still good once they have said yes.
+    expect((await open({ ticket, replaceSession: true })).statusCode).toBe(200);
   });
 });
 

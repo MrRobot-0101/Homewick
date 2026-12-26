@@ -10,6 +10,7 @@
 import * as rruleNs from 'rrule';
 import type { IsoDate } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
+import { expand, hasAnyOccurrence } from '../calendar/recurrence.js';
 
 // `rrule` ships a UMD bundle: under native Node ESM the named exports live on
 // `default`, under bundlers they are on the namespace itself. Support both.
@@ -43,6 +44,8 @@ export function isRealDate(s: unknown): s is IsoDate {
 export function daysBetween(a: IsoDate, b: IsoDate): number {
   return Math.round((toUtc(b).getTime() - toUtc(a).getTime()) / 86_400_000);
 }
+
+const NEVER_FALLS = 'That repeat rule never falls on a day from the start date onwards';
 
 /**
  * Validate and normalise an RRULE value for storage. Accepts an optional
@@ -78,14 +81,17 @@ export function normaliseRRule(input: string, startDate: IsoDate): string {
   if (options.until instanceof Date && Number.isNaN(options.until.getTime())) throw new Error('The repeat end date is not valid');
   let first: Date | null;
   try {
+    // Looked for with a limit first: some rules never land (30 February).
+    if (!hasAnyOccurrence(value, toUtc(startDate).getTime())) throw new Error('never lands');
     // Building the rule surfaces any remaining nonsense (bad BYDAY values and the like).
     // Asking for the first day also keeps rules that can never match out of the
     // table, where they would make every schedule read scan to the end of time.
     first = buildRule(value, startDate).after(toUtc(startDate), true);
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'never lands') throw new Error(NEVER_FALLS);
     throw new Error('That repeat rule is not valid');
   }
-  if (!first) throw new Error('That repeat rule never falls on a day from the start date onwards');
+  if (!first) throw new Error(NEVER_FALLS);
   return value;
 }
 
@@ -99,19 +105,70 @@ function buildRule(rrule: string, startDate: IsoDate): RRuleInstance {
   return new RRule({ ...options, dtstart: toUtc(startDate) }, /* noCache */ true);
 }
 
-/** How many occurrences fall before a date — memoised because rotation needs it on every schedule read. */
+/*
+ * Reading the rota never walks a chore from its start date up to the days asked about, which for a chore that began
+ * long ago is a great many steps. The dates in a range are reached by jumping (see calendar `expand`), and the number
+ * of turns before them (rotation needs it) is worked out from the rule's cycle or from the start of that year.
+ */
+
+const DAY = 86_400_000;
+/** Parts that make no sense for something due on a day: left in, they would give several hits per day. */
+const TIME_PARTS = new Set(['BYHOUR', 'BYMINUTE', 'BYSECOND']);
+/**
+ * Parts that stop a daily or weekly rule repeating in a short, fixed cycle: the ones tied to the calendar, and
+ * BYSETPOS, which treats the part week a series starts in differently from the weeks after it.
+ */
+const CALENDAR_PARTS = ['BYMONTH', 'BYMONTHDAY', 'BYYEARDAY', 'BYWEEKNO', 'BYEASTER', 'BYSETPOS'];
+
+/** A stored rule as its parts, without the time-of-day ones. */
+function partsOf(rrule: string): Map<string, string> {
+  const parts = new Map<string, string>();
+  for (const part of rrule.split(';')) {
+    const [key, value] = part.split('=').map((x) => x.trim());
+    if (key && value && !TIME_PARTS.has(key)) parts.set(key, value);
+  }
+  return parts;
+}
+const ruleOf = (parts: Map<string, string>): string => [...parts].map(([k, v]) => `${k}=${v}`).join(';');
+
+/** More than any chore can have: a date every day for every year a start date may be in. */
+const NO_CAP = 2_000_000;
+
+/** Dates of the rule in [from, to], as whole days at UTC midnight. */
+const datesIn = (rule: string, start: number, from: number, to: number): number[] => expand(rule, start, from, to, NO_CAP);
+
+/** How many days a daily or weekly rule takes to come round to the same dates again, or null when it does not. */
+function cycleDays(parts: Map<string, string>): number | null {
+  const freq = parts.get('FREQ');
+  if ((freq !== 'DAILY' && freq !== 'WEEKLY') || CALENDAR_PARTS.some((key) => parts.has(key))) return null;
+  const period = (freq === 'WEEKLY' ? 7 : 1) * Math.max(1, Number(parts.get('INTERVAL') ?? 1));
+  return period % 7 === 0 ? period : period * 7;
+}
+
+/** Turns before the start of a year, for the rules that have no short cycle. */
 const beforeCache = new Map<string, number>();
 const BEFORE_CACHE_MAX = 2000;
 
-function countBefore(rule: RRuleInstance, rrule: string, startDate: IsoDate, date: IsoDate): number {
-  if (date <= startDate) return 0;
-  const key = `${rrule}|${startDate}|${date}`;
-  const hit = beforeCache.get(key);
-  if (hit !== undefined) return hit;
-  const dates = new Set(rule.between(toUtc(startDate), toUtc(addDays(date, -1)), true).map(fromUtc));
-  if (beforeCache.size >= BEFORE_CACHE_MAX) beforeCache.clear();
-  beforeCache.set(key, dates.size);
-  return dates.size;
+/** How many dates a rule with no end has from `start` up to, not including, `date`. */
+function countEndless(parts: Map<string, string>, start: number, date: number): number {
+  const rule = ruleOf(parts);
+  const count = (from: number, to: number): number => (to > from ? datesIn(rule, start, from, to - DAY).length : 0);
+  const cycle = cycleDays(parts);
+  if (cycle !== null) {
+    const cycles = Math.floor((date - start) / (cycle * DAY));
+    if (cycles < 1) return count(start, date);
+    return cycles * count(start, start + cycle * DAY) + count(start, date - cycles * cycle * DAY);
+  }
+  const newYear = Date.UTC(new Date(date).getUTCFullYear(), 0, 1);
+  if (newYear <= start) return count(start, date);
+  const key = `${rule}|${start}|${newYear}`;
+  let before = beforeCache.get(key);
+  if (before === undefined) {
+    before = count(start, newYear);
+    if (beforeCache.size >= BEFORE_CACHE_MAX) beforeCache.clear();
+    beforeCache.set(key, before);
+  }
+  return before + count(newYear, date);
 }
 
 /**
@@ -125,17 +182,19 @@ export function dueDates(rrule: string | null, startDate: IsoDate, from: IsoDate
   const lo = from > startDate ? from : startDate;
   if (lo > to) return [];
   try {
-    const rule = buildRule(rrule, startDate);
-    const offset = countBefore(rule, rrule, startDate, lo);
-    const seen = new Set<string>();
-    const out: DueDate[] = [];
-    for (const d of rule.between(toUtc(lo), toUtc(to), true)) {
-      const date = fromUtc(d);
-      if (seen.has(date)) continue;
-      seen.add(date);
-      out.push({ date, index: offset + out.length });
-    }
-    return out;
+    const parts = partsOf(rrule);
+    const { until, count } = RRule.parseString(ruleOf(parts));
+    // Where the series stops is applied here, so the dates and turns are read from the rule without an end.
+    parts.delete('UNTIL');
+    parts.delete('COUNT');
+    const start = toUtc(startDate).getTime();
+    const first = toUtc(lo).getTime();
+    const last = Math.min(toUtc(to).getTime(), until ? until.getTime() : Infinity);
+    const dates = first <= last ? datesIn(ruleOf(parts), start, first, last) : [];
+    if (dates.length === 0) return [];
+    const offset = countEndless(parts, start, first);
+    const left = count == null ? dates.length : Math.max(0, count - offset);
+    return dates.slice(0, left).map((ms, i) => ({ date: fromUtc(new Date(ms)), index: offset + i }));
   } catch {
     return [];
   }

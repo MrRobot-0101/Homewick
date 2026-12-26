@@ -10,6 +10,7 @@ import { useStepUp } from '../../auth/StepUpDialog';
 import { followCommand } from '../../smarthome/api';
 import { useDisplaySmartControls } from '../data';
 import '../../smarthome/display.css';
+import { pathId } from '../../../lib/apiPath';
 
 function listOf(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
@@ -56,12 +57,12 @@ function HomeControls() {
   };
   const toggle = (l: SmartLight) =>
     run(l.id, async () => {
-      const r = await api.post<SmartCommandResult>(`/api/smarthome/lights/${encodeURIComponent(l.id)}`, { on: !l.on });
+      const r = await api.post<SmartCommandResult>(`/api/smarthome/lights/${pathId(l.id)}`, { on: !l.on });
       await done(r, l.name, true);
     });
   const activate = (s: SmartScene) =>
     run(s.id, async () => {
-      const url = `/api/smarthome/scenes/${encodeURIComponent(s.id)}/activate`;
+      const url = `/api/smarthome/scenes/${pathId(s.id)}/activate`;
       const r = s.needsPin ? await stepUp.run({ title: `Turn on “${s.name}”`, adultsOnly: s.grownUpsOnly, memberIds: s.pinMemberIds }, (c) => c.post<SmartCommandResult>(url)) : await api.post<SmartCommandResult>(url);
       await done(r, s.name, false);
     });

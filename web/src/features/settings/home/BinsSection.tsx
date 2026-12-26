@@ -17,6 +17,7 @@ import { CollectionNotes } from '../../home/CollectionNotes';
 import { BINS_KEY, UPCOMING_DAYS, useBinOverrides, useBins, useCouncilStatus, useHolidays, useUpcomingCollections } from './data';
 import { BinSwatch, DateBadge, Meta, Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
 import { addDaysIso, capitalise, fmtDay, relativeDay, todayIso } from './util';
+import { pathId } from '../../../lib/apiPath';
 
 const PREVIEW_COUNT = 6;
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
@@ -56,7 +57,7 @@ export function BinsSection() {
   }, [overridesQ.data, bins, today]);
 
   const remove = useMutation({
-    mutationFn: (bin: Bin) => api.delete(`/api/bins/${bin.id}`),
+    mutationFn: (bin: Bin) => api.delete(`/api/bins/${pathId(bin.id)}`),
     onMutate: async (bin) => {
       await qc.cancelQueries({ queryKey: BINS_KEY });
       const previous = qc.getQueryData<Bin[]>(BINS_KEY);

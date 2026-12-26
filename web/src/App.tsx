@@ -1,6 +1,6 @@
-import { Suspense } from 'react';
+import { Fragment, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useAuth } from './lib/auth';
+import { keptFor, useAuth } from './lib/auth';
 import { lazyPart } from './lib/lazyPart';
 import { useRealtime } from './lib/realtime';
 import { useAppearanceSync } from './lib/theme';
@@ -62,39 +62,42 @@ export function App() {
 
   return (
     <Suspense fallback={<LoadingBlock />}>
-      <ParentPinHost />
-      <Routes>
-        <Route path="/display" element={<DisplayRecoveryBoundary kiosk={isDisplay}><Display /></DisplayRecoveryBoundary>} />
-        {isDisplay ? (
-          <Route path="*" element={<Navigate to="/display" replace />} />
-        ) : (
-          <Route element={<AppShell />}>
-            <Route index element={<Home />} />
-            <Route path="calendar/*" element={<Calendar />} />
-            <Route path="lists/*" element={<AreaGate module="lists"><Lists /></AreaGate>} />
-            <Route path="chores/*" element={<AreaGate module="chores"><Chores /></AreaGate>} />
-            <Route path="photos/*" element={<AreaGate module="photos"><Photos /></AreaGate>} />
-            <Route path="discover/*" element={<AreaGate module="discover"><Discover /></AreaGate>} />
-            <Route path="assistant/*" element={<Assistant />} />
-            <Route path="renewals/*" element={<AreaGate module="renewals"><Renewals /></AreaGate>} />
-            <Route path="occasions/*" element={<AreaGate module="occasions"><Occasions /></AreaGate>} />
-            <Route path="pets/*" element={<AreaGate module="pets"><Pets /></AreaGate>} />
-            <Route path="medicines/*" element={<AreaGate module="medicines"><Medicines /></AreaGate>} />
-            <Route path="trips/*" element={<AreaGate module="trips"><Trips /></AreaGate>} />
-            <Route path="house/*" element={<AreaGate module="house"><House /></AreaGate>} />
-            <Route path="money/*" element={<AreaGate module="money"><Money /></AreaGate>} />
-            <Route path="vehicles/*" element={<AreaGate module="vehicles"><Vehicles /></AreaGate>} />
-            <Route path="meals/*" element={<AreaGate module="meals"><Meals /></AreaGate>} />
-            <Route path="smarthome/*" element={<AreaGate module="smarthome"><Smarthome /></AreaGate>} />
-            {import.meta.env.DEV && <Route path="dev/attachments" element={<AttachmentsDemo />} />}
-            <Route path="files/:id" element={<FilePage />} />
-            <Route path="settings/*" element={<Settings />} />
-            <Route path="search" element={<Search />} />
-            <Route path="share-target" element={<Navigate to="/photos?shared=1" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        )}
-      </Routes>
+      {/* Somebody else signing in (from another tab, or a link), or a new role, starts every screen again: nothing half-typed or on show carries over. */}
+      <Fragment key={keptFor(status)}>
+        <ParentPinHost />
+        <Routes>
+          <Route path="/display" element={<DisplayRecoveryBoundary kiosk={isDisplay}><Display /></DisplayRecoveryBoundary>} />
+          {isDisplay ? (
+            <Route path="*" element={<Navigate to="/display" replace />} />
+          ) : (
+            <Route element={<AppShell />}>
+              <Route index element={<Home />} />
+              <Route path="calendar/*" element={<Calendar />} />
+              <Route path="lists/*" element={<AreaGate module="lists"><Lists /></AreaGate>} />
+              <Route path="chores/*" element={<AreaGate module="chores"><Chores /></AreaGate>} />
+              <Route path="photos/*" element={<AreaGate module="photos"><Photos /></AreaGate>} />
+              <Route path="discover/*" element={<AreaGate module="discover"><Discover /></AreaGate>} />
+              <Route path="assistant/*" element={<Assistant />} />
+              <Route path="renewals/*" element={<AreaGate module="renewals"><Renewals /></AreaGate>} />
+              <Route path="occasions/*" element={<AreaGate module="occasions"><Occasions /></AreaGate>} />
+              <Route path="pets/*" element={<AreaGate module="pets"><Pets /></AreaGate>} />
+              <Route path="medicines/*" element={<AreaGate module="medicines"><Medicines /></AreaGate>} />
+              <Route path="trips/*" element={<AreaGate module="trips"><Trips /></AreaGate>} />
+              <Route path="house/*" element={<AreaGate module="house"><House /></AreaGate>} />
+              <Route path="money/*" element={<AreaGate module="money"><Money /></AreaGate>} />
+              <Route path="vehicles/*" element={<AreaGate module="vehicles"><Vehicles /></AreaGate>} />
+              <Route path="meals/*" element={<AreaGate module="meals"><Meals /></AreaGate>} />
+              <Route path="smarthome/*" element={<AreaGate module="smarthome"><Smarthome /></AreaGate>} />
+              {import.meta.env.DEV && <Route path="dev/attachments" element={<AttachmentsDemo />} />}
+              <Route path="files/:id" element={<FilePage />} />
+              <Route path="settings/*" element={<Settings />} />
+              <Route path="search" element={<Search />} />
+              <Route path="share-target" element={<Navigate to="/photos?shared=1" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          )}
+        </Routes>
+      </Fragment>
     </Suspense>
   );
 }

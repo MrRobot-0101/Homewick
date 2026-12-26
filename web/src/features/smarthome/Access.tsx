@@ -13,26 +13,24 @@ const sameSet = (a: ID[], b: ID[]) => a.length === b.length && a.every((id) => b
 
 /* ───────────── What children and displays may do at all ───────────── */
 
-function PermissionsCard({ access }: { access: SmartAccess }) {
+export function PermissionsCard({ access }: { access: SmartAccess }) {
   const save = useSaveAccessPermissions();
-  const [p, setP] = useState<SmartPermissions>(access.permissions);
-  useEffect(() => setP(access.permissions), [access.permissions]);
-  const change = (next: SmartPermissions) => {
-    setP(next);
-    save.mutate(next, { onSuccess: () => toast('Saved', 'success') });
-  };
+  // The choice being saved shows at once; if it cannot be saved, the list goes back to what is stored.
+  const p = save.isPending ? { ...access.permissions, ...save.variables } : access.permissions;
+  // Only the one changed is sent, so this page's copy of the other never undoes a change made elsewhere.
+  const change = (patch: Partial<SmartPermissions>) => save.mutate(patch, { onSuccess: () => toast('Saved', 'success') });
   return (
     <Card className="sh-card">
       <div className="sh-stack">
         <Field label="Children may control">
-          <Select value={p.children} disabled={save.isPending} onChange={(e) => change({ ...p, children: e.target.value as SmartPermissions['children'] })}>
+          <Select value={p.children} disabled={save.isPending} onChange={(e) => change({ children: e.target.value as SmartPermissions['children'] })}>
             <option value="none">Nothing — they can only look</option>
             <option value="lights">Lights, lamps and light-only scenes</option>
             <option value="lights_heating">Lights, lamps, light-only scenes and heating</option>
           </Select>
         </Field>
         <Field label="Wall displays may" hint="Visitors can use it too. Scenes need a PIN.">
-          <Select value={p.display} disabled={save.isPending} onChange={(e) => change({ ...p, display: e.target.value as SmartPermissions['display'] })}>
+          <Select value={p.display} disabled={save.isPending} onChange={(e) => change({ display: e.target.value as SmartPermissions['display'] })}>
             <option value="view">Only show things</option>
             <option value="lights_scenes">Control lights, lamps and light-only scenes</option>
           </Select>

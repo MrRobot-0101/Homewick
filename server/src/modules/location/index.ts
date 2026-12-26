@@ -3,7 +3,8 @@
  *
  * Strictly opt-in per member (off by default). A grown-up's sharing is only
  * ever switched on by that person. A child's is switched on by an admin (the
- * parents and guardians decide); the child can always turn it off. Each person
+ * parents and guardians decide); the child can always turn it off. A grown-up
+ * who is made a child keeps their own say. Each person
  * chooses who receives it (everyone / the grown-ups / chosen people / nobody)
  * and can pause it. Only the last known position is
  * stored, for at most the household's retention time (24 hours unless an
@@ -15,7 +16,7 @@
 import { z } from 'zod';
 import type { ChildLocationSharing, LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
-import { forbidden, parse } from '../../core/util.js';
+import { forbidden, httpError, parse } from '../../core/util.js';
 import { DEFAULT_PREFS, MAX_PAUSE_MINUTES, MAX_RETENTION_HOURS, MIN_RETENTION_HOURS, createLocationEngine, migrations } from './engine.js';
 
 // Strict: there is no field that names another member, so nobody can change someone else's sharing here.
@@ -27,6 +28,8 @@ const prefsPatch = z
     travelMode: z.enum(['drive', 'walk', 'cycle', 'transit']).optional(),
     shareWith: z.enum(['everyone', 'adults', 'chosen', 'nobody']).optional(),
     shareWithMemberIds: z.array(z.string().min(1).max(64)).max(50).optional(),
+    chosen: z.object({ id: z.string().min(1).max(64), on: z.boolean() }).strict().optional(),
+    forMember: z.string().min(1).max(64).optional(),
     showOnDisplay: z.boolean().optional(),
     pauseMinutes: z.number().int().min(0).max(MAX_PAUSE_MINUTES).nullable().optional(),
   })
@@ -39,6 +42,7 @@ const locationUpdate = z.object({
   longitude: z.number().min(-180).max(180),
   accuracyM: z.number().min(0).optional(),
   recordedAt: z.string().datetime({ offset: true }).optional(),
+  forMember: z.string().min(1).max(64).optional(),
 });
 
 const placeInput = z.object({
@@ -66,6 +70,11 @@ const travelQuery = z.object({
   occurrenceStart: z.string().min(1).optional(),
 });
 
+/** The app says who it was acting for, and is turned down if someone else has signed in since. */
+function sameMember(memberId: string, forMember: string | undefined): void {
+  if (forMember !== undefined && forMember !== memberId) throw httpError(409, 'someone_else', 'Someone else is signed in now');
+}
+
 const mod: HomewickModule = {
   name: 'location',
   migrations,
@@ -83,7 +92,9 @@ const mod: HomewickModule = {
     app.put('/api/location/prefs', async (req): Promise<LocationPrefs> => {
       const memberId = req.auth!.memberId;
       if (!memberId) throw forbidden();
-      return engine.setPrefs(memberId, parse(prefsPatch, req.body ?? {}), req);
+      const { forMember, ...patch } = parse(prefsPatch, req.body ?? {});
+      sameMember(memberId, forMember);
+      return engine.setPrefs(memberId, patch, req);
     });
 
     /* ── Children: the parents and guardians decide ── */
@@ -110,7 +121,9 @@ const mod: HomewickModule = {
     app.post('/api/location', async (req): Promise<{ location: MemberLocation | null }> => {
       const memberId = req.auth!.memberId;
       if (!memberId) throw forbidden();
-      return engine.recordFix(memberId, parse(locationUpdate, req.body));
+      const { forMember, ...fix } = parse(locationUpdate, req.body);
+      sameMember(memberId, forMember);
+      return engine.recordFix(memberId, fix);
     });
 
     app.get('/api/location/family', async (req): Promise<MemberLocation[]> => engine.family(req.auth!));
@@ -165,6 +178,8 @@ const mod: HomewickModule = {
     // Someone removed from the family: their own prefs and position go with them (ON DELETE CASCADE);
     // they also come off everyone's "chosen people".
     app.services.members?.onRemoved((memberId) => engine.forgetMember(memberId));
+    // Made a child, or a grown-up: sharing starts again from off.
+    app.services.members?.onRoleChanged?.((memberId, { from, to }) => engine.roleChanged(memberId, from, to));
   },
 };
 

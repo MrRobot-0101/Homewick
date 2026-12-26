@@ -21,7 +21,7 @@ import type {
   SmartSolar,
 } from '@homewick/shared';
 import type { AuthContext } from '../../core/types.js';
-import { heatingRange } from './access.js';
+import { boostBlocked, heatingRange } from './access.js';
 import { listOf, openSince } from './alerts.js';
 import { shownState } from './appliances.js';
 import { ENERGY_ROLES, ROLE_KINDS } from './discover.js';
@@ -164,6 +164,40 @@ function buildAppliances(rt: Runtime): SmartAppliance[] {
   });
 }
 
+/**
+ * Whether someone's match with a Home Assistant person is theirs to undo, with "This isn't me": a grown-up, or a
+ * former grown-up.
+ */
+export function keepsOwnMatch(rt: Runtime, memberId: ID): boolean {
+  const member = rt.members().find((m) => m.id === memberId);
+  return Boolean(member) && (member!.role !== 'child' || rt.store.wasGrownUp(memberId));
+}
+
+/**
+ * Those, other than the person matched now, who held this Home Assistant person before and are still in the family.
+ * Empty once another grown-up has agreed that it is not theirs.
+ */
+export function earlierHolders(rt: Runtime, t: Pick<Thing, 'entityId' | 'memberId'>): ID[] {
+  if (!t.memberId || rt.store.agreedFor(t.entityId) === t.memberId) return [];
+  const family = new Set(rt.members().map((m) => m.id));
+  return rt.store.holders(t.entityId).filter((id) => id !== t.memberId && family.has(id));
+}
+
+/** What `memberId` can answer about who held a Home Assistant person before the admin it is matched to now. */
+function matchQuestions(rt: Runtime, memberId: ID | null): NonNullable<SmartHomeView['matchQuestions']> {
+  const me = rt.members().find((m) => m.id === memberId);
+  if (!me) return [];
+  const admins = new Set(rt.members().filter((m) => m.role === 'admin').map((m) => m.id));
+  const settled = Boolean(rt.app.services.members?.settledGrownUp?.(me.id));
+  return rt.store.things().flatMap((t) => {
+    if (t.kind !== 'person' || !t.memberId || !admins.has(t.memberId)) return [];
+    const earlier = earlierHolders(rt, t);
+    const own = earlier.includes(me.id);
+    if (!earlier.length || (!own && (me.id === t.memberId || !settled))) return [];
+    return [{ id: t.id, name: t.name, memberId: t.memberId, earlier, own }];
+  });
+}
+
 /** Only people matched to someone in the household are ever shown, and only once that person has switched it on themselves. */
 function buildPresence(rt: Runtime, memberIds: Set<ID>): SmartPresence[] {
   const shown = rt.store.presenceShown();
@@ -209,7 +243,8 @@ export function buildView(rt: Runtime, auth: AuthContext): SmartHomeView {
     const s = rt.stateOf(t);
     const zone = readHeating(t, s, unit, boosts[t.id]);
     const range = heatingRange(rt, t, zone);
-    return { ...zone, min: range.min, max: range.max, safeRange: range.safe, updatedAt: reportedIso(s), stale: rt.isStale(s), ...control(t) };
+    const boost = boostBlocked(rt, auth, t) ? { ...zone.boost, blocked: true } : zone.boost;
+    return { ...zone, boost, min: range.min, max: range.max, safeRange: range.safe, updatedAt: reportedIso(s), stale: rt.isStale(s), ...control(t) };
   });
   view.hotWater = byKind('hot_water').map((t) => ({ ...readHotWater(t, rt.stateOf(t), unit), ...control(t) }));
   view.openings = byKind('door', 'window', 'garage', 'lock', 'alarm')
@@ -232,9 +267,15 @@ export function buildView(rt: Runtime, auth: AuthContext): SmartHomeView {
   view.solar = buildSolar(rt);
 
   // Everyone matched to a Home Assistant person keeps their own "show whether I'm home" switch.
-  if (auth.memberId && members.has(auth.memberId) && store.things().some((t) => t.kind === 'person' && rt.visible(t) && t.memberId === auth.memberId)) {
+  // Someone who can undo their match is offered that even when the person is left out, and so is anyone whose
+  // person Home Assistant no longer has.
+  const own = auth.memberId !== null && members.has(auth.memberId) && keepsOwnMatch(rt, auth.memberId);
+  if (auth.memberId && members.has(auth.memberId) && store.things().some((t) => t.kind === 'person' && (own || rt.visible(t) || !t.present) && t.memberId === auth.memberId)) {
     view.me = { presenceShown: store.presenceShown().has(auth.memberId) };
+    if (keepsOwnMatch(rt, auth.memberId)) view.canReleaseMatch = true;
   }
+  const questions = matchQuestions(rt, auth.memberId);
+  if (questions.length) view.matchQuestions = questions;
 
   const rooms: SmartRoom[] = [];
   for (const room of store.rooms()) {
@@ -290,15 +331,24 @@ export function buildSummary(rt: Runtime, auth: AuthContext): SmartHomeSummary {
   const heating = !view.heating.length
     ? null
     : !on.length
-      ? 'The heating is off'
+      ? view.heating.some((z) => !z.available)
+        ? 'Some heating is not responding'
+        : 'The heating is off'
       : `Heating is on in ${on.length === 1 ? on[0].name : `${on.length} places`}${first && on.length > 1 ? ` · ${first.name}` : ''}${first && first.current !== null && first.target !== null ? ` ${first.current}° → ${first.target}°` : ''}`;
 
   const bits: string[] = [];
   if (view.presence.length) {
-    bits.push(!away.length && home.length ? 'Everyone is home' : !home.length && away.length ? 'Nobody is home' : home.length ? `${listOf(home.map((p) => p.name))} ${home.length === 1 ? 'is' : 'are'} home` : '');
+    // "Everyone" and "Nobody" only when it is known where each of them is.
+    const all = view.presence.length;
+    bits.push(home.length === all ? 'Everyone is home' : away.length === all ? 'Nobody is home' : home.length ? `${listOf(home.map((p) => p.name))} ${home.length === 1 ? 'is' : 'are'} home` : '');
   }
   if (view.energy?.powerNow != null) bits.push(`using ${formatWatts(view.energy.powerNow)}`);
-  if (view.openings.some((o) => o.kind !== 'alarm')) bits.push(open.length ? `${open.length === 1 ? open[0] : `${open.length} things`} open` : 'all closed');
+  const doors = view.openings.filter((o) => o.kind !== 'alarm');
+  const silent = doors.filter((o) => !o.available).map((o) => o.name);
+  if (open.length) bits.push(`${open.length === 1 ? open[0] : `${open.length} things`} open`);
+  // No signal is not the same as shut.
+  if (silent.length) bits.push(`no signal from ${silent.length === 1 ? silent[0] : `${silent.length} things`}`);
+  else if (doors.length && !open.length) bits.push('all closed');
   for (const a of view.appliances) if (a.state === 'running') bits.push(`${a.name} running`);
 
   return {
@@ -385,7 +435,8 @@ export function buildSetup(rt: Runtime, auth: AuthContext): SmartHomeSetup {
       .map((t) => {
         // Whether someone is home is not shown here either until they have switched it on themselves.
         const shared = Boolean(t.memberId && shown.has(t.memberId));
-        return { id: t.id as ID, name: t.name, included: t.included, memberId: t.memberId, home: shared ? readPerson(rt.stateOf(t)).home : null, shared };
+        const locked = Boolean(t.memberId && t.memberId !== auth.memberId && keepsOwnMatch(rt, t.memberId) && !store.matchOpen(t.memberId));
+        return { id: t.id as ID, name: t.name, included: t.included, memberId: t.memberId, home: shared ? readPerson(rt.stateOf(t)).home : null, shared, ...(locked ? { locked } : {}) };
       }),
     appliances: store.appliances().map((a) => ({ id: a.id, ...a.config })),
     applianceSensors: {

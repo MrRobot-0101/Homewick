@@ -79,6 +79,38 @@ export const assistantMigrations: Migration[] = [
       ALTER TABLE assistant_messages ADD COLUMN flag TEXT;
     `,
   },
+  {
+    // Messages Ember held back, and its fixed replies to them, are never part of what an AI is sent. For chats already
+    // kept, the reply to a held message is the one straight after it.
+    id: 'assistant-004-unsent',
+    sql: `
+      ALTER TABLE assistant_messages ADD COLUMN unsent INTEGER NOT NULL DEFAULT 0;
+      UPDATE assistant_messages SET unsent = 1 WHERE role = 'user' AND flag IN ('blocked', 'support', 'moderation');
+      UPDATE assistant_messages SET unsent = 1 WHERE role = 'assistant' AND (
+        SELECT p.unsent FROM assistant_messages p
+         WHERE p.conversation_id = assistant_messages.conversation_id AND p.seq < assistant_messages.seq
+         ORDER BY p.seq DESC LIMIT 1
+      ) = 1;
+    `,
+  },
+  {
+    // Whether a message may go to a cloud provider without another look: the moderation service passed it, or it has
+    // been sent to one already. Kept chats start unmarked, so with moderation on they are checked before they go.
+    id: 'assistant-005-cleared',
+    sql: `ALTER TABLE assistant_messages ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    // Answers Homewick put together from the household's own records (built-in answers, what a confirmed action did):
+    // when they go back to an AI they are data, not Ember's own words.
+    id: 'assistant-006-composed',
+    sql: `ALTER TABLE assistant_messages ADD COLUMN composed INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    // Replies written with no household text in front of their author. Kept chats start unmarked, so their replies
+    // count as holding some.
+    id: 'assistant-007-bare',
+    sql: `ALTER TABLE assistant_messages ADD COLUMN bare INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];
 
 export const DEFAULT_PREFS: AssistantPrefs = {
@@ -105,6 +137,10 @@ interface MessageRow {
   actions: string;
   created_at: string;
   flag?: string | null;
+  cleared?: number;
+  composed?: number;
+  bare?: number;
+  unsent?: number;
 }
 interface SafeguardingRow extends ConversationRow {
   hidden_at: string | null;
@@ -160,6 +196,18 @@ const toBriefing = (r: BriefingRow): Briefing => ({
 
 export type JobKeyKind = 'briefing' | 'nudge';
 
+/** A message as it is read back to be sent to an AI. */
+export interface HistoryMessage extends ChatMessage {
+  /** It may go to a cloud provider without being checked again. */
+  cleared: boolean;
+  /** Put together by Homewick from household records, not written by a model. */
+  composed: boolean;
+  /** A reply that holds no household text. */
+  bare: boolean;
+  /** Answered without the moderation check, and not yet passed by it. */
+  waiting: boolean;
+}
+
 export interface AssistantStore {
   listConversations(memberId: ID): Conversation[];
   /** The conversation, only if it belongs to `memberId`. */
@@ -170,6 +218,14 @@ export interface AssistantStore {
   deleteConversation(id: ID, memberId: ID, keep?: boolean): boolean;
   /** Mark why Ember held a message back. */
   flagMessage(messageId: ID, flag: EmberMessageFlag): void;
+  /** Keep a message out of what an AI is sent (or let it back in). The person and safeguarding still see it. */
+  setUnsent(messageId: ID, unsent: boolean): void;
+  /** The message was answered without the moderation check: it is sent only once that has passed it. */
+  setWaiting(messageId: ID): void;
+  /** The reply was written with no household text in front of its author. */
+  setBare(messageId: ID): void;
+  /** The message has passed moderation, or has been sent to a cloud provider. */
+  setCleared(messageId: ID): void;
   /** Every conversation of these members, hidden ones included, newest first (admins: safeguarding). */
   safeguardingList(memberIds: ID[]): (SafeguardingConversation & { memberId: ID })[];
   /** One conversation, hidden or not, whoever it belongs to (admins: safeguarding). */
@@ -177,9 +233,9 @@ export interface AssistantStore {
   /** Every message of a conversation with its flag. */
   flaggedMessages(conversationId: ID): SafeguardingMessage[];
   messages(conversationId: ID): ChatMessage[];
-  /** The most recent `limit` messages, oldest first. */
-  recentMessages(conversationId: ID, limit: number): ChatMessage[];
-  addMessage(conversationId: ID, role: 'user' | 'assistant', text: string, actions?: AssistantAction[]): ChatMessage;
+  /** The most recent `limit` messages an AI may be sent, or may be once checked (`waiting`), oldest first. */
+  recentMessages(conversationId: ID, limit: number): HistoryMessage[];
+  addMessage(conversationId: ID, role: 'user' | 'assistant', text: string, actions?: AssistantAction[], composed?: boolean): ChatMessage;
 
   getPrefs(memberId: ID): AssistantPrefs;
   setPrefs(memberId: ID, prefs: AssistantPrefs): AssistantPrefs;
@@ -210,6 +266,10 @@ export function createStore(db: Database.Database): AssistantStore {
     deleteConversation: db.prepare('DELETE FROM assistant_conversations WHERE id = ? AND member_id = ?'),
     hideConversation: db.prepare('UPDATE assistant_conversations SET hidden_at = ? WHERE id = ? AND member_id = ? AND hidden_at IS NULL'),
     flagMessage: db.prepare('UPDATE assistant_messages SET flag = ? WHERE id = ?'),
+    setUnsent: db.prepare('UPDATE assistant_messages SET unsent = ? WHERE id = ?'),
+    setCleared: db.prepare('UPDATE assistant_messages SET cleared = 1 WHERE id = ?'),
+    setWaiting: db.prepare('UPDATE assistant_messages SET unsent = 2 WHERE id = ?'),
+    setBare: db.prepare('UPDATE assistant_messages SET bare = 1 WHERE id = ?'),
     safeguardingGet: db.prepare(
       `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
         (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
@@ -222,10 +282,11 @@ export function createStore(db: Database.Database): AssistantStore {
       'SELECT id, conversation_id, role, text, actions, created_at FROM assistant_messages WHERE conversation_id = ? ORDER BY seq',
     ),
     recentMessages: db.prepare(
-      'SELECT id, conversation_id, role, text, actions, created_at FROM assistant_messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?',
+      // unsent: 0 sent to an AI, 1 never, 2 once the moderation service has passed it.
+      'SELECT id, conversation_id, role, text, actions, created_at, cleared, composed, bare, unsent FROM assistant_messages WHERE conversation_id = ? AND unsent IN (0, 2) ORDER BY seq DESC LIMIT ?',
     ),
     insertMessage: db.prepare(
-      'INSERT INTO assistant_messages (id, conversation_id, role, text, actions, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO assistant_messages (id, conversation_id, role, text, actions, created_at, composed) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ),
     getPrefs: db.prepare('SELECT prefs FROM assistant_prefs WHERE member_id = ?'),
     setPrefs: db.prepare(
@@ -269,6 +330,18 @@ export function createStore(db: Database.Database): AssistantStore {
     flagMessage(messageId, flag) {
       q.flagMessage.run(flag, messageId);
     },
+    setUnsent(messageId, unsent) {
+      q.setUnsent.run(unsent ? 1 : 0, messageId);
+    },
+    setCleared(messageId) {
+      q.setCleared.run(messageId);
+    },
+    setWaiting(messageId) {
+      q.setWaiting.run(messageId);
+    },
+    setBare(messageId) {
+      q.setBare.run(messageId);
+    },
     safeguardingList(memberIds) {
       if (!memberIds.length) return [];
       const rows = db
@@ -288,10 +361,11 @@ export function createStore(db: Database.Database): AssistantStore {
     flaggedMessages: (conversationId) =>
       (q.flaggedMessages.all(conversationId) as MessageRow[]).map((r) => ({ ...toMessage(r), flag: (r.flag ?? null) as EmberMessageFlag | null })),
     messages: (conversationId) => (q.messages.all(conversationId) as MessageRow[]).map(toMessage),
-    recentMessages: (conversationId, limit) => (q.recentMessages.all(conversationId, limit) as MessageRow[]).reverse().map(toMessage),
-    addMessage(conversationId, role, text, actions = []) {
+    recentMessages: (conversationId, limit) =>
+      (q.recentMessages.all(conversationId, limit) as MessageRow[]).reverse().map((r) => ({ ...toMessage(r), cleared: r.cleared === 1, composed: r.composed === 1, bare: r.bare === 1, waiting: r.unsent === 2 })),
+    addMessage(conversationId, role, text, actions = [], composed = false) {
       const message: ChatMessage = { id: newId(), conversationId, role, text, actions, createdAt: nowIso() };
-      q.insertMessage.run(message.id, conversationId, role, text, JSON.stringify(actions), message.createdAt);
+      q.insertMessage.run(message.id, conversationId, role, text, JSON.stringify(actions), message.createdAt, composed ? 1 : 0);
       return message;
     },
 

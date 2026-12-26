@@ -7,6 +7,7 @@ import { Button, Checkbox, Field, Modal, SegmentedControl, Select, TextArea, Tex
 import { useCategories, useCommitments, useSavePayment } from './api';
 import { FREQUENCIES, isDate, parseAmount, priceEach } from './format';
 import { AmountInput, PeoplePicker } from './parts';
+import { LAST_ACCOUNT_KEY } from '../../lib/sessionOwner';
 
 export const PAYMENT_KINDS: { value: RegularPaymentKind; label: string }[] = [
   { value: 'direct-debit', label: 'Direct debit' },
@@ -79,7 +80,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
     setFrequency(p?.frequency ?? 'monthly');
     setDay(p?.paymentDay ? String(p.paymentDay) : '');
     setNextDate(p && p.frequency !== 'monthly' ? (p.nextDate ?? '') : '');
-    setAccount(p?.account ?? localStorage.getItem('homewick-money-last-account') ?? '');
+    setAccount(p?.account ?? localStorage.getItem(LAST_ACCOUNT_KEY) ?? '');
     setMemberIds(p?.memberIds ?? []);
     setEssential(p ? (p.essential ? 'essential' : 'nice') : startKind === 'subscription' ? 'nice' : 'essential');
     setContractEnd(p?.contractEnd ?? '');
@@ -170,7 +171,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
       { id: editing?.id, input },
       {
         onSuccess: (saved) => {
-          if (account.trim()) localStorage.setItem('homewick-money-last-account', account.trim());
+          if (account.trim()) localStorage.setItem(LAST_ACCOUNT_KEY, account.trim());
           toast(editing ? 'Saved' : `${saved.name} added`, 'success');
           onSaved?.(saved);
           onClose();

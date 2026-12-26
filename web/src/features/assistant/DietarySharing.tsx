@@ -10,6 +10,7 @@ import { emberDietaryConsent, type EmberDietaryPerson, type EmberDietaryState, t
 import { api } from '../../lib/api';
 import { Button, Checkbox, Modal, Switch, toast, toastError } from '../../ui';
 import '../ember-admin/ember-admin.css';
+import { pathId } from '../../lib/apiPath';
 
 /** Under the `assistant` topic, so the server's realtime "assistant" messages refresh it. */
 export const dietarySharingKey = ['assistant', 'dietary-sharing'] as const;
@@ -23,12 +24,12 @@ function useDietaryChange() {
   return {
     give: useMutation({
       mutationFn: ({ memberId, version }: { memberId: ID; version: string }) =>
-        api.post<EmberDietaryState>(`/api/assistant/dietary-sharing/${encodeURIComponent(memberId)}`, { version, accept: true }),
+        api.post<EmberDietaryState>(`/api/assistant/dietary-sharing/${pathId(memberId)}`, { version, accept: true }),
       onSuccess: done,
       onError: toastError,
     }),
     stop: useMutation({
-      mutationFn: (memberId: ID) => api.delete<EmberDietaryState>(`/api/assistant/dietary-sharing/${encodeURIComponent(memberId)}`),
+      mutationFn: (memberId: ID) => api.delete<EmberDietaryState>(`/api/assistant/dietary-sharing/${pathId(memberId)}`),
       onSuccess: (state) => {
         done(state);
         toast('Stopped. Nothing more is sent to Ember.', 'success');
@@ -45,6 +46,8 @@ function ConsentDialog({ state, meId, onClose }: { state: EmberDietaryState; meI
   const { give } = useDietaryChange();
   const [agree, setAgree] = useState(false);
   const d = emberDietaryConsent(state.hosting);
+  // This page may be from before the wording changed: nobody agrees to words they have not been shown.
+  const outdated = d.version !== state.version;
   return (
     <Modal
       open
@@ -55,12 +58,13 @@ function ConsentDialog({ state, meId, onClose }: { state: EmberDietaryState; meI
           <Button variant="ghost" onClick={onClose}>
             Not now
           </Button>
-          <Button variant="primary" disabled={!agree} loading={give.isPending} onClick={() => give.mutate({ memberId: meId, version: state.version }, { onSuccess: onClose })}>
+          <Button variant="primary" disabled={!agree || outdated} loading={give.isPending} onClick={() => give.mutate({ memberId: meId, version: d.version }, { onSuccess: onClose })}>
             Share with Ember
           </Button>
         </>
       }
     >
+      {outdated && <p role="alert">This has changed since the page was opened. Reload Homewick, then read it again.</p>}
       <div className="emb-note">
         <ul>
           {d.points.map((p) => (

@@ -29,8 +29,9 @@ household up every night and keeps each backup for 7 days. Where Homewick
 Cloud has switched it on, an admin can restore one from **Settings → Backups**
 (choose a backup, press **Restore**, confirm with your PIN); otherwise ask
 Homewick Cloud support. The household goes back to how it was then, Homewick
-restarts and everyone signs in again; PINs, trusted devices, wall displays and
-the subscription stay as they are now. Up to three restores a day. What a
+restarts and everyone signs in again; PINs, roles, trusted devices, wall displays,
+calendar links and the subscription stay as they are now, and sharing and
+consents switched off since the backup stay off. Up to three restores a day. What a
 restore replaces is kept for 7 days, so support can put it back. Everything
 below is for households that run Homewick themselves.
 
@@ -94,6 +95,8 @@ going under **Settings → Backups** (admins only).
   the two newest backups made before an update. The newest good backup is never
   removed. Homewick only ever removes folders it
   made itself (`homewick-backup-…`, and `hearth-backup-…` from before 0.8.7); anything else in the folder is left alone.
+  A backup folder you rename is no longer listed, counted or removed. Keeping
+  fewer backups asks for your PIN and tells the other admins.
 - **Switching it off:** Settings → Backups → *Back up every night* (it asks
   for your PIN and tells the other admins), or
   `BACKUP_ENABLED=0` for a new install. If you back up another way (the
@@ -202,6 +205,10 @@ Homewick can no longer test them.
 **Switching it off** makes new backups readable again. The protected ones still
 need their passphrase or recovery key.
 
+If Homewick made a backup protected and the copy in the backup folder no longer
+is, it asks before restoring it. The command asks you to type `yes`. Restore it
+only if you know why it changed.
+
 **Restoring from Settings asks for the backup's passphrase or recovery key** and
 leaves this setting as it is now: new backups go on using the passphrase you use
 today.
@@ -238,8 +245,15 @@ restores it. That takes a minute or two, longer with many photos. Then everyone
 signs in again.
 
 - The household goes back to how it was then, photos and documents included.
-  Everyone's PIN and role, the trusted devices, the wall displays, the calendar
-  feed addresses and the licence stay as they are now.
+  Everyone's PIN and role, the trusted devices, the wall displays, invites, the
+  calendar feed addresses and the licence stay as they are now.
+- Sharing and consents switched off since the backup stay off: location sharing,
+  showing whether someone is home, Ember's privacy note and allergy sharing, a
+  child's approval to use Ember, and carers taken off someone's medicines.
+  Location sharing is also off for anyone whose role (grown-up or child) differs
+  from the backup.
+- Someone removed since the backup comes back without a PIN and is not an admin.
+  Send them a PIN reset link, or remove them again.
 - **The data it replaces is kept for 7 days**, in a folder called
   `restore/rollback-…` inside the data folder. The Backups page gives its exact
   name. To go back to it, use the commands below with that folder as the backup.
@@ -370,6 +384,8 @@ does not start, and changes nothing, if:
 It never picks one for you, so a new or empty `homewick.db` can never stand in for your household. The log
 says which file is which. Move the one you don't want out of the data folder (keep it somewhere safe, don't
 delete it) and start again: with `homewick.db` moved aside, `hearth.db` is copied afresh.
+Everyone is then signed out, and trusted devices, family members, roles and PINs are as `hearth.db` has them, so check
+**Settings → Trusted devices** and **Settings → Family** afterwards.
 
 Once you are happy with 0.8.7 or later you can keep `hearth.db` as an extra copy or move it out of the data
 folder yourself; Homewick never removes it. It is not included in Homewick's own backups.
@@ -614,8 +630,8 @@ some work, soonest first:
 This is for a `.tar.gz` or a folder you copied yourself. (For one of Homewick's
 own backups, see [Restoring a built-in backup](#restoring-a-built-in-backup).)
 
-Restoring replaces everything in the data folder with the contents of the
-backup. **Homewick must be stopped while you do it** — it keeps settings in
+Restoring replaces what is in the data folder with the contents of the backup
+(who can get in is treated as described under [Afterwards](#afterwards)). **Homewick must be stopped while you do it** — it keeps settings in
 memory while it runs, and would carry on writing to files you are trying to
 replace.
 
@@ -644,6 +660,10 @@ command says how many. The rest is still restored.
 If it says "Operation not permitted" or "Permission denied" with Docker, your
 `compose.yaml` may have `cap_drop: [ALL]` without the `cap_add` line that belongs
 with it. See [Troubleshooting](INSTALL.md#troubleshooting).
+
+The command also signs everyone out, and keeps who can get in as described under
+[Afterwards](#afterwards). After restoring a backup from an older release, start
+Homewick before you run any other command on the server, such as `reset-pin`.
 
 The command came after 0.9.9. If yours prints a list of other commands, or says
 there is no Homewick database, it is older. With Docker, put
@@ -698,18 +718,31 @@ sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /v
 ### Afterwards
 
 - Open Homewick and check the calendar and a photo album look right.
-- Everything is as it was when the backup was taken. Anything added since then
-  is gone.
+- Your household's records are as they were when the backup was taken. Anything
+  added since then is gone.
+- **Everyone is signed out** and signs in again with their PIN. Wall displays
+  sign themselves back in.
+- **Over the household you were running** (one of your current admins is in the
+  backup), trusted devices, PINs, roles, invites, wall displays and calendar feed
+  addresses stay as they were just before the restore. Sharing and consents
+  switched off since the backup stay off. Someone removed since comes back
+  without a PIN and is not an admin.
+- **Otherwise** (a new install, a damaged database, or none of your current admins
+  in the backup), they are as the backup has them. Unused invite and PIN reset
+  links stop working and the family calendar gets a new address: add it to
+  calendar apps again. Check **Settings → Trusted devices**, **Settings →
+  Family** and **Settings → Private calendar links**, remove anything that should
+  no longer get in, and change any PIN that others may know.
 - If you [protect backups with a passphrase](#protecting-backups-with-a-passphrase),
   and you used the restore command, new ones use the passphrase that was in use when
   this backup was made, not one you set later. Change it in **Settings → Backups** if
   you need to.
-- Phones and wall displays that were signed in when the backup was taken are
-  still signed in. Anyone added or invited after the backup needs inviting
-  again.
+- Anyone added after the backup needs adding and inviting again.
 - The data you replaced is still in the `before-restore-…` folder inside the
   data folder (the restore command printed its name). To go back to it, run the
-  restore again with that folder as the backup.
+  restore again with that folder as the backup. That folder keeps its own people,
+  PINs, roles and trusted devices. Devices removed and links ended or replaced
+  since stay that way.
 - Once you are happy, delete that folder. It takes up room, and it holds your
   family's information. With Docker:
   `docker compose exec homewick sh -c 'rm -r /data/before-restore-*'`. With
@@ -796,8 +829,10 @@ Moving Homewick is a backup on the old machine and a restore on the new one.
    [above](#restoring), and start Homewick.
 6. **Point everyone at the new machine.**
    - If Homewick keeps **the same address** — the same domain name, or the same
-     Tailscale machine name — phones and displays carry on as if nothing has
-     happened. They stay signed in and notifications keep working.
+     Tailscale machine name — phones and displays stay trusted. People sign in
+     again with their PIN, wall displays come back by themselves, and
+     notifications carry on once signed in. Add the family calendar link to
+     calendar apps again from **Settings → Calendars**.
    - If **the address changes**, update `PUBLIC_URL` in `.env` and restart
      Homewick. Phones treat a new address as a new app: open the new address on
      each phone, install it again, and switch notifications back on under

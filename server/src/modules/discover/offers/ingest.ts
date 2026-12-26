@@ -7,7 +7,7 @@
  *     marked expired; nothing is ever invented.
  */
 import type { IsoDate, OfferKind } from '@homewick/shared';
-import { hash, htmlToText, truncate } from '../text.js';
+import { hash, htmlToText, MAX_URL_LENGTH, truncate } from '../text.js';
 import type { IngestMeta, IngestResult } from '../sources/types.js';
 import type { SourcedOffer } from '../sources/offers/types.js';
 import { classifyOffer, groupSizeFrom, percentSaved } from './classify.js';
@@ -45,14 +45,14 @@ export function normaliseOffer(item: SourcedOffer, sourceId: string): Omit<Offer
     provider: clean(item.provider, 80),
     kinds: [...kinds],
     url: item.url,
-    imageUrl: item.imageUrl ?? null,
+    imageUrl: item.imageUrl && item.imageUrl.length <= MAX_URL_LENGTH ? item.imageUrl : null,
     venue: clean(item.venue, 120),
     town: place?.name ?? '',
     latitude: item.latitude ?? null,
     longitude: item.longitude ?? null,
     standardPrice,
     discountedPrice,
-    currency: (item.currency ?? 'GBP').toUpperCase(),
+    currency: (item.currency ?? 'GBP').toUpperCase().slice(0, 3),
     percentSaved: pct,
     pricePer: item.pricePer ?? null,
     groupSize,
@@ -88,8 +88,10 @@ export function createOffersIngest(store: OffersStore, today: () => IsoDate) {
       return result;
     }
     const seen = new Set<string>();
-    for (const item of items) {
-      if (!item.title || !item.url || seen.has(item.sourceOfferId)) {
+    for (let item of items) {
+      // A very long id is stored as a digest of itself; an offer with a very long link is not taken in.
+      if (item.sourceOfferId.length > 200) item = { ...item, sourceOfferId: hash(item.sourceOfferId, 32) };
+      if (!item.title || !item.url || item.url.length > MAX_URL_LENGTH || seen.has(item.sourceOfferId)) {
         if (seen.has(item.sourceOfferId)) result.duplicatesRemoved++;
         continue;
       }

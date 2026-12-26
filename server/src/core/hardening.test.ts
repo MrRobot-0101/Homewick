@@ -77,6 +77,21 @@ describe('what browsers are told', () => {
     expect(neverStored('/api/medicines-not-this')).toBe(false);
   });
 
+  it('never to keep search results, deleted things, address searches or who is home', async () => {
+    for (const url of ['/api/search?q=milk', '/api/trash', '/api/geocode?q=x', '/api/geocode/lookup?q=x', '/api/smarthome', '/api/smarthome/summary', '/api/discover/planner/areas?q=x']) {
+      const r = await t.app.inject({ method: 'GET', url, headers: { cookie: t.cookie } });
+      expect(r.headers['cache-control'], url).toBe('no-store');
+    }
+    expect(neverStored('/api/smarthome/status')).toBe(false);
+  });
+
+  it('never to keep the activity log, or the reminders still to come', async () => {
+    for (const url of ['/api/activity', '/api/notifications/upcoming']) {
+      const r = await t.app.inject({ method: 'GET', url, headers: { cookie: t.cookie } });
+      expect(r.headers['cache-control'], url).toBe('no-store');
+    }
+  });
+
   it('asks for https only where the household is known to live at an https address', async () => {
     const plain = await t.app.inject({ method: 'GET', url: '/api/health' });
     expect(plain.headers['strict-transport-security']).toBeUndefined();

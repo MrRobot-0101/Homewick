@@ -57,11 +57,13 @@ export function AssistantSettings() {
   const [sample, setSample] = useState<Briefing | null>(null);
 
   const save = useMutation({
-    mutationFn: (next: AssistantPrefs) => api.put<AssistantPrefs>('/api/assistant/prefs', next),
-    onMutate: async (next) => {
+    // Only what changed is sent, one save at a time, so quick changes never undo each other.
+    scope: { id: 'ember-prefs' },
+    mutationFn: (patch: Partial<AssistantPrefs>) => api.put<AssistantPrefs>('/api/assistant/prefs', patch),
+    onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: assistantKeys.prefs });
       const before = qc.getQueryData<AssistantPrefs>(assistantKeys.prefs);
-      qc.setQueryData(assistantKeys.prefs, next);
+      if (before) qc.setQueryData(assistantKeys.prefs, { ...before, ...patch });
       return { before };
     },
     onError: (err, _next, ctx) => {
@@ -86,10 +88,7 @@ export function AssistantSettings() {
   });
 
   const prefs = prefsQuery.data;
-  const set = (patch: Partial<AssistantPrefs>) => {
-    const current = qc.getQueryData<AssistantPrefs>(assistantKeys.prefs) ?? prefs;
-    if (current) save.mutate({ ...current, ...patch });
-  };
+  const set = (patch: Partial<AssistantPrefs>) => save.mutate(patch);
 
   const napping = status.data?.available === false;
   const builtInOnly = available && status.data?.chat === false;

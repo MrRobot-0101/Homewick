@@ -84,11 +84,14 @@ function decodePart(headers: Map<string, string>, body: string): string {
   return body;
 }
 
+const MAX_BOUNDARY_CHARS = 200;
+
 function walk(headers: Map<string, string>, body: string, out: { text: string[]; html: string[] }, depth = 0): void {
   const type = (headers.get('content-type') ?? 'text/plain').toLowerCase();
   if (type.startsWith('multipart/') && depth < 6) {
     const boundary = param(headers.get('content-type'), 'boundary');
-    if (!boundary) return;
+    // The mail standard allows 70 characters; a much longer one is not a real message.
+    if (!boundary || boundary.length > MAX_BOUNDARY_CHARS) return;
     const parts = body.split(new RegExp(`\\r?\\n?--${boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:--)?[ \\t]*\\r?\\n?`));
     for (const part of parts) {
       const split = /\r?\n\r?\n/.exec(part);
@@ -181,12 +184,33 @@ function linksFromHtml(html: string): Link[] {
   return out;
 }
 
-function linksFromText(text: string): Link[] {
+/** Full stops, commas and semicolons after an address belong to the sentence, not to the address. */
+function withoutTrailingPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && '.,;'.includes(url[end - 1]!)) end -= 1;
+  return url.slice(0, end);
+}
+
+/** The addresses in plain text, each with the words just before it on the same line (its label). */
+export function linksFromText(text: string): Link[] {
   const out: Link[] = [];
-  const re = /(?:([^\n<>[\]]{0,40})[\s:]*)?<?(https?:\/\/[^\s<>"')\]]+)>?/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) out.push({ url: m[2]!.replace(/[.,;]+$/, ''), text: (m[1] ?? '').trim() });
-  return out;
+  const address = /https?:\/\/(?=[^\s<>"')\]])/gi;
+  const link = /(?:([^\n<>[\]]{0,40})[\s:]*)?<?(https?:\/\/[^\s<>"')\]]+)>?/gi;
+  let from = 0;
+  for (;;) {
+    address.lastIndex = from;
+    const next = address.exec(text);
+    if (!next) return out;
+    // A label is at most 40 characters before the spaces and colons in front of an address. Starting there, rather
+    // than trying every earlier position, reads a long run of spaces once.
+    let start = text[next.index - 1] === '<' ? next.index - 1 : next.index;
+    while (start > from && /[\s:]/.test(text[start - 1]!)) start -= 1;
+    link.lastIndex = Math.max(from, start - 40);
+    const m = link.exec(text);
+    if (!m) return out;
+    out.push({ url: withoutTrailingPunctuation(m[2]!), text: (m[1] ?? '').trim() });
+    from = link.lastIndex;
+  }
 }
 
 /** The booking/claim link: an action-worded link first, else the first ordinary link. */
@@ -220,14 +244,31 @@ function sentences(text: string): string[] {
 }
 
 export function restrictionsIn(text: string): string {
-  const found: string[] = [];
-  for (const s of sentences(text)) if (RESTRICTION_RE.test(s) && !found.includes(s)) found.push(s);
-  return truncate(found.join(' '), 600);
+  const found = new Set<string>();
+  let length = 0;
+  for (const s of sentences(text)) {
+    if (!RESTRICTION_RE.test(s) || found.has(s)) continue;
+    found.add(s);
+    length += s.length + 1;
+    // Only the first 600 characters are kept, so there is no need to look further.
+    if (length > 601) break;
+  }
+  return truncate([...found].join(' '), 600);
+}
+
+/** The name before "<address>", without the quotes around it; empty when there is none. */
+function displayName(from: string): string {
+  const bracket = from.indexOf('<');
+  if (bracket < 0) return '';
+  let name = from.slice(0, bracket).trim();
+  if (name.startsWith('"')) name = name.slice(1);
+  if (name.endsWith('"')) name = name.slice(0, -1);
+  return name.includes('"') ? '' : name.trim();
 }
 
 /** Sender's display name, else its domain ("Example Club <news@club.example>" → "Example Club"). */
 export function providerFrom(from: string): string {
-  const name = /^\s*"?([^"<]+?)"?\s*</.exec(from)?.[1]?.trim();
+  const name = displayName(from);
   if (name) return name;
   const domain = /@([\w.-]+)/.exec(from)?.[1];
   return domain ? domain.replace(/^(?:mail|email|news|info|e|em|marketing|hello)\./i, '') : '';

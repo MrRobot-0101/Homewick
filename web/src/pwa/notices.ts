@@ -7,8 +7,8 @@
  *  - Words, labels, methods and addresses never come from a push message. A button is one of the words this file knows,
  *    its label comes from NOTIFICATION_ACTION_LABELS, and an id is only ever sent in a JSON body (or, once checked against
  *    isNoticeId, as one query parameter).
- *  - A normal push always shows a notification first. iPhones cancel the subscription of a site that does not, and Chrome
- *    shows its own "updated in the background" message.
+ *  - A normal push always shows a notification, before any tidying. iPhones cancel the subscription of a site that does
+ *    not, and Chrome shows its own "updated in the background" message.
  */
 import { NOTIFICATION_ACTION_LABELS, type AppNotification, type NotificationActionId, type NotificationOutcome } from '@homewick/shared';
 
@@ -19,6 +19,9 @@ export const CLOSED_PATH = '/api/notifications/closed';
 export const SHOWING_PATH = '/api/notifications/showing';
 export const READ_PATH = '/api/notifications/read';
 export const ITEM_PATH = '/api/notifications/item/';
+/** Who is signed in on this device, asked before a push is shown. Asking does not count as using the session. */
+export const WHO_PATH = '/api/auth/who';
+export const WHO_TIMEOUT_MS = 4_000;
 /** Added to the address of a window opened by tapping a notification, and removed again once the app has read it. */
 export const NOTIFICATION_PARAM = 'notification';
 /** One system notification per Homewick notification: the tag is how a later one replaces it, and how we find it again. */
@@ -67,6 +70,8 @@ export interface ParsedPush {
   actions: NotificationActionId[];
   clear: string[];
   clearOnly: boolean;
+  /** The member it was sent to. Null for a wall display's, which is for the whole household. */
+  to: string | null;
   /** The unread count for the badge, when the message has one. */
   unread: number | null;
 }
@@ -86,6 +91,7 @@ export function parsePush(raw: unknown): ParsedPush {
     actions: knownActions(o.actions),
     clear,
     clearOnly: o.clearOnly === true,
+    to: isNoticeId(o.to) ? o.to : null,
     unread,
   };
 }
@@ -218,6 +224,15 @@ export interface PushPorts {
   windowVisible(): Promise<boolean>;
   /** 0 clears the number. */
   setBadge(count: number): Promise<void>;
+  /**
+   * Whose session this browser has now (a member's id, or `display:<id>`): null for nobody, undefined when Homewick
+   * cannot be asked (away from home, say).
+   */
+  whoIsHere?(): Promise<string | null | undefined>;
+  /** Goes up each time everything shown is taken down. */
+  sweeps?(): number;
+  /** Nobody is signed in here any more: what was kept and shown for them goes. */
+  sessionGone?(): Promise<void>;
 }
 
 async function attempt(step: () => Promise<unknown> | unknown): Promise<boolean> {
@@ -236,13 +251,41 @@ function closeAll(notes: ShownNotice[]): Promise<boolean[]> {
 export type PushOutcome = 'shown' | 'cleared' | 'quiet' | 'failed';
 
 /**
- * One push. A normal one shows its notification before anything else is tried, and nothing after can stop that. A "clear
+ * One push. Who is signed in here is asked first. A normal one then shows its notification before anything else is tried,
+ * and nothing after can stop that. A "clear
  * only" one takes notifications down, and puts a quiet note in place of the last one only when nothing else of ours would
  * be left to see (a browser would otherwise show its own message, or give up on this site's subscription).
  */
 export async function handlePush(raw: unknown, ports: PushPorts): Promise<PushOutcome> {
   const push = parsePush(raw);
+  // A push is shown in full only to whoever it was sent to. With no answer at all it is shown, as a family's phones
+  // are often out of reach of a Homewick kept at home.
+  const here = await askWhoIsHere(ports);
+  if (here === null || (here !== undefined && push.to !== null && push.to !== here)) return handleElsewhere(push, here, ports);
   return push.clearOnly ? handleClearOnly(push, ports) : handleNormal(push, ports);
+}
+
+async function askWhoIsHere(ports: PushPorts): Promise<string | null | undefined> {
+  if (!ports.whoIsHere) return undefined;
+  const ask = () => ports.whoIsHere!().catch(() => undefined);
+  const since = ports.sweeps?.();
+  const here = await ask();
+  // Signed in or out on this device while asking: the answer may be about the person before.
+  return ports.sweeps?.() === since ? here : ask();
+}
+
+/** Its own tag, so these never pile up, and marked as a quiet note, so an open app takes it down. */
+const ELSEWHERE_TAG = 'not-signed-in-here';
+export const ELSEWHERE_BODY = 'A notification arrived for someone who isn’t signed in here.';
+
+/** A push for someone else, or for nobody: a browser insists on showing something, so it says no more than that. */
+async function handleElsewhere(push: ParsedPush, here: string | null, ports: PushPorts): Promise<PushOutcome> {
+  if (here === null) await attempt(() => ports.sessionGone?.());
+  const options: NoticeOptions = { body: ELSEWHERE_BODY, icon: ICON, badge: BADGE, tag: ELSEWHERE_TAG, lang: 'en-GB', silent: true, data: { url: '/', id: null, kind: 'system', settled: true } };
+  const shown = await attempt(() => ports.show('Homewick', options));
+  await closeAll((await listSafely(ports)).filter((n) => n.tag !== ELSEWHERE_TAG && push.clear.includes(noticeIdOf(n) ?? '')));
+  if (here === null) await attempt(() => ports.setBadge(0));
+  return shown ? 'quiet' : 'failed';
 }
 
 async function handleNormal(push: ParsedPush, ports: PushPorts): Promise<PushOutcome> {
@@ -311,7 +354,7 @@ async function handleClearOnly(push: ParsedPush, ports: PushPorts): Promise<Push
   return ok ? 'quiet' : 'failed';
 }
 
-/** Every notification on screen: someone signed in, signed out, joined or set up on this device. */
+/** Every notification on screen: someone signed in, signed out, joined or set up on this device, or changed role. */
 export async function closeEverything(ports: Pick<PushPorts, 'list'>): Promise<void> {
   const listed = await (async () => {
     try {

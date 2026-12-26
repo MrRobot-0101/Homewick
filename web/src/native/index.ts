@@ -95,6 +95,7 @@ function followAppData(): void {
   const resyncSoon = debounced(() => void syncReminders(), 4_000);
   const recheckLocationSoon = debounced(() => void refreshLocationSharing(), 2_000);
   let memberId: string | null | undefined;
+  let memberRole: string | undefined;
   let sharing: boolean | undefined;
 
   queryClient.getQueryCache().subscribe((event) => {
@@ -105,10 +106,14 @@ function followAppData(): void {
       const action = event.action.type;
 
       if (topic === 'auth-status' && action === 'success') {
-        const data = event.query.state.data as { session?: { member?: { id?: string } | null } | null } | undefined;
+        const data = event.query.state.data as { session?: { role?: string; member?: { id?: string } | null } | null } | undefined;
         const next = data?.session?.member?.id ?? null;
-        if (next === memberId) return;
+        const role = data?.session?.role;
+        if (next === memberId && role === memberRole) return;
+        // Straight from one person to another, or to a new role: the old reminders go now, not after the next sync.
+        if (memberId && next) void cancelAllReminders();
         memberId = next;
+        memberRole = role;
         if (next) {
           resyncSoon();
           recheckLocationSoon();

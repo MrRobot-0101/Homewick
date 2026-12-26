@@ -1,0 +1,7 @@
+# SHA-256 of better-sqlite3's prebuilt binaries for the image (scripts/fetch-better-sqlite3.mjs checks them).
+# The name says the package version (package-lock.json) and Node's module version (137 is Node 24).
+# To update after either changes, download both files from the package's releases, run sha256sum on them and
+# replace these lines. The build names the file it wants and, when a sum differs, the sum it got.
+#   https://github.com/WiseLibs/better-sqlite3/releases/download/v<version>/<name>
+99c43785639d5d3690c396ba245ee680ac8b469a46b19233a3546f0eb7f8e312  better-sqlite3-v12.11.1-node-v137-linux-x64.tar.gz
+60da4cbe1b1714c8db62f2ee71a9928cde5303dab57bde14c02debd12a784439  better-sqlite3-v12.11.1-node-v137-linux-arm64.tar.gz

@@ -4,7 +4,7 @@ import type { CalendarEvent, CalendarFeed, Category, EventPlace, GroupBooking, I
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 import { loadShares, removeShares, replaceShares, rowsOf, toPence, toPounds, viewSplit } from '../guests/shares.js';
-import { lastOccurrence } from './recurrence.js';
+import { MAX_WALKED_LENGTH, countBound, lastOccurrence, needsCountBound, withRepeatBudget, type CountBound } from './recurrence.js';
 import { DAY, dayMs, toFloat } from './time.js';
 
 export const BIRTHDAYS_CATEGORY_ID = 'cat-birthdays';
@@ -111,7 +111,30 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    // Who is named on an event only because it is also on a calendar of theirs: being named that way does not let a
+    // child change or delete it.
+    id: 'calendar-004-see-only-people',
+    sql: `ALTER TABLE calendar_events ADD COLUMN see_only_ids TEXT NOT NULL DEFAULT '[]';`,
+  },
+  {
+    // Where a repeat that stops after a number of times ends, worked out once: the first date it was worked out from
+    // (-1 = nothing kept, do not try again) and the last date (NULL = it never gets to the number), both on the floating
+    // clock. NULL in count_from = not worked out yet.
+    id: 'calendar-005-count-ends',
+    sql: `
+      ALTER TABLE calendar_events ADD COLUMN count_from INTEGER;
+      ALTER TABLE calendar_events ADD COLUMN count_last INTEGER;
+    `,
+  },
 ];
+
+/** `count_from` of a repeat there is nothing to keep for. */
+const NOTHING_KEPT = -1;
+/** The household time zone the kept ends were worked out in. */
+const COUNT_ZONE_KEY = 'count_ends_zone';
+/** Roughly how long one step of working out old rows runs before it gives others a turn. */
+const FILL_STEP_MS = 50;
 
 /* ───────────────────────────── Categories ───────────────────────────── */
 
@@ -132,6 +155,8 @@ export interface EventRecord extends CalendarEvent {
   tz: string | null;
   seriesId: ID | null;
   seriesStart: string | null;
+  /** Where the repeat's COUNT ends, when that has been worked out (never sent to anyone). */
+  countBound?: CountBound;
 }
 
 interface EventRow {
@@ -157,6 +182,9 @@ interface EventRow {
   series_id: string | null;
   series_start: string | null;
   place: string | null;
+  see_only_ids: string;
+  count_from: number | null;
+  count_last: number | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -185,14 +213,19 @@ function parsePlace(text: string | null): EventPlace | null {
   }
 }
 
+/** The field is left off altogether when nobody is named that way. */
+const seeOnly = (ids: ID[] | undefined): { seeOnlyIds?: ID[] } => (ids?.length ? { seeOnlyIds: ids } : {});
+
 /** The row's own fields; guests and the booking are filled in by the store (see `hydrate`). */
 const toRecord = (r: EventRow): EventRecord => ({
   id: r.id,
+  ...(r.rrule && r.count_from !== null && r.count_from !== NOTHING_KEPT ? { countBound: { rule: r.rrule, from: r.count_from, last: r.count_last } } : {}),
   title: r.title,
   description: r.description,
   location: r.location,
   categoryId: r.category_id,
   memberIds: jsonArray(r.member_ids, isString),
+  ...seeOnly(jsonArray(r.see_only_ids, isString)),
   allDay: r.all_day === 1,
   start: r.start_at,
   end: r.end_at,
@@ -223,6 +256,7 @@ export function publicEvent(e: EventRecord): CalendarEvent {
     location: e.location,
     categoryId: e.categoryId,
     memberIds: e.memberIds,
+    ...seeOnly(e.seeOnlyIds),
     allDay: e.allDay,
     start: e.start,
     end: e.end,
@@ -253,14 +287,23 @@ const SLACK = 2 * DAY;
  * Coarse [start, end] of everything an event can ever occupy, used only to
  * prefilter range queries in SQL (exact overlap is decided after expansion).
  */
-function boundsOf(e: Pick<EventRecord, 'allDay' | 'start' | 'end' | 'rrule' | 'tz'>, householdTz: string): { startMs: number; endMs: number } {
+function boundsOf(
+  e: Pick<EventRecord, 'allDay' | 'start' | 'end' | 'rrule' | 'tz'>,
+  householdTz: string,
+): { startMs: number; endMs: number; countFrom: number | null; countLast: number | null } {
   const startMs = e.allDay ? dayMs(e.start) : Date.parse(e.start);
   const endMs = e.allDay ? dayMs(e.end) + DAY : Date.parse(e.end);
-  if (!e.rrule) return { startMs, endMs };
+  if (!e.rrule) return { startMs, endMs, countFrom: null, countLast: null };
   const zone = e.tz ?? householdTz;
   const startFloat = e.allDay ? startMs : toFloat(zone, startMs);
-  const last = lastOccurrence(e.rrule, startFloat);
-  return { startMs, endMs: last === null ? FOREVER : Math.max(endMs, last + (endMs - startMs)) + SLACK };
+  const count = countBound(e.rrule, startFloat);
+  const last = lastOccurrence(e.rrule, startFloat, count ?? undefined);
+  return {
+    startMs,
+    endMs: last === null ? FOREVER : Math.max(endMs, last + (endMs - startMs)) + SLACK,
+    countFrom: count ? count.from : needsCountBound(e.rrule) ? NOTHING_KEPT : null,
+    countLast: count ? count.last : null,
+  };
 }
 
 /* ──────────────────────────────── Feeds ─────────────────────────────── */
@@ -307,14 +350,17 @@ export function createStore(db: Database.Database) {
     eventsInWindow: db.prepare('SELECT * FROM calendar_events WHERE start_ms < ? AND end_ms > ?'),
     localEvents: db.prepare(`SELECT * FROM calendar_events WHERE source = 'local' ORDER BY start_ms, id`),
     localByUid: db.prepare(`SELECT * FROM calendar_events WHERE source = 'local' AND uid = ? ORDER BY created_at LIMIT 1`),
+    localsByUid: db.prepare(`SELECT * FROM calendar_events WHERE source = 'local' AND uid = ? ORDER BY created_at, id LIMIT 20`),
     feedEvents: db.prepare('SELECT * FROM calendar_events WHERE feed_id = ?'),
     upsertEvent: db.prepare(`
       INSERT INTO calendar_events (
         id, title, description, location, category_id, member_ids, all_day, start_at, end_at, start_ms, end_ms,
-        rrule, exdates, reminders, album_id, place, source, feed_id, uid, tz, series_id, series_start, created_by, created_at, updated_at
+        rrule, exdates, reminders, album_id, place, source, feed_id, uid, tz, series_id, series_start, created_by, created_at, updated_at, see_only_ids,
+        count_from, count_last
       ) VALUES (
         @id, @title, @description, @location, @category_id, @member_ids, @all_day, @start_at, @end_at, @start_ms, @end_ms,
-        @rrule, @exdates, @reminders, @album_id, @place, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at
+        @rrule, @exdates, @reminders, @album_id, @place, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at, @see_only_ids,
+        @count_from, @count_last
       )
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title, description = excluded.description, location = excluded.location,
@@ -322,8 +368,13 @@ export function createStore(db: Database.Database) {
         start_at = excluded.start_at, end_at = excluded.end_at, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
         rrule = excluded.rrule, exdates = excluded.exdates, reminders = excluded.reminders, album_id = excluded.album_id, place = excluded.place,
         source = excluded.source, feed_id = excluded.feed_id, uid = excluded.uid, tz = excluded.tz,
-        series_id = excluded.series_id, series_start = excluded.series_start, updated_at = excluded.updated_at
+        series_id = excluded.series_id, series_start = excluded.series_start, updated_at = excluded.updated_at, see_only_ids = excluded.see_only_ids,
+        count_from = excluded.count_from, count_last = excluded.count_last
     `),
+    countToWorkOut: db.prepare(`SELECT * FROM calendar_events WHERE count_from IS NULL AND rrule IS NOT NULL AND (instr(rrule, 'COUNT=') > 0 OR length(rrule) > ?) LIMIT 100`),
+    keepCountEnd: db.prepare('UPDATE calendar_events SET end_ms = ?, count_from = ?, count_last = ? WHERE id = ?'),
+    skipCountEnd: db.prepare('UPDATE calendar_events SET count_from = ? WHERE id = ?'),
+    forgetCountEnds: db.prepare('UPDATE calendar_events SET count_from = NULL, count_last = NULL WHERE count_from IS NOT NULL'),
     deleteEvent: db.prepare('DELETE FROM calendar_events WHERE id = ?'),
     guestsOf: db.prepare('SELECT guest_id FROM event_guests WHERE event_id = ? ORDER BY position'),
     clearGuests: db.prepare('DELETE FROM event_guests WHERE event_id = ?'),
@@ -353,6 +404,7 @@ export function createStore(db: Database.Database) {
 
     meta: db.prepare('SELECT value FROM calendar_meta WHERE key = ?'),
     setMeta: db.prepare('INSERT INTO calendar_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+    clearMeta: db.prepare('DELETE FROM calendar_meta WHERE key = ?'),
   };
 
   /** A stored row as a record, with its guests and group booking (only events made in Homewick have any). */
@@ -408,10 +460,12 @@ export function createStore(db: Database.Database) {
       const row = q.localByUid.get(uid) as EventRow | undefined;
       return row ? hydrate(row) : null;
     },
+    /** The local events sharing a calendar UID, oldest first (the first few). */
+    localsByUid: (uid: string): EventRecord[] => (q.localsByUid.all(uid) as EventRow[]).map(hydrate),
     feedEvents: (feedId: ID): EventRecord[] => (q.feedEvents.all(feedId) as EventRow[]).map(hydrate),
     /** Insert, or overwrite the row with the same id (created_at/created_by of an existing row are kept). */
     saveEvent(e: EventRecord, householdTz: string): void {
-      const { startMs, endMs } = boundsOf(e, householdTz);
+      const { startMs, endMs, countFrom, countLast } = boundsOf(e, householdTz);
       q.upsertEvent.run({
         id: e.id,
         title: e.title,
@@ -419,6 +473,8 @@ export function createStore(db: Database.Database) {
         location: e.location,
         category_id: e.categoryId,
         member_ids: JSON.stringify(e.memberIds),
+        // Only ever people who are still named on the event.
+        see_only_ids: JSON.stringify((e.seeOnlyIds ?? []).filter((id) => e.memberIds.includes(id))),
         all_day: e.allDay ? 1 : 0,
         start_at: e.start,
         end_at: e.end,
@@ -438,6 +494,8 @@ export function createStore(db: Database.Database) {
         created_by: e.createdBy,
         created_at: e.createdAt,
         updated_at: e.updatedAt,
+        count_from: countFrom,
+        count_last: countLast,
       });
       if (e.source === 'feed') return;
       // Guests and the booking go with the event. Anyone who has since been removed is left out rather than failing the save.
@@ -453,6 +511,32 @@ export function createStore(db: Database.Database) {
       }
     },
     deleteEvent: (id: ID): boolean => q.deleteEvent.run(id).changes > 0,
+    /**
+     * Work out and keep where repeats end, for rows saved before that was kept (and again when the household's time zone
+     * changes), for about `forMs`. Each row has one import's repeat budget; a row past it is left as it is. True while
+     * there are more rows to do.
+     */
+    workOutCountEnds(householdTz: string, forMs = FILL_STEP_MS): boolean {
+      const zone = (q.meta.get(COUNT_ZONE_KEY) as { value: string } | undefined)?.value;
+      if (zone !== householdTz) {
+        if (zone !== undefined) q.forgetCountEnds.run();
+        q.setMeta.run(COUNT_ZONE_KEY, householdTz);
+      }
+      const began = Date.now();
+      const rows = q.countToWorkOut.all(MAX_WALKED_LENGTH) as EventRow[];
+      for (const row of rows) {
+        let bounds: ReturnType<typeof boundsOf> | null = null;
+        try {
+          bounds = withRepeatBudget(() => boundsOf(toRecord(row), householdTz));
+        } catch {
+          // A rule that cannot be worked through keeps its old bounds, and reads of it stay within the read budget.
+        }
+        if (bounds) q.keepCountEnd.run(bounds.endMs, bounds.countFrom ?? NOTHING_KEPT, bounds.countLast, row.id);
+        else q.skipCountEnd.run(NOTHING_KEPT, row.id);
+        if (Date.now() - began >= forMs) return true;
+      }
+      return rows.length > 0;
+    },
     /** Occurrences that were detached from a series (all of them, or those from `fromStart` on). */
     detached(seriesId: ID, fromStart?: string): EventRecord[] {
       const rows = fromStart === undefined ? q.detached.all(seriesId) : q.detachedFrom.all(seriesId, fromStart);
@@ -499,6 +583,9 @@ export function createStore(db: Database.Database) {
     },
     setMeta: (key: string, value: string): void => {
       q.setMeta.run(key, value);
+    },
+    clearMeta: (key: string): void => {
+      q.clearMeta.run(key);
     },
   };
 }

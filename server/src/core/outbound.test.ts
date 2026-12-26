@@ -1,4 +1,5 @@
 import http from 'node:http';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import zlib from 'node:zlib';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
@@ -186,6 +187,60 @@ describe('resolving and pinning', () => {
         slow.closeAllConnections();
         await new Promise<void>((resolve) => slow.close(() => resolve()));
       }
+    });
+  });
+});
+
+describe('an answer that can’t be used', () => {
+  /** A server that answers every request with exactly this status line. */
+  async function answering(status: string, run: (url: URL) => Promise<void>): Promise<void> {
+    const server = net.createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => socket.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\n\r\n`));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      await run(new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`));
+    } finally {
+      server.close();
+    }
+  }
+
+  it.each(['099 Low', '101 Switching Protocols', '101 Switching Protocols\r\nUpgrade: h2c\r\nConnection: upgrade', '600 High', '999 High'])(
+    'is a failed request: %s',
+    async (status) => {
+      await answering(status, async (url) => {
+        await expect(outboundRequest(url, { allowPrivate: true, signal: AbortSignal.timeout(3_000) })).rejects.toThrow(/can't be used \(HTTP \d+\)/);
+      });
+    },
+  );
+
+  it('keeps every status from 200 to 599', async () => {
+    for (const status of [200, 299, 599]) {
+      await answering(`${status} Fine`, async (url) => {
+        expect((await outboundRequest(url, { allowPrivate: true })).status).toBe(status);
+      });
+    }
+  });
+
+  it('is a failed request from fetch too', async () => {
+    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
+    vi.stubEnv('HTTPS_PROXY', 'http://127.0.0.1:9');
+    const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ status: 999, body: null } as Response);
+    try {
+      const resolver = async () => Promise.reject(new Error('no DNS here'));
+      await expect(outboundRequest(new URL('https://calendar.example.com/x'), { resolver })).rejects.toThrow(/HTTP 999/);
+    } finally {
+      fetched.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('a request whose time had already run out fails, and nothing else happens', async () => {
+    await answering('200 OK', async (url) => {
+      await expect(outboundRequest(url, { allowPrivate: true, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+      // Long enough for a late error from the dropped request to be raised.
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
   });
 });

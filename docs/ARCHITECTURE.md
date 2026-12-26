@@ -107,7 +107,7 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 `GET|POST /api/auth/display-links`, `PATCH|DELETE /api/auth/display-links/:id`,
 `GET /api/auth/display-login?key=` (old links: now only asks for approval) · `GET|POST /api/members`,
 `PATCH|DELETE /api/members/:id` · `GET|PATCH /api/settings` · `GET /api/stream` (SSE) ·
-`GET /api/health`.
+`GET /api/health` · `GET /api/auth/who` (whose session this browser has; does not keep it alive).
 
 Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
 a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `GET /api/stream/device` (public, SSE: while
@@ -116,7 +116,9 @@ collects its credential with `GET /api/auth/status`) · `POST /api/auth/pin-upgr
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
 `POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId?, place? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
-`parentPin` is also required by `PUT /api/admin/backups/settings` when it turns `enabled` off, `PATCH /api/auth/display-links/:id`
+`parentPin` is also required by `PUT /api/admin/backups/settings` when it turns `enabled` off or keeps fewer copies,
+`PUT /api/platform/retention` and `PUT /api/admin/ember/config` when they keep things for less time, `DELETE /api/auth/devices/:id`
+when `forget` names a device that is neither the one asking nor one only the caller has used, `PATCH /api/auth/display-links/:id`
 when it lets the display read more, `DELETE /api/smarthome/connection?forget=1`, `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
 `DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
 `POST /api/discover/feeds/household/rotate`, `DELETE /api/discover/feeds/household`, `POST`/`DELETE /api/discover/feeds/personal`, `DELETE /api/discover/feeds/personal/:memberId`, `PATCH /api/members/:id` when it changes a role or someone else's PIN, and
@@ -141,7 +143,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/platform/retention` · `PUT` | adult · admin | `PlatformRetention { activityDays, trashDays }` (defaults 365 and 30; limits 30–3650 and 1–365). |
 | `GET /api/admin/integrations` | admin | → `IntegrationHealth[]`: everything that has reported, plus configured-but-silent integrations (`unknown`) and those not set up (`off`). `core/health.ts` |
 | `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
-| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview`. Turning `enabled` off needs `parentPin` (`403 parent_pin_required` without it) and tells the other admins. |
+| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview`. Turning `enabled` off, or keeping fewer copies, needs `parentPin` (`403 parent_pin_required` without it) and tells the other admins. |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
 | `POST /api/admin/backups/restore` | admin, with their PIN | `BackupRestoreInput` → `{ restore: BackupRestore }` (a protected backup needs `passphrase`, which may be its recovery key: `400 passphrase_required`, `403 wrong_passphrase`), then Homewick stops with exit code 75 and restores as it next starts. Only registered where restoring from Settings is switched on (`HOMEWICK_RESTORE_IN_APP=1`; on Homewick Cloud, the host's own setting). At most three a day. `core/restore.ts` |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
@@ -149,7 +151,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState`: the "Finish setting up" guide, and `checklist`, the short list on Today for a new household (null once it is settled or hidden, and for households set up before it existed). Items are worked out from the household's data on each request; only what was skipped, and which admins opened the installed app on a phone, is stored. `core/onboarding.ts` |
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
-| `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
+| `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. `{ forget: true }` also stops trusting the device (`POST /api/auth/logout` takes it too). Sign-out-others answers `stillTrusted` with the names of those that stay trusted. |
 | `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig, parentPin? }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). `parentPin` is needed only when the display could then read more areas (by `areas`, `place` or its panels), or when `place` replaces areas chosen by hand. |
 | `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
 | `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day and kinds of day. |
@@ -192,7 +194,7 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | --- | --- |
 | `homewick.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
 | `hearth.db`, `database-migration.json` | Installs from before 0.8.7 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
-| `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it. |
+| `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it and the person asking added the photo. |
 | `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
 | `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
@@ -222,7 +224,7 @@ Cloud ignores it.
 - `GET /api/events/:id` → `CalendarEvent` · `POST /api/events` (`EventInput`) → `CalendarEvent`
 - `PATCH /api/events/:id[?scope=all|one|following&occurrenceStart=]` (`Partial<EventInput>`) → `CalendarEvent` (for `one`/`following` the series is split and the new event returned)
 - `DELETE /api/events/:id[?scope=all|one|following&occurrenceStart=]` → `{ ok: true }`
-- `GET /api/calendar/feeds` → `CalendarFeed[]` · `POST` (adult, `CalendarFeedInput`) · `PATCH /:id` · `DELETE /:id` · `POST /api/calendar/feeds/:id/sync` → `CalendarFeed`. Feeds re-sync hourly.
+- `GET /api/calendar/feeds` → `CalendarFeed[]` · `POST` (adult, `CalendarFeedInput`) · `PATCH /:id` · `DELETE /:id` · `POST /api/calendar/feeds/:id/sync` → `CalendarFeed`. Feeds re-sync hourly (once a day for one with more repeating events than can be worked through).
 - `POST /api/calendar/import` (multipart field `file`, an .ics) → `{ imported: number }`
 - `GET /api/calendar/export` (admin) → `CalendarExportInfo` (addresses null while switched off) · `POST /api/calendar/export/rotate` (admin, `parentPin`) → `CalendarExportInfo` · `DELETE /api/calendar/export` (admin, `parentPin`: switch off)
 - Discover feeds (admin only, every plan for the security controls): `GET /api/discover/feeds/links` → `DiscoverFeedLinksView` (never makes a link) · `GET /api/discover/feeds` (Plus) → `DiscoverFeedsInfo`
@@ -233,10 +235,10 @@ Cloud ignores it.
 **gcal** (`modules/gcal`, topics `feeds` for connection/link state, `events` when a pull changes events) — two-way Google Calendar sync, one Google account per adult. Uses `googleClientId` / `googleClientSecret` from `IntegrationSettings` (admin-only, blanked for everyone else). Tokens live only in SQLite (`gcal_accounts`) and are never returned or logged.
 - `GET /api/gcal/status` → `GoogleSyncStatus` (the caller's own connection; `redirectUri` is the address to register with Google)
 - `POST /api/gcal/connect` (adult, `GoogleConnectInput`) → `{ url }` — Google's consent page; carries a single-use `state` bound to the caller's session, valid 10 minutes. `409 not_configured` without client details.
-- `GET /api/gcal/callback?state=&code=` (public; validated by `state` alone) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google` (an HTML hand-back page with a `homewick://open?path=…` link when the connect was started with `returnTo: 'app'`)
+- `GET /api/gcal/callback?state=&code=` (public; needs a live `state` and the cookie `POST /api/gcal/connect` set in the same browser, with that session still signed in) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google`
 - `DELETE /api/gcal/connection[?keepEvents=1|0]` (adult; default 1 = keep events as ordinary local events) → `{ ok: true, removedEvents }`
 - `GET /api/gcal/calendars` (adult) → `GoogleCalendarInfo[]` · `PUT /api/gcal/links` (adult, `GoogleLinksInput` — the complete set of linked calendars; ones left out are unlinked) → `GoogleSyncStatus` · `POST /api/gcal/sync` (adult) → `GoogleSyncStatus`
-- Job `gcal-sync` pulls every linked calendar every 5 minutes; local changes are pushed from a queue straight after the edit's response. Two-way events are ordinary `source: 'local'` events plus a row in `gcal_event_links`; events from an import-only link are `source: 'feed'` with `feedId: null` (read-only). Conflict rule: last writer wins (Google `updated` vs Homewick `updatedAt`). See the header of `modules/gcal/sync.ts`.
+- Job `gcal-sync` pulls every linked calendar every 5 minutes (once a day for one with too much repeating); local changes are pushed from a queue straight after the edit's response. Two-way events are ordinary `source: 'local'` events plus a row in `gcal_event_links`; events from an import-only link are `source: 'feed'` with `feedId: null` (read-only). Conflict rule: last writer wins (Google `updated` vs Homewick `updatedAt`). See the header of `modules/gcal/sync.ts`.
 
 **lists** (`modules/lists`, topic `lists`)
 - `GET /api/lists[?includeArchived=1]` → `List[]` · `POST /api/lists` (`ListInput`) → `List` · `GET /api/lists/:id` → `ListWithItems` · `PATCH /api/lists/:id` → `List` · `DELETE /api/lists/:id`
@@ -468,7 +470,8 @@ without a connection are kept too, and sent when it is back. Three parts; types 
   So every cache key, page and the wall display agree, through refetches and reloads. A new overlay is
   a pure function plus one line in `overlayResponse`.
 - Owner: entries belong to the signed-in member (or `display:<id>`); only theirs are shown and sent.
-  Signing out discards them (Settings warns first).
+  Signing out discards them (Settings warns first). Each send carries `X-Homewick-Change-Owner`; if someone
+  else is signed in by then, the server answers `401 signed_in_changed` and the entry waits for its owner.
 - UI: `shell/OutboxStatus.tsx` (in the app shell and on the wall display) says "You're offline. 2 changes
   waiting to send", "All changes sent" and "1 change wasn't saved — Review", through one polite
   `role="status"`. **Review** shows both versions of each clashing field with **Use mine instead**
@@ -622,7 +625,8 @@ link from an admin instead. A session that was signed in before PINs became
 compulsory keeps working, but `Session.mustSetPin` is true and every non-GET
 request except setting the PIN (`PATCH /api/members/<own id>` with `pin`) and
 signing out answers `403 pin_required` until it is done. Children's PINs are
-optional unless an admin switches on `HouseholdSettings.security.childPinsRequired`.
+optional unless an admin switches on `HouseholdSettings.security.childPinsRequired`; while it is on, a child
+without one has no session.
 Wrong PINs are limited per member and per client address with an escalating
 lockout (`429 locked`), and logged to the activity log as admin-only.
 
@@ -685,7 +689,8 @@ return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhe
    `memberIds` narrow who is offered), then calls with the header, and if the
    server still answers `step_up_required` asks once more. On a touch screen the
    dialog has its own number pad (`features/auth/PinPad.tsx`), which fills the same
-   PIN box as a real keyboard. The request and the rate limits are the same.
+   PIN box as a real keyboard. The request and the rate limits are the same. The dialog closes after 25
+   seconds if left alone.
 
 **Per-display configuration.** Every display link (`DisplayLink.config`,
 `DisplayDeviceConfig`) can override the household defaults:

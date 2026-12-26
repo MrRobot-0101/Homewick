@@ -6,6 +6,22 @@ import { eventMigrations } from './events/store.js';
 import { offersMigrations } from './offers/store.js';
 import { plannerMigrations } from './planner/store.js';
 
+/**
+ * When someone was last made a child: what was learned about them as a grown-up, before then, is theirs to clear
+ * (preferences.ts). On its own, so that a restore by hand can add it to an older backup (core/restore-files.ts).
+ */
+export const discoverKeptMigrations: Migration[] = [
+  {
+    id: 'discover-013-kept-private',
+    sql: `
+      CREATE TABLE discover_kept_private (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        until TEXT NOT NULL
+      );
+    `,
+  },
+];
+
 export const discoverMigrations: Migration[] = [
   {
     id: 'discover-001-init',
@@ -78,6 +94,7 @@ export const discoverMigrations: Migration[] = [
         WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
     `,
   },
+  ...discoverKeptMigrations,
 ];
 
 export interface EventWindow {

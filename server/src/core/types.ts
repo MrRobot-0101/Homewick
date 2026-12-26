@@ -70,6 +70,14 @@ export interface Services extends PlatformServices {
      * throws or rejects is logged and cannot stop the removal; a returned promise is not waited for.
      */
     beforeRemoved?(listener: (memberId: ID) => void | Promise<unknown>): void;
+    /** Called after someone's role changed (the new role is saved), for areas whose rules depend on who is a child. */
+    onRoleChanged?(listener: (memberId: ID, change: { from: Member['role']; to: Member['role'] }) => void): void;
+    /** A child now who was a grown-up here first and used Homewick as one: only they keep a grown-up's own say. */
+    isFormerGrownUp?(memberId: ID): boolean;
+    /** When a child now was a grown-up ('' = from the start): what they made themselves then stays private to them. */
+    grownUpTimes?(memberId: ID): { since: string; until: string }[];
+    /** A grown-up now, who has been one here (or in the family) for 7 days or more. */
+    settledGrownUp?(memberId: ID): boolean;
   };
   events?: {
     /** Expanded occurrences overlapping [from, to]. Accepts IsoDate or IsoDateTime bounds. */
@@ -263,6 +271,15 @@ export interface PlatformServices {
         restore(snapshot: unknown, by: { role: SessionRole; memberId: ID | null }): void | Promise<void>;
         /** Final clean-up when the item is purged (files, say). Rows are already gone. */
         purge?(snapshot: unknown): void | Promise<void>;
+        /**
+         * For an area whose audience can change: who may see the item as things stand now. Asked on top of who
+         * could when it was deleted, so it only narrows (but see `membersNowDecide`). Null: no further limit.
+         */
+        membersNow?(snapshot: unknown): ID[] | null;
+        /** `membersNow` takes the place of the people named when it was deleted, instead of narrowing them. */
+        membersNowDecide?: boolean;
+        /** What the activity log calls the item when it is put back, where the title says more than the log may. */
+        logName?(snapshot: unknown): string;
       },
     ): void;
     /**
@@ -362,5 +379,7 @@ declare module 'fastify' {
     adult?: boolean;
     /** Allow wall-display sessions to call this non-GET route (ticking items off on a touch display). */
     displayWritable?: boolean;
+    /** Asked by a device in the background: it does not count as using the session. */
+    passive?: boolean;
   }
 }

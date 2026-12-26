@@ -5,7 +5,8 @@
  * LAN address is the whole point. On Homewick Cloud the server sits on the host's network, where a LAN
  * address means something else entirely. So there Home Assistant must be reachable at a public address
  * (a Nabu Casa or other internet address): the name is resolved and checked on every request, and the
- * connection is made to the address that was checked (`core/outbound.ts`).
+ * connection is made to the address that was checked (`core/outbound.ts`). It has to be https, because
+ * the access token travels with every request over the internet.
  *
  * The live WebSocket cannot be pinned the same way, so on Cloud Home Assistant is read by polling only.
  */
@@ -13,7 +14,7 @@ import { OutboundBlockedError, outboundRequest } from '../../core/outbound.js';
 import { parsePublicUrl, UnsafeUrlError } from '../discover/safeFetch.js';
 import { badRequest } from '../../core/util.js';
 
-/** Refuse (with a 400 wording an admin can act on) an address that is plainly local: a private address, `.local`, a single-word name. */
+/** Refuse (with a 400 wording an admin can act on) an address that is plainly local (a private address, `.local`, a single-word name) or not https. */
 export function assertPublicHaAddress(url: string): void {
   try {
     parsePublicUrl(url);
@@ -21,11 +22,13 @@ export function assertPublicHaAddress(url: string): void {
     if (err instanceof UnsafeUrlError) throw badRequest('On Homewick Cloud, Home Assistant has to be reachable from the internet. Use its public address, not one on your home network.');
     throw err;
   }
+  if (new URL(url).protocol !== 'https:') throw badRequest('On Homewick Cloud the Home Assistant address has to start with https:// so that your access token is protected.');
 }
 
 /** A `fetch` that only ever talks to public addresses, never follows a redirect, and connects to the address it checked. */
 export const publicOnlyFetch: typeof fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url);
+  if (url.protocol !== 'https:') throw new TypeError('Home Assistant has to be reached over https');
   const headers: Record<string, string> = {};
   new Headers(init?.headers).forEach((value, name) => {
     headers[name] = value;

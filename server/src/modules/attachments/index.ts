@@ -8,9 +8,10 @@ import type { Attachment, SearchHit, SessionRole, StorageUsage, Visibility } fro
 import { handleSubject } from '../../core/notification-subjects.js';
 import { whoDid } from '../../core/platform/names.js';
 import type { Actor, HomewickModule } from '../../core/types.js';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { HttpError, badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ALLOWED_LABEL, convertToJpeg, inspectUpload, kindForMime, UnsupportedFileError, type FileKind } from './inspect.js';
 import { withoutLocation } from './location.js';
+import { prepareOriginal } from './originals.js';
 import { contentDisposition, nameForMessage, sanitiseName, withExtension } from './names.js';
 import { formatBytes, storageQuota, WARN_AT } from './quota.js';
 import { AttachmentStorage, sweepOrphans } from './storage.js';
@@ -389,6 +390,8 @@ const mod: HomewickModule = {
         let beforeOwner = 0;
         for await (const part of req.parts(partsOptions)) {
           if (part.type !== 'file') {
+            // A value cut at the size limit is turned away, never saved short.
+            if (part.valueTruncated) throw httpError(413, 'too_large', 'The details sent with those files are too long');
             if (typeof part.value === 'string' && (part.fieldname === 'ownerType' || part.fieldname === 'ownerId' || part.fieldname === 'label')) {
               fields[part.fieldname] = part.value;
             }
@@ -679,11 +682,12 @@ const mod: HomewickModule = {
       let length = size;
       if (strip) {
         try {
-          const clean = await withoutLocation(await fsp.readFile(file));
+          const clean = await prepareOriginal(app, req, reply, async () => withoutLocation(await fsp.readFile(file)));
           body = clean.data;
           length = clean.data.length;
           if (clean.mime) type = clean.mime;
         } catch (err) {
+          if (err instanceof HttpError) throw err; // the queue's own answer: busy, try again
           app.log.error({ err, id: row.id }, 'attachments: could not take the location out of a picture');
           throw httpError(500, 'location', 'This picture could not be made safe to share. Try again later.');
         }

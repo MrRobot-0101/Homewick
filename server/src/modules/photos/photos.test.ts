@@ -94,6 +94,16 @@ describe('photos: albums', () => {
   afterAll(() => t.close());
   afterEach(() => vi.restoreAllMocks());
 
+  it('takes an event only by an id', async () => {
+    for (const eventId of ['evt_1?scope=all', '../lists/l1', '..', 'two words']) {
+      expect((await t.api('POST', '/api/albums', { title: 'A', eventId })).status, eventId).toBe(400);
+    }
+    const album = (await t.api<Album>('POST', '/api/albums', { title: 'A', eventId: 'evt_1' })).body;
+    expect((await t.api('PATCH', `/api/albums/${album.id}`, { eventId: 'evt_1#x' })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/albums/${album.id}`, { eventId: null })).status).toBe(200);
+    await t.api('DELETE', `/api/albums/${album.id}`);
+  });
+
   it('creates, reads, updates and deletes an album', async () => {
     const publish = vi.spyOn(t.app.bus, 'publish');
     const created = await t.api<Album>('POST', '/api/albums', { title: '  Cornwall 2024 ', description: 'Sun, sand, pasties', date: '2024-08-17', eventId: 'evt_1' });

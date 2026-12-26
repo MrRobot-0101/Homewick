@@ -3,11 +3,11 @@
  * categories, cross-source de-duplication, and the ingest's change, cancellation and fault handling.
  */
 import Database from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runMigrations } from '../../../core/db.js';
 import { testContext } from '../sources/testing.js';
 import type { IngestMeta, SourcedEvent } from '../sources/types.js';
-import { createEventIngest, MISSING_RUNS_TO_DROP } from './ingest.js';
+import { createEventIngest, INGEST_BATCH, MISSING_RUNS_TO_DROP } from './ingest.js';
 import { categorise, expandArea, inAreas, samePlace, statusFromTitle, stripVenueSuffix, titleSimilarity, titleTokens, DUPLICATE_THRESHOLD } from './model.js';
 import { normaliseEvent, pricesFromText } from './normalise.js';
 import { whenRange } from './service.js';
@@ -79,6 +79,12 @@ describe('normalising times', () => {
   it('a "+01:00" summer time is the same local evening', () => {
     const n = normaliseEvent(SUMMER_SHOW, TZ).event!;
     expect(n).toMatchObject({ startUtc: '2027-09-11T18:00:00.000Z', startDate: '2027-09-11', startTime: '19:00' });
+  });
+
+  it('does not keep a very long web address', () => {
+    const long = `https://whatson.example/${'p'.repeat(5000)}`;
+    expect(normaliseEvent({ ...vbRadio, url: long }, TZ)).toMatchObject({ event: null, reason: 'no link' });
+    expect(normaliseEvent({ ...vbRadio, bookingUrl: long, imageUrl: long }, TZ).event).toMatchObject({ bookingUrl: null, imageUrl: null });
   });
 
   it('times on the night the clocks change: the hour that does not exist moves forward, never backwards', () => {
@@ -224,6 +230,75 @@ describe('ingest', () => {
     expect(r.added).toBe(2);
     expect(r.duplicatesRemoved).toBe(0);
     expect(store.between('2026-12-18', '2026-12-18').filter((e) => e.title === 'Christmas by Candlelight')).toHaveLength(2);
+  });
+
+  it('merges only one of two listings a source gives for a show another source already has', () => {
+    const { store, ing, meta } = setup();
+    ing.ingest([wg('Radio Days')], meta('grand', 3));
+    const r = ing.ingest([vbRadio, { ...vbRadio, sourceEventId: 'radio-again' }], meta('whatson', 1));
+    expect(r).toMatchObject({ duplicatesRemoved: 1, added: 1 });
+    expect(store.between('2027-05-06', '2027-05-06')).toHaveLength(2);
+  });
+
+  it('does not look up every overlapping event again for each new listing', () => {
+    const { store, ing, meta } = setup();
+    const run = (from: string) =>
+      Array.from({ length: 300 }, (_, i) => ev(`${from}-${i}`, `Exhibition number${i}`, '2027-01-01', { allDay: true, end: '2027-06-30' }));
+    ing.ingest(run('grand'), meta('grand', 3));
+    const links = vi.spyOn(store, 'links');
+    const r = ing.ingest(run('whatson'), meta('whatson', 1));
+    expect(r).toMatchObject({ duplicatesRemoved: 300, added: 0 });
+    // Once per listing, to rebuild its event; not once per pair of listings.
+    expect(links.mock.calls.length).toBeLessThanOrEqual(600);
+  });
+
+  /** Counts the turns other work gets while `work` runs. */
+  async function turnsDuring<T>(work: () => Promise<T>): Promise<{ result: T; turns: number }> {
+    let turns = 0;
+    let going = true;
+    const tick = () => {
+      if (!going) return;
+      turns += 1;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const result = await work();
+    going = false;
+    return { result, turns };
+  }
+  const exhibitions = (from: string, n: number, first = 0) =>
+    Array.from({ length: n }, (_, i) => ev(`${from}-${first + i}`, `Exhibition number${first + i}`, '2027-01-01', { allDay: true, end: '2027-06-30' }));
+
+  it('lets other work run between batches of a long run, and stores the same as one go', async () => {
+    const whole = setup();
+    const batched = setup();
+    const n = INGEST_BATCH * 5;
+    // Another source first, so that some listings are copies; then a run, and one with many listings gone.
+    const runs = [
+      { items: exhibitions('grand', n / 2), source: 'grand' },
+      { items: exhibitions('whatson', n), source: 'whatson' },
+      { items: exhibitions('whatson', n - n / 4, n / 4), source: 'whatson' },
+    ];
+    const stored = (db: ReturnType<typeof setup>['db']) => ({
+      events: db.prepare('SELECT * FROM discover_events ORDER BY id').all(),
+      links: db.prepare('SELECT * FROM discover_event_links ORDER BY source_id, source_event_id').all(),
+    });
+    for (const [i, run] of runs.entries()) {
+      const expected = whole.ing.ingest(run.items, whole.meta(run.source, 3));
+      const { result, turns } = await turnsDuring(() => batched.ing.ingestInBatches(run.items, batched.meta(run.source, 3)));
+      expect(result, `run ${i}`).toEqual(expected);
+      expect(turns, `run ${i}`).toBeGreaterThanOrEqual(Math.ceil(run.items.length / INGEST_BATCH) - 1);
+      expect(stored(batched.db), `run ${i}`).toEqual(stored(whole.db));
+    }
+  }, 30_000); // Many listings, stored twice: a busy machine needs longer than the usual limit.
+
+  it('finds a copy of an event that another source added during a pause', async () => {
+    const { store, ing, meta } = setup();
+    // The first batch reads the other sources' events; the show arrives before the listing of it is reached.
+    const run = ing.ingestInBatches([...exhibitions('whatson', INGEST_BATCH), vbRadio], meta('whatson', 1));
+    ing.ingest([wg('Radio Days')], meta('grand', 3));
+    expect(await run).toMatchObject({ added: INGEST_BATCH, duplicatesRemoved: 1 });
+    expect(store.between('2027-05-06', '2027-05-06').filter((e) => e.title === 'Radio Days')).toHaveLength(1);
   });
 
   it('bumps SEQUENCE when something a calendar shows changes', () => {

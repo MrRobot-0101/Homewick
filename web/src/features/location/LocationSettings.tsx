@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
+import { sameSession } from '../../lib/sessionOwner';
 import { Avatar, Button, Chip, Field, LoadingBlock, SegmentedControl, Select, Switch, toast, toastError } from '../../ui';
 import {
   DEFAULT_PREFS,
@@ -144,7 +145,7 @@ function ChildrenPanel() {
           <Switch
             key={c.memberId}
             checked={c.sharing}
-            disabled={set.isPending}
+            disabled={set.isPending || (c.ownSay && !c.sharing)}
             onChange={(sharing) =>
               set.mutate(
                 { memberId: c.memberId, sharing },
@@ -152,7 +153,7 @@ function ChildrenPanel() {
               )
             }
             label={`${c.name} shares their location`}
-            description={c.state === 'paused' ? 'Paused by them for now' : c.sharing ? 'On' : 'Off: nothing is sent or stored'}
+            description={c.state === 'paused' ? 'Paused by them for now' : c.sharing ? 'On' : c.ownSay ? 'Off. Only they can turn it on' : 'Off: nothing is sent or stored'}
           />
         ))}
       </div>
@@ -209,7 +210,7 @@ const BLOCKED_HELP = isNativeShell()
 const UNSUPPORTED_HELP =
   "Needs an https address.";
 
-function SharingPanel() {
+export function SharingPanel() {
   const { me } = useAuth();
   const members = useMembers();
   const qc = useQueryClient();
@@ -231,11 +232,14 @@ function SharingPanel() {
   const unsupported = problem === 'unsupported' || permission === 'unsupported';
 
   /** Read this device's position (this is what may show the browser's prompt) and send it. */
-  const reportOnce = async (): Promise<'sent' | 'denied' | 'unsupported' | 'unavailable'> => {
+  const reportOnce = async (): Promise<'sent' | 'denied' | 'unsupported' | 'unavailable' | 'signed-out'> => {
+    // The wait for the device (or for an answer to its question) can outlast the person who tapped.
+    const still = sameSession();
     try {
       const pos = await currentPosition();
+      if (!still()) return 'signed-out';
       setProblem(null);
-      await sendLocation(toLocationUpdate(pos));
+      await sendLocation({ ...toLocationUpdate(pos), forMember: me?.id });
       qc.invalidateQueries({ queryKey: ['locations'] });
       return 'sent';
     } catch (err) {
@@ -249,6 +253,7 @@ function SharingPanel() {
 
   const turnOn = async () => {
     setBusy(true);
+    const still = sameSession();
     try {
       // Ask the device first, so the switch only goes on once the browser has agreed.
       let pos: GeolocationPosition | null = null;
@@ -261,9 +266,11 @@ function SharingPanel() {
         // In the Android app the native side can still report, so carry on; in a browser, stop here.
         if (err.reason !== 'unavailable' && !isNativeShell()) return;
       }
-      await save.mutateAsync({ sharing: true });
+      if (!still()) return;
+      await save.mutateAsync({ sharing: true, forMember: me?.id });
+      if (!still()) return;
       if (pos) {
-        await sendLocation(toLocationUpdate(pos));
+        await sendLocation({ ...toLocationUpdate(pos), forMember: me?.id });
         qc.invalidateQueries({ queryKey: ['locations'] });
         toast('Location sharing is on', 'success');
       } else {
@@ -279,7 +286,7 @@ function SharingPanel() {
   const turnOff = async () => {
     setBusy(true);
     try {
-      await save.mutateAsync({ sharing: false });
+      await save.mutateAsync({ sharing: false, forMember: me?.id });
       setProblem(null);
       toast('Sharing off. Last location deleted', 'success');
     } catch (err) {
@@ -302,7 +309,7 @@ function SharingPanel() {
     }
   };
 
-  const setPref = (patch: LocationPrefsInput) => save.mutate(patch, { onError: toastError });
+  const setPref = (patch: LocationPrefsInput) => save.mutate({ ...patch, forMember: me?.id }, { onError: toastError });
 
   const state = prefs.state ?? (prefs.sharing ? 'on' : 'off');
   const shareWith: LocationShareWith = prefs.shareWith ?? (prefs.visibleToFamily ? 'everyone' : 'nobody');
@@ -312,14 +319,15 @@ function SharingPanel() {
 
   const pause = (minutes: number) =>
     save.mutate(
-      { pauseMinutes: minutes },
+      { pauseMinutes: minutes, forMember: me?.id },
       {
         onSuccess: (next) => toast(next.pausedUntil ? `Paused until ${format(parseISO(next.pausedUntil), 'EEE d MMM, HH:mm')}. Last position deleted` : 'Sharing again', 'success'),
         onError: toastError,
       },
     );
 
-  const toggleChosen = (id: string) => setPref({ shareWith: 'chosen', shareWithMemberIds: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id] });
+  // Only the one tapped is sent, so a tap never brings back someone taken off a moment ago.
+  const toggleChosen = (id: string) => setPref({ shareWith: 'chosen', chosen: { id, on: !chosen.includes(id) } });
 
   return (
     <section className="loc-block" aria-label="Location sharing">

@@ -6,7 +6,6 @@ import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useMembers } from '../../../lib/hooks';
 import { homewickNative } from '../../../native';
-import { openExternal } from '../../../native/shell';
 import { Button, IconButton, LoadingBlock, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { GoogleCalendarConnected } from './GoogleCalendarConnected';
@@ -18,7 +17,7 @@ import { PlusNotice } from '../../../lib/licence';
 
 /** What to say when Google sends someone back without a connection. */
 const PROBLEMS: Record<string, string> = {
-  expired: 'That took too long. Please try again.',
+  expired: 'That took too long, or was finished in another browser. Please press Connect again.',
   denied: "Access wasn't given, so nothing was connected.",
   permission: "Calendar permission wasn't given. Try again and leave the calendar box ticked.",
   no_refresh: "Google didn't grant lasting access. Please try again.",
@@ -42,8 +41,6 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
   const members = useMembers();
   const [params, setParams] = useSearchParams();
   const [problem, setProblem] = useState<string | null>(null);
-  /** Inside the Android app the Google screen opens in the phone's browser; this is "we're waiting for you to come back". */
-  const [waiting, setWaiting] = useState(false);
   const handled = useRef<string | null>(null);
   const status = useGoogleStatus();
 
@@ -54,7 +51,6 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
     const key = params.toString();
     if (handled.current !== key) {
       handled.current = key;
-      setWaiting(false);
       if (result === 'connected') {
         setProblem(null);
         toast('Google Calendar connected — now choose which calendars to bring in', 'success');
@@ -69,27 +65,16 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
     setParams(next, { replace: true });
   }, [params, setParams, qc]);
 
-  // Coming back to the app from the browser without the hand-back link: look again.
-  useEffect(() => {
-    if (!waiting) return;
-    const look = () => {
-      if (document.visibilityState === 'visible') qc.invalidateQueries({ queryKey: ['feeds'] });
-    };
-    document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
-  }, [waiting, qc]);
-
   const connect = useMutation({
-    mutationFn: () => api.post<{ url: string }>('/api/gcal/connect', { returnTo: homewickNative() ? 'app' : 'web', ...(inGuide ? { page: 'setup' } : {}) }),
+    mutationFn: () => api.post<{ url: string }>('/api/gcal/connect', inGuide ? { page: 'setup' } : {}),
     onSuccess: ({ url }) => {
-      setProblem(null);
+      // A copy of the old Android app cannot finish this: it has to be done in the browser where it starts.
       if (homewickNative()) {
-        // Google refuses to sign people in inside an app's own web view: use the phone's browser.
-        setWaiting(true);
-        openExternal(url);
-      } else {
-        window.location.href = url;
+        setProblem('To connect Google Calendar, open Homewick in a web browser and press Connect there.');
+        return;
       }
+      setProblem(null);
+      window.location.href = url;
     },
     onError: toastError,
   });
@@ -155,16 +140,11 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
               <div className="hs-gintro__text">
                 <strong>Connect your own Google account</strong>
               </div>
-              <Button className="hs-gintro__action" variant="primary" onClick={() => connect.mutate()} loading={connect.isPending} disabled={waiting}>
+              <Button className="hs-gintro__action" variant="primary" onClick={() => connect.mutate()} loading={connect.isPending}>
                 Connect Google Calendar
               </Button>
             </div>
           </Panel>
-          {waiting && (
-            <Callout tone="info" title="Finish in your browser">
-              When you've signed in, tap <strong>Back to Homewick</strong> or come back to this screen.
-            </Callout>
-          )}
           {blocked && (
             <Callout tone="warning" title="Connecting won't work from this address">
               {REDIRECT_PROBLEM_TEXT[blocked]}

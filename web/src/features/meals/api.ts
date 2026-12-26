@@ -40,10 +40,11 @@ import type {
   UseItUp,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'meals' topic so realtime invalidation reaches it. */
 const ALL = ['meals'] as const;
-const enc = encodeURIComponent;
+const enc = pathId;
 
 function useInvalidate() {
   const qc = useQueryClient();

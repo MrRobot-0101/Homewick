@@ -73,6 +73,10 @@ describe('recurrence helpers', () => {
     expect(() => normaliseRRule('FREQ=WEEKLY;INTERVAL=0', start)).toThrow();
     // Rules that can never produce a day are refused up front.
     expect(() => normaliseRRule('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', start)).toThrow(/never/);
+    // A daily rule that never lands is looked for over a few years only.
+    const began = performance.now();
+    for (let i = 0; i < 10; i++) expect(() => normaliseRRule('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', start)).toThrow(/never/);
+    expect(performance.now() - began).toBeLessThan(3000);
     expect(() => normaliseRRule('FREQ=DAILY;UNTIL=20251231', start)).toThrow(/never/);
   });
 
@@ -119,6 +123,43 @@ describe('recurrence helpers', () => {
   });
 });
 
+
+describe('reading a chore that began long ago', () => {
+  it('does not walk every day since it began', () => {
+    const began = performance.now();
+    for (let day = 1; day <= 28; day++) {
+      const date = `2026-12-${String(day).padStart(2, '0')}`;
+      expect(dueDates('FREQ=DAILY', '0100-01-01', date, date)).toHaveLength(1);
+      expect(dueDates('FREQ=WEEKLY;BYDAY=MO,TH', '0100-01-01', date, date).length).toBeLessThan(2);
+      expect(dueDates('FREQ=DAILY;COUNT=99999999', '0100-01-01', date, date)).toHaveLength(1);
+    }
+    expect(performance.now() - began).toBeLessThan(2000);
+  });
+
+  it('numbers the turns as a reading from the start would', () => {
+    const rules = [
+      'FREQ=DAILY',
+      'FREQ=DAILY;INTERVAL=3;BYDAY=MO,WE,FR',
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SA;WKST=SU',
+      'FREQ=WEEKLY;BYDAY=TU,SU;BYSETPOS=1',
+      'FREQ=DAILY;BYMONTH=6,7',
+      'FREQ=MONTHLY;BYDAY=-1FR',
+      'FREQ=YEARLY',
+      'FREQ=DAILY;COUNT=900',
+      'FREQ=WEEKLY;UNTIL=20281120T120000Z',
+      'FREQ=DAILY;BYHOUR=9,17',
+    ];
+    // A Wednesday, so that the first week is a part week.
+    const start = '2023-03-15';
+    for (const rule of rules) {
+      const whole = dueDates(rule, start, start, '2029-12-31');
+      expect(whole.map((d) => d.index), rule).toEqual(whole.map((_, i) => i));
+      for (const [from, to] of [['2023-03-20', '2023-04-20'], ['2025-06-01', '2025-07-15'], ['2028-11-01', '2029-02-01']] as const) {
+        expect(dueDates(rule, start, from, to), `${rule} from ${from}`).toEqual(whole.filter((d) => d.date >= from && d.date <= to));
+      }
+    }
+  });
+});
 describe('chores CRUD', () => {
   it('creates with defaults, lists, updates and deletes', async () => {
     const created = await t.api<Chore>('POST', '/api/chores', { title: '  Hoover the lounge  ' });
@@ -358,6 +399,17 @@ describe('schedule', () => {
     expect((await t.api('GET', '/api/chores/schedule?from=nope&to=2026-01-01')).status).toBe(400);
     expect((await t.api('GET', '/api/chores/schedule?from=2026-01-01&to=2026-05-01')).status).toBe(200); // exactly 120 days
     expect((await t.api('GET', '/api/chores/schedule?from=2026-01-01&to=2026-05-02')).status).toBe(400);
+    // Dates far from today are turned down.
+    await createChore({ title: 'Bins', rrule: 'FREQ=DAILY', startDate: '2026-01-01' });
+    const began = performance.now();
+    for (const range of ['from=9998-01-01', 'from=9998-01-01&to=9998-01-07', 'from=1901-01-01&to=1901-01-07']) {
+      expect((await t.api('GET', `/api/chores/schedule?${range}`)).status, range).toBe(400);
+    }
+    const [bins] = (await t.api<Chore[]>('GET', '/api/chores')).body;
+    expect((await t.api('DELETE', `/api/chores/${bins!.id}/complete?date=9998-01-01`)).status).toBe(400);
+    expect(performance.now() - began).toBeLessThan(2000);
+    expect((await t.api('POST', '/api/chores', { title: 'Old', startDate: '0001-01-01' })).status).toBe(400);
+    await t.api('DELETE', `/api/chores/${bins!.id}`);
     // With no bounds: the week starting today.
     await createChore({ title: 'Daily', rrule: 'FREQ=DAILY' });
     const week = await t.api<ChoreOccurrence[]>('GET', '/api/chores/schedule');

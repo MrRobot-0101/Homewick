@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Camera, ChevronRight, ImageIcon, Images, Lock, Mountain, Plus, Sun, UploadCloud } from 'lucide-react';
 import type { Album, ID, Photo } from '@homewick/shared';
+import { onSessionOwner, sameSession } from '../../lib/sessionOwner';
 import { takeSharedFiles } from '../../pwa';
 import { Button, LoadingBlock, Page, SectionTitle, confirmDialog, toast } from '../../ui';
 import { AlbumForm } from './AlbumForm';
@@ -142,6 +143,8 @@ function FirstAlbum({ onNew }: { onNew: () => void }) {
 
 // Shared files can only be taken once, so remember the request across React's double-invoked effects.
 let sharedRequest: Promise<File[]> | null = null;
+// They belong to whoever was signed in: nothing read for one person is kept for the next.
+onSessionOwner(() => (sharedRequest = null));
 
 function SharedPreview({ files }: { files: File[] }) {
   const shown = useMemo(() => files.slice(0, 5), [files]);
@@ -193,7 +196,12 @@ function SharedIntake({ files, onFinished }: { files: File[]; onFinished: () => 
         open={step === 'pick'}
         onClose={askToDiscard}
         title={`Add ${plural(n, 'photo')} to…`}
-        intro={<SharedPreview files={files} />}
+        intro={
+          <>
+            <SharedPreview files={files} />
+            <p className="muted">Only add these if you shared them yourself.</p>
+          </>
+        }
         onPick={(album) => sendTo(album.id)}
         onNew={() => setStep('new')}
       />
@@ -202,17 +210,20 @@ function SharedIntake({ files, onFinished }: { files: File[]; onFinished: () => 
   );
 }
 
-function useSharedFiles(): [File[], () => void] {
+export function useSharedFiles(): [File[], () => void] {
   const [params, setParams] = useSearchParams();
   const requested = params.get('shared') === '1';
   const [files, setFiles] = useState<File[]>([]);
 
+  useEffect(() => onSessionOwner(() => setFiles([])), []);
+
   useEffect(() => {
     if (!requested) return;
     let live = true;
+    const still = sameSession();
     sharedRequest ??= takeSharedFiles().catch(() => []);
     void sharedRequest.then((taken) => {
-      if (!live) return;
+      if (!live || !still()) return;
       sharedRequest = null;
       const images = taken.filter(isImageFile);
       if (images.length) setFiles(images);

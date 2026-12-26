@@ -6,13 +6,17 @@
  * Files are downscaled one at a time, then sent three per request. When a
  * whole request is rejected the batch is retried file by file, so one bad
  * photo never takes its neighbours down with it.
+ *
+ * A photo belongs to whoever picked it: only they see it in the queue, and it is only sent while they are signed in.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ID, Photo } from '@homewick/shared';
-import { api, ApiRequestError } from '../../lib/api';
+import { CHANGE_OWNER_HEADER, SIGNED_IN_CHANGED, type ID, type Photo } from '@homewick/shared';
+import { apiRequest, ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
+import { onDropUnsent, onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { addPhotosToCache, keys } from './data';
 import { prepareImage, type Prepared } from './prepare';
+import { pathId } from '../../lib/apiPath';
 
 const BATCH_SIZE = 3;
 /** The server refuses anything bigger than this, so don't spend mobile data finding out. */
@@ -30,6 +34,7 @@ export interface UploadItem {
 }
 
 interface Job extends UploadItem {
+  owner: string | null;
   file: File;
   /** The downscaled file (and what the browser made of it), kept so a retry doesn't redo the work. */
   prepared: Prepared | null;
@@ -42,7 +47,7 @@ let running = false;
 const listeners = new Set<() => void>();
 
 function publish(): void {
-  snapshot = jobs.map(({ id, albumId, name, size, status, error }) => ({ id, albumId, name, size, status, error }));
+  snapshot = jobs.filter((j) => j.owner === sessionOwner()).map(({ id, albumId, name, size, status, error }) => ({ id, albumId, name, size, status, error }));
   syncUnloadGuard();
   listeners.forEach((l) => l());
 }
@@ -112,7 +117,8 @@ async function send(albumId: ID, batch: Job[]): Promise<Photo[]> {
     const file = job.prepared?.file ?? job.file;
     form.append('photos', file, file.name);
   }
-  const photos = await api.upload<Photo[]>(`/api/albums/${albumId}/photos`, form);
+  const owner = batch[0]!.owner;
+  const photos = await apiRequest<Photo[]>('POST', `/api/albums/${pathId(albumId)}/photos`, form, owner ? { headers: { [CHANGE_OWNER_HEADER]: owner } } : undefined);
   return Array.isArray(photos) ? photos : [];
 }
 
@@ -126,6 +132,8 @@ async function landed(albumId: ID, photos: Photo[]): Promise<void> {
 
 async function uploadBatch(albumId: ID, batch: Job[]): Promise<void> {
   const ids = batch.map((j) => j.id);
+  // Signed out, or somebody else signed in, since it was picked: it waits for its own person.
+  if (batch[0]!.owner !== sessionOwner()) return update(ids, { status: 'queued' });
   try {
     const photos = await send(albumId, batch);
     const skipped = findSkipped(batch, photos).map((j) => j.id);
@@ -134,8 +142,9 @@ async function uploadBatch(albumId: ID, batch: Job[]): Promise<void> {
       ids.filter((id) => !skipped.includes(id)),
       { status: 'done', error: null },
     );
-    await landed(albumId, photos);
+    if (batch[0]!.owner === sessionOwner()) await landed(albumId, photos);
   } catch (err) {
+    if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
     const offline = err instanceof ApiRequestError && (err.status === 0 || err.status === 401);
     if (batch.length > 1 && !offline) {
       // Something in this batch upset the server — send them one by one to find out which.
@@ -151,10 +160,10 @@ async function pump(): Promise<void> {
   running = true;
   try {
     for (;;) {
-      const first = jobs.find((j) => j.status === 'queued');
+      const first = jobs.find((j) => j.status === 'queued' && j.owner === sessionOwner());
       if (!first) break;
       const batchIds = jobs
-        .filter((j) => j.status === 'queued' && j.albumId === first.albumId)
+        .filter((j) => j.status === 'queued' && j.albumId === first.albumId && j.owner === first.owner)
         .slice(0, BATCH_SIZE)
         .map((j) => j.id);
 
@@ -200,10 +209,11 @@ export function enqueueUploads(albumId: ID, files: File[]): number {
   const images = files.filter(isImageFile);
   if (!images.length) return 0;
   // A fresh batch starts a fresh count for this album.
-  jobs = jobs.filter((j) => !(j.albumId === albumId && j.status === 'done'));
+  const owner = sessionOwner();
+  jobs = jobs.filter((j) => !(j.albumId === albumId && j.status === 'done' && j.owner === owner));
   jobs = [
     ...jobs,
-    ...images.map((file): Job => ({ id: nextId++, albumId, name: file.name || 'Photo', size: file.size, status: 'queued', error: null, file, prepared: null })),
+    ...images.map((file): Job => ({ id: nextId++, owner, albumId, name: file.name || 'Photo', size: file.size, status: 'queued', error: null, file, prepared: null })),
   ];
   publish();
   void pump();
@@ -217,7 +227,7 @@ export function retryUpload(id: number): void {
 
 export function retryFailed(albumId: ID): void {
   update(
-    jobs.filter((j) => j.albumId === albumId && j.status === 'error').map((j) => j.id),
+    jobs.filter((j) => j.albumId === albumId && j.status === 'error' && j.owner === sessionOwner()).map((j) => j.id),
     { status: 'queued', error: null },
   );
   void pump();
@@ -231,8 +241,24 @@ export function dismissUpload(id: number): void {
 
 /** Clear everything that is no longer in flight for an album. */
 export function clearFinished(albumId: ID): void {
-  jobs = jobs.filter((j) => j.albumId !== albumId || isActive(j.status));
+  jobs = jobs.filter((j) => j.albumId !== albumId || j.owner !== sessionOwner() || isActive(j.status));
   publish();
+}
+
+onSessionOwner(() => {
+  publish();
+  void pump();
+});
+
+/* Signed out on purpose (or this browser stopped being trusted): their photos go. */
+onDropUnsent((who) => {
+  jobs = jobs.filter((j) => who !== null && j.owner !== who);
+  publish();
+});
+
+/** The signed-in person's photos that have not been added yet (the sign-out question mentions them). */
+export function useWaitingPhotoCount(): number {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot).filter((i) => i.status !== 'done').length;
 }
 
 export interface UploadSummary {

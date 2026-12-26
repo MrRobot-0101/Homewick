@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
-import { expand, normaliseRule } from './recurrence.js';
+import { countBound, expand, lastOccurrence, normaliseRule, withRepeatBudget, MAX_RULE_LENGTH, TooMuchRepeating } from './recurrence.js';
+import { calendarHooks } from './hooks.js';
 import { parseIcs, vtimezone } from './ics.js';
 import { isPrivateAddress } from './net.js';
 import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
@@ -123,6 +124,31 @@ describe('categories', () => {
 /* ──────────────────────────────── Events ────────────────────────────── */
 
 describe('events CRUD', () => {
+  it('takes an album only by an id', async () => {
+    const base = { title: 'Party', start: '2026-06-10T15:00:00+01:00', end: '2026-06-10T16:00:00+01:00' };
+    for (const albumId of ['../discover/offers?offer=x', 'a/b', '..', '.']) {
+      expect((await t.api('POST', '/api/events', { ...base, albumId })).status, albumId).toBe(400);
+    }
+    const event = (await t.api<CalendarEvent>('POST', '/api/events', { ...base, albumId: 'V1StGXR8_Z5jdH' })).body;
+    expect(event.albumId).toBe('V1StGXR8_Z5jdH');
+    expect((await t.api('PATCH', `/api/events/${event.id}`, { albumId: '../lists' })).status).toBe(400);
+  });
+
+  it('does not send the link to a private album, to anyone', async () => {
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const album = (await t.api<{ id: string }>('POST', '/api/albums', { title: 'Surprise', private: true })).body;
+    const made = (await t.api<CalendarEvent>('POST', '/api/events', { title: 'Party', start: '2026-06-10T14:00:00.000Z', end: '2026-06-10T15:00:00.000Z', albumId: album.id })).body;
+    expect(made.albumId).toBeNull();
+    const seen = async () => {
+      const read = async (url: string) => (await t.app.inject({ method: 'GET', url, headers: { cookie: child.cookie } })).json() as CalendarEvent | CalendarEvent[];
+      return [((await read(`/api/events/${made.id}`)) as CalendarEvent).albumId, ((await read('/api/events?from=2026-06-10&to=2026-06-10')) as CalendarEvent[])[0].albumId];
+    };
+    expect(await seen()).toEqual([null, null]);
+    // Shared with the family, the link shows again.
+    expect((await t.api('PATCH', `/api/albums/${album.id}`, { private: false })).status).toBe(200);
+    expect(await seen()).toEqual([album.id, album.id]);
+  });
+
   it('creates, reads, updates and deletes a timed event', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     published.length = 0;
@@ -234,6 +260,15 @@ describe('events CRUD', () => {
 });
 
 /* ───────────────────────── Recurrence expansion ─────────────────────── */
+
+describe('dates that do not exist', () => {
+  it('are refused rather than read as a day near by', async () => {
+    const at = (start: string) => t.api('POST', '/api/events', { title: 'Made up', start, end: start });
+    expect((await at('2026-02-30T10:00:00.000Z')).status).toBe(400);
+    expect((await at('2026-02-28T10:00:00.000Z')).status).toBe(200);
+    expect((await t.api('GET', '/api/events?from=2026-02-30T00:00:00Z&to=2026-03-02T00:00:00Z')).status).toBe(400);
+  });
+});
 
 describe('recurrence expansion', () => {
   it('keeps a weekly 09:00 event at 09:00 London time when the clocks go forward (late March)', async () => {
@@ -965,6 +1000,45 @@ describe('subscribed feeds', () => {
   });
 });
 
+describe('a subscribed calendar with more repeats than can be worked through', () => {
+  const HOUR = 3_600_000;
+  const TOO_MUCH = 'This calendar has more repeating events than Homewick can work through, so nothing was changed.';
+  const tooMany = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    ...Array.from({ length: 40 }, (_, i) => ['BEGIN:VEVENT', `UID:long-${i}`, `DTSTART:19000101T09${String(i).padStart(2, '0')}00Z`, 'RRULE:FREQ=DAILY;COUNT=99999', `SUMMARY:Long ${i}`, 'END:VEVENT']).flat(),
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  it('is tried again once a day, not every hour; a grown-up can still ask for it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'Date'], now: Date.parse('2026-05-20T12:00:00.000Z') });
+    const fetched = vi.fn(async (url: any, ..._rest: any[]) => icsResponse(String(url).includes('long.ics') ? tooMany : FEED_ICS));
+    vi.stubGlobal('fetch', fetched);
+    const house = await createTestApp({ config: { disableJobs: false } });
+    try {
+      const fetches = () => fetched.mock.calls.filter(([url]) => String(url).includes('long.ics')).length;
+      const child = await house.addMember({ name: 'Sam', role: 'child' });
+      const made = await house.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'Long', url: 'https://calendar.example.com/long.ics' });
+      expect(made.body.lastError).toBe(TOO_MUCH);
+      expect(fetches()).toBe(1);
+
+      for (let hour = 0; hour < 5; hour++) await vi.advanceTimersByTimeAsync(HOUR);
+      const asked = await house.app.inject({ method: 'POST', url: `/api/calendar/feeds/${made.body.id}/sync`, headers: { cookie: child.cookie } });
+      expect(asked.statusCode).toBe(200);
+      expect(fetches()).toBe(1);
+
+      expect((await house.api('POST', `/api/calendar/feeds/${made.body.id}/sync`)).status).toBe(200);
+      expect(fetches()).toBe(2);
+
+      vi.setSystemTime(Date.now() + 25 * HOUR);
+      await vi.advanceTimersByTimeAsync(HOUR);
+      await vi.waitFor(() => expect(fetches()).toBe(3), { timeout: 10_000 });
+    } finally {
+      await house.close();
+    }
+  }, 60_000);
+});
+
 /* ───────────────────────────── Import / export ──────────────────────── */
 
 function multipart(filename: string, content: string, field = 'file') {
@@ -979,7 +1053,30 @@ async function upload(content: string, cookie = t.cookie) {
   return { status: res.statusCode, body: res.json() as any };
 }
 
+describe('very long UIDs in a calendar', () => {
+  const file = (uid: string) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTART:20260601T100000Z', 'SUMMARY:Long', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+
+  it('are kept short, and still match when the file is imported again', async () => {
+    const uid = 'u'.repeat(50_000);
+    const [first] = parseIcs(file(uid), 'Europe/London');
+    expect(first!.uid.length).toBeLessThanOrEqual(100);
+    expect(parseIcs(file(`${uid}2`), 'Europe/London')[0]!.uid).not.toBe(first!.uid);
+    expect((await upload(file(uid))).body).toEqual({ imported: 1, added: 1, updated: 0 });
+    expect((await upload(file(uid))).body).toEqual({ imported: 1, added: 0, updated: 1 });
+    // An ordinary one is left exactly as it was.
+    expect(parseIcs(file('x'.repeat(400)), 'Europe/London')[0]!.uid).toBe('x'.repeat(400));
+  });
+});
+
 describe('.ics import', () => {
+  it('takes only a few pieces of text beside the file', async () => {
+    const { payload, headers } = multipart('calendar.ics', FEED_ICS);
+    const extra = Array.from({ length: 30 }, (_, i) => `------homewicktest\r\nContent-Disposition: form-data; name="n${i}"\r\n\r\nx\r\n`).join('');
+    const res = await t.app.inject({ method: 'POST', url: '/api/calendar/import', payload: extra + payload, headers: { ...headers, cookie: t.cookie } });
+    expect(res.statusCode).toBe(413);
+    expect(await list('2026-01-01', '2026-12-31')).toEqual([]);
+  });
+
   it('creates local, editable events and is idempotent on re-import', async () => {
     published.length = 0;
     const first = await upload(FEED_ICS);
@@ -1015,6 +1112,114 @@ describe('.ics import', () => {
     expect(notMultipart.status).toBe(400);
     expect((await upload(FEED_ICS, await displayCookie())).status).toBe(403);
   });
+
+  /** A made-up calendar of repeating events. */
+  const repeating = (count: number, start: string | ((i: number) => string), rule: string | ((i: number) => string), tag = 'r'): string =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      ...Array.from({ length: count }, (_, i) => [
+        'BEGIN:VEVENT',
+        `UID:${tag}-${i}`,
+        `DTSTART:${typeof start === 'string' ? start : start(i)}`,
+        `RRULE:${typeof rule === 'string' ? rule : rule(i)}`,
+        `SUMMARY:Repeat ${tag} ${i}`,
+        'END:VEVENT',
+      ]).flat(),
+      'END:VCALENDAR',
+    ].join('\r\n');
+  /** The same day at a different minute for each event, so no two repeats are the same one. */
+  const eachMinute = (i: number): string => `19000101T09${String(i).padStart(2, '0')}00Z`;
+  const TOO_MUCH = 'This calendar has more repeating events than Homewick can work through, so nothing was changed.';
+
+  it('turns a whole file away, keeping nothing, when its repeats would take too long to work through', async () => {
+    // Very long COUNTs from long ago, and rules that hardly ever land.
+    for (const content of [repeating(40, eachMinute, 'FREQ=DAILY;COUNT=99999'), repeating(40, eachMinute, 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;COUNT=2000')]) {
+      const res = await upload(content);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(TOO_MUCH);
+    }
+    expect(await list('2026-01-01', '2026-12-31')).toEqual([]);
+  }, 30_000);
+
+  it('takes a large ordinary calendar, and repeats that began decades ago', async () => {
+    const school = repeating(1500, '20260907T090000Z', (i) => (i % 2 ? 'FREQ=WEEKLY;COUNT=39' : 'FREQ=WEEKLY;UNTIL=20270721T000000Z'), 'class');
+    expect((await upload(school)).body).toMatchObject({ added: 1500 });
+    const birthdays = repeating(300, '19400310T090000Z', 'FREQ=YEARLY', 'born');
+    expect((await upload(birthdays)).body).toMatchObject({ added: 300 });
+    const clubs = repeating(100, '19900305T180000Z', 'FREQ=WEEKLY', 'club');
+    expect((await upload(clubs)).body).toMatchObject({ added: 100 });
+    expect((await list('2027-03-08', '2027-03-14')).length).toBeGreaterThan(1000);
+  }, 60_000);
+
+  it('keeps what a subscribed calendar had when a new copy of it would take too long', async () => {
+    let content = repeating(3, '20260907T090000Z', 'FREQ=WEEKLY;COUNT=10', 'ok');
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => icsResponse(content)));
+    const feed = (await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'Club', url: 'https://calendar.example.com/club.ics' })).body;
+    expect(feed).toMatchObject({ eventCount: 3, lastError: null });
+
+    content = repeating(40, eachMinute, 'FREQ=DAILY;COUNT=99999', 'long');
+    const after = (await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`)).body;
+    expect(after).toMatchObject({ eventCount: 3, lastError: TOO_MUCH });
+  }, 30_000);
+
+  /** A made-up calendar file of all-day events, one VEVENT per entry. */
+  const allDayCalendar = (events: { uid: string; start: string; end: string; rule?: string; text?: string }[]): string =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      ...events.flatMap((e) => [
+        'BEGIN:VEVENT',
+        `UID:${e.uid}`,
+        `DTSTART;VALUE=DATE:${e.start}`,
+        `DTEND;VALUE=DATE:${e.end}`,
+        ...(e.rule ? [`RRULE:${e.rule}`] : []),
+        `SUMMARY:${e.uid}`,
+        ...(e.text ? [`DESCRIPTION:${e.text}`] : []),
+        'END:VEVENT',
+      ]),
+      'END:VCALENDAR',
+    ].join('\r\n');
+  /** Daily all-day events that each last for decades, so that very many of their dates overlap any one day. */
+  const longDaily = (count: number, extra: { rule?: string; start?: string; text?: string } = {}) =>
+    Array.from({ length: count }, (_, i) => ({ uid: `long-${i}`, start: extra.start ?? '20120101', end: '21500101', rule: extra.rule ?? 'FREQ=DAILY', text: extra.text }));
+
+  it('stops a read at a fixed number of dates, keeping the family’s own events', async () => {
+    await create({ title: 'Own one-off', start: '2026-06-10T09:00:00.000Z', end: '2026-06-10T10:00:00.000Z' });
+    await create({ title: 'Own weekly', start: '2026-06-03T09:00:00.000Z', end: '2026-06-03T10:00:00.000Z', rrule: 'FREQ=WEEKLY' });
+    expect((await upload(allDayCalendar(longDaily(8)))).status).toBe(200);
+    const day = await list('2026-06-10', '2026-06-10'); // 8 × 5,000 dates fall on this day
+    expect(day).toHaveLength(25_000);
+    expect(day.filter((o) => o.title.startsWith('Own')).map((o) => o.title).sort()).toEqual(['Own one-off', 'Own weekly']);
+  }, 60_000);
+
+  it('allows fewer dates when each one carries a lot of text', async () => {
+    expect((await upload(allDayCalendar(longDaily(3, { text: 'word '.repeat(1000) })))).status).toBe(200);
+    const day = await list('2026-06-10', '2026-06-10'); // about 5,000 characters on each
+    expect(day.length).toBeGreaterThan(5000);
+    expect(day.length).toBeLessThan(7000);
+  }, 60_000);
+
+  it('stops a read once its repeats have taken long enough to work through', async () => {
+    await create({ title: 'Own one-off', start: '2026-06-10T09:00:00.000Z', end: '2026-06-10T10:00:00.000Z' });
+    // Each lands once in four years and lasts for centuries, so every read steps through more than a century of days.
+    const sparse = allDayCalendar(longDaily(60, { start: '19000101', rule: 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29' }));
+    expect((await upload(sparse)).status).toBe(200);
+    const day = await list('2026-06-10', '2026-06-10');
+    expect(day.map((o) => o.title)).toContain('Own one-off');
+    const each = day.filter((o) => o.title === 'long-0').length || 31;
+    expect(day.length).toBeLessThan(40 * each); // well under 60 × 31
+  }, 60_000);
+
+  it('does not cut a very busy family’s year', async () => {
+    const events = [
+      ...Array.from({ length: 60 }, (_, i) => ({ uid: `club-${i}`, start: '20260105', end: '20260106', rule: 'FREQ=WEEKLY' })),
+      ...Array.from({ length: 12 }, (_, i) => ({ uid: `daily-${i}`, start: '20250101', end: '20250102', rule: 'FREQ=DAILY' })),
+      ...Array.from({ length: 800 }, (_, i) => ({ uid: `once-${i}`, start: '20260310', end: '20260311' })),
+    ];
+    expect((await upload(allDayCalendar(events))).status).toBe(200);
+    expect(await list('2026-01-05', '2027-01-03')).toHaveLength(60 * 52 + 12 * 364 + 800);
+  }, 60_000);
 
   it('reads floating times as household time and date-only UNTILs inclusively', () => {
     const events = parseIcs(
@@ -1069,6 +1274,11 @@ describe('ICS export', () => {
     expect(info.body.icsUrl).toMatch(/^http:\/\/localhost(:\d+)?\/ical\/[A-Za-z0-9_-]{20,}\.ics$/);
     expect(info.body.webcalUrl).toBe(info.body.icsUrl.replace(/^http/, 'webcal'));
     expect((await t.api('GET', '/api/calendar/export')).body).toEqual(info.body); // stable until rotated
+    // Behind https the subscribe link says so too.
+    t.app.config.publicUrl = 'https://family.example.test';
+    const secure = (await t.api<{ icsUrl: string; webcalUrl: string }>('GET', '/api/calendar/export')).body;
+    t.app.config.publicUrl = '';
+    expect(secure.webcalUrl).toBe(secure.icsUrl.replace('https://', 'webcals://'));
 
     // No cookie: the token is the credential.
     const res = await t.app.inject({ method: 'GET', url: new URL(info.body.icsUrl).pathname });
@@ -1182,6 +1392,42 @@ describe('ICS export', () => {
     expect(on.body.icsUrl).not.toBe(info.icsUrl);
     expect((await t.app.inject({ method: 'GET', url: new URL(on.body.icsUrl).pathname })).statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
+  });
+
+  it('replaces the address when an admin is removed or stops being one, and tells the other admins', async () => {
+    const address = async () => new URL((await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body.icsUrl).pathname;
+    const opens = async (path: string) => (await t.app.inject({ method: 'GET', url: path })).statusCode;
+    const kim = await t.addMember({ name: 'Kim', role: 'admin' });
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const first = await address();
+
+    // Changes that take nobody's admin role away leave it alone.
+    await t.api('PATCH', `/api/members/${jo.member.id}`, { role: 'child', parentPin: TEST_PIN });
+    await t.api('DELETE', `/api/members/${jo.member.id}`, { parentPin: TEST_PIN });
+    expect(await address()).toBe(first);
+
+    await t.api('PATCH', `/api/members/${kim.member.id}`, { role: 'adult', parentPin: TEST_PIN });
+    const second = await address();
+    expect(second).not.toBe(first);
+    expect(await opens(first)).toBe(404);
+    expect(await opens(second)).toBe(200);
+    expect(published).toContain('feeds');
+    const log = (await t.api<{ items: { summary: string }[] }>('GET', '/api/activity')).body;
+    expect(JSON.stringify(log)).toContain('The family calendar address was changed because Kim is no longer an admin');
+    await vi.waitFor(async () => expect(JSON.stringify((await t.api('GET', '/api/notifications')).body)).toContain('Family calendar address changed'));
+
+    await t.api('PATCH', `/api/members/${kim.member.id}`, { role: 'admin', parentPin: TEST_PIN });
+    expect(await address()).toBe(second);
+    await t.api('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN });
+    expect(await address()).not.toBe(second);
+    expect(await opens(second)).toBe(404);
+  });
+
+  it('leaves a feed that is switched off alone when an admin goes', async () => {
+    const kim = await t.addMember({ name: 'Kim', role: 'admin' });
+    await t.api('DELETE', '/api/calendar/export', { parentPin: TEST_PIN });
+    await t.api('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN });
+    expect((await t.api('GET', '/api/calendar/export')).body).toEqual({ icsUrl: null, webcalUrl: null });
   });
 
   it('describes timezones with the right daylight-saving rules', () => {
@@ -1400,5 +1646,117 @@ describe('access by role', () => {
     const full = (await as(adult.cookie)<EventOccurrence[]>('GET', '/api/events?from=2026-03-01&to=2026-03-31')).body.find((o) => o.source === 'birthday')!;
     expect(full).toMatchObject({ start: '2018-03-14', description: 'Sam turns 8' });
     expect((await as(adult.cookie)('GET', `/api/events/birthday-${sam.body.id}`)).status).toBe(200);
+  });
+});
+
+describe('the lists in a repeat rule', () => {
+  const list = (count: number, value: (i: number) => number | string): string => Array.from({ length: count }, (_, i) => value(i)).join(',');
+
+  it('keeps each value once, and refuses more values than a list can mean', () => {
+    expect(normaliseRule('FREQ=YEARLY;BYYEARDAY=1,01,+1,2,1;BYDAY=MO,+1TU,1TU,MO;BYMONTH=3,3')).toBe('FREQ=YEARLY;BYYEARDAY=1,2;BYDAY=MO,+1TU;BYMONTH=3');
+    expect(() => normaliseRule(`FREQ=YEARLY;BYWEEKNO=${list(53, (i) => i + 1)},-1`)).toThrow('bad BYWEEKNO');
+  });
+
+  it('refuses a rule longer than the event form can send', () => {
+    const long = `FREQ=YEARLY;BYYEARDAY=${list(200, () => 366)}`;
+    expect(long.length).toBeGreaterThan(MAX_RULE_LENGTH);
+    expect(() => normaliseRule(long)).toThrow('too long');
+  });
+
+  it('counts a rule with long lists as more work', () => {
+    const start = Date.UTC(2000, 0, 1, 9);
+    const read = (rule: string) => withRepeatBudget(() => expand(rule, start, start, Date.UTC(2040, 0, 1), 1000), 800);
+    expect(read('FREQ=YEARLY')).toHaveLength(40);
+    expect(() => read(`FREQ=YEARLY;BYYEARDAY=${list(100, (i) => i + 1)}`)).toThrow(TooMuchRepeating);
+  });
+
+  it('does not walk an over-long rule that is stored already: it shows on its first date only', () => {
+    const start = Date.UTC(1904, 0, 1, 9);
+    const stored = `FREQ=YEARLY;COUNT=2000;BYYEARDAY=${list(100_000, () => 366)}`;
+    withRepeatBudget(() => {
+      expect(expand(stored, start, Date.UTC(1904, 0, 1), Date.UTC(2030, 0, 1))).toEqual([start]);
+      expect(expand(stored, start, Date.UTC(2026, 0, 1), Date.UTC(2030, 0, 1))).toEqual([]);
+      expect(lastOccurrence(stored, start)).toBe(start);
+      expect(countBound(stored, start)).toBeNull();
+    }, 1);
+  });
+
+  it('takes a file with a very long list as a single event', async () => {
+    const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:long-list', 'DTSTART:20260601T090000Z', `RRULE:FREQ=YEARLY;COUNT=2000;BYYEARDAY=${list(200_000, () => 366)}`, 'SUMMARY:Long list', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    expect((await upload(content)).body).toMatchObject({ added: 1 });
+    const stored = t.app.db.prepare('SELECT rrule FROM calendar_events WHERE uid = ?').get('long-list') as { rrule: string | null };
+    expect(stored.rrule).toBeNull();
+  }, 30_000);
+});
+
+describe('where a repeat that stops after a number of times ends', () => {
+  const FOREVER = 8_640_000_000_000_000;
+  type Kept = { end_ms: number; count_from: number | null; count_last: number | null };
+  const kept = (id: string): Kept => t.app.db.prepare('SELECT end_ms, count_from, count_last FROM calendar_events WHERE id = ?').get(id) as Kept;
+  const series = async (rrule: string): Promise<string> => {
+    const res = await t.api<CalendarEvent>('POST', '/api/events', { title: 'Long run', start: '2000-01-01T09:00:00.000Z', end: '2000-01-01T10:00:00.000Z', rrule });
+    expect(res.status).toBe(200);
+    return res.body.id;
+  };
+  /** A row with nothing worked out: taken to go on for ever. */
+  const asBefore = (id: string) => t.app.db.prepare('UPDATE calendar_events SET end_ms = ?, count_from = NULL, count_last = NULL WHERE id = ?').run(FOREVER, id);
+  const workOut = () => {
+    const store = calendarHooks(t.app).store;
+    let steps = 0;
+    while (store.workOutCountEnds(t.app.settings.get().timezone) && steps < 1000) steps += 1;
+  };
+
+  it('is worked out when the event is saved, however long the count, and bounds what range reads pick up', async () => {
+    const id = await series('FREQ=DAILY;COUNT=5000');
+    const last = Date.UTC(2000, 0, 1, 9) + 4999 * 86_400_000;
+    expect(kept(id)).toMatchObject({ count_from: Date.UTC(2000, 0, 1, 9), count_last: last });
+    expect(kept(id).end_ms).toBeLessThan(Date.UTC(2014, 0, 1));
+    expect(calendarHooks(t.app).store.eventsInWindow(Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1))).toEqual([]);
+    expect((await list('2013-09-01', '2013-09-30')).length).toBe(8);
+  });
+
+  it('is worked out once for events saved before it was kept', async () => {
+    const id = await series('FREQ=DAILY;COUNT=5000');
+    const endless = await series('FREQ=WEEKLY');
+    const worked = kept(id);
+    asBefore(id);
+    workOut();
+    expect(kept(id)).toEqual(worked);
+    expect(kept(endless)).toMatchObject({ end_ms: FOREVER, count_from: null });
+    expect(calendarHooks(t.app).store.workOutCountEnds(t.app.settings.get().timezone)).toBe(false);
+  });
+
+  it('is worked out again when the household moves time zone', async () => {
+    const id = await series('FREQ=DAILY;COUNT=3000');
+    workOut();
+    const before = kept(id).count_from!;
+    calendarHooks(t.app).store.workOutCountEnds('America/New_York');
+    calendarHooks(t.app).store.workOutCountEnds('America/New_York');
+    expect(kept(id).count_from).toBe(before - 5 * 3_600_000);
+  });
+
+  it('is filled in for old events by a background job, after start-up', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'Date'], now: Date.parse('2026-05-20T12:00:00.000Z') });
+    const house = await createTestApp({ config: { disableJobs: false } });
+    try {
+      const made = await house.api<CalendarEvent>('POST', '/api/events', { title: 'Long run', start: '2000-01-01T09:00:00.000Z', end: '2000-01-01T10:00:00.000Z', rrule: 'FREQ=DAILY;COUNT=5000' });
+      house.app.db.prepare('UPDATE calendar_events SET end_ms = ?, count_from = NULL, count_last = NULL').run(FOREVER);
+      const endOf = () => (house.app.db.prepare('SELECT end_ms FROM calendar_events WHERE id = ?').get(made.body.id) as { end_ms: number }).end_ms;
+      expect(endOf()).toBe(FOREVER);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(endOf()).toBeLessThan(Date.UTC(2014, 0, 1));
+    } finally {
+      await house.close();
+    }
+  }, 60_000);
+
+  it('is used when the calendar is read, without walking the series again', async () => {
+    const id = await series('FREQ=DAILY;COUNT=99999');
+    const e = calendarHooks(t.app).store.event(id)!;
+    const start = Date.UTC(2000, 0, 1, 9);
+    const read = () => expand(e.rrule!, start, Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 7, 23), 100, e.countBound);
+    // Only the days in the window are walked.
+    expect(withRepeatBudget(read, 100)).toHaveLength(7);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${id}`)).body).not.toHaveProperty('countBound');
   });
 });

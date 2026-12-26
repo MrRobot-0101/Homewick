@@ -731,10 +731,14 @@ describe('privacy: nothing about a present reaches the person it is for', () => 
     // The family pot for Christmas, less what every adult can see has been bought (Lego and Bike: £255).
     await t.api('PUT', '/api/occasions/christmas/budget', { recipient: null, amount: 400 });
     expect(mine().map((c) => c.amount)).toEqual([145]);
-    // Presents for an adult, or hidden from one, never move the figure: Jo reads the household costs.
+    // A present for an adult, or hidden from one, never moves the figure that adult gets. Alex, who may see both, has
+    // them taken off, as on the occasion's page.
+    const pot = async (cookie: string) => (await as<CostItem[]>(t, cookie, 'GET', '/api/costs')).body.filter((c) => c.module === 'occasions' && c.id === 'budget:christmas:2026').map((c) => c.amount);
     await t.api('POST', '/api/occasions/gifts', { recipient: member(f.jo.member.id), name: 'Watch', occasionId: 'christmas', price: 99, status: 'bought' });
-    await t.api('POST', '/api/occasions/gifts', { recipient: member(f.kit.member.id), name: 'Secret scooter', occasionId: 'christmas', price: 80, status: 'bought', hiddenFrom: [f.jo.member.id] });
-    expect(mine().map((c) => c.amount)).toEqual([145]);
+    await t.api('POST', '/api/occasions/gifts', { recipient: member(f.kit.member.id), name: 'Secret scooter', occasionId: 'christmas', price: 40, status: 'bought', hiddenFrom: [f.jo.member.id] });
+    expect(await pot(f.jo.cookie)).toEqual([145]);
+    expect(await pot(f.alex.cookie)).toEqual([6]);
+    expect((await as<OccasionGiftsView>(t, f.alex.cookie, 'GET', '/api/occasions/christmas/gifts')).body.overall!.remaining).toBe(6);
     // Spent in full: the line goes.
     await t.api('PUT', '/api/occasions/christmas/budget', { recipient: null, amount: 200 });
     expect(mine()).toEqual([]);
@@ -746,9 +750,10 @@ describe('privacy: nothing about a present reaches the person it is for', () => 
     await t.api('PUT', `/api/occasions/birthday-p-${f.gran.id}/budget`, { recipient: person(f.gran.id), amount: 30 });
     expect(mine().map((c) => [c.label, c.amount, c.nextDue])).toEqual([
       ['Presents — Gran\'s birthday', 30, '2026-12-20'],
-      ['Presents — Christmas', 145, '2026-12-25'],
       ['Presents — Sam\'s birthday', 50, '2027-03-14'],
     ]);
+    // The pot differs between the grown-ups by now, so it is not one shared line.
+    expect(await pot(f.jo.cookie)).toEqual([145]);
   });
 
   it('hides a receipt attached to a present from the recipient, and removes it with the present', async () => {
@@ -842,6 +847,37 @@ describe('wishlists', () => {
     expect((await as(t, sam.cookie, 'POST', '/api/occasions/wishlists/items', { title: '' })).status).toBe(400);
     expect((await as(t, sam.cookie, 'DELETE', `/api/occasions/wishlists/items/${mine.id}`)).body).toEqual({ ok: true });
     expect((await as(t, sam.cookie, 'DELETE', `/api/occasions/wishlists/items/${mine.id}`)).status).toBe(404);
+  });
+
+  it('leaves a grown-up who is made a child in charge of their own list', async () => {
+    const { alex, jo } = await family(t);
+    const url = '/api/occasions/wishlists/items';
+    const mine = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Walking boots', link: 'https://shop.example/boots' })).body;
+    const gone = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Scarf' })).body;
+    expect((await as(t, jo.cookie, 'DELETE', `${url}/${gone.id}`)).status).toBe(200);
+    const role = async (next: 'adult' | 'child') => expect((await t.api('PATCH', `/api/members/${jo.member.id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+
+    await role('child');
+    expect((await as<Wishlist>(t, alex.cookie, 'GET', `/api/occasions/wishlists/${jo.member.id}`)).body.canEdit).toBe(false);
+    expect((await t.api('PATCH', `${url}/${mine.id}`, { link: 'https://elsewhere.example' })).status).toBe(403);
+    expect((await t.api('DELETE', `${url}/${mine.id}`)).status).toBe(403);
+    expect((await t.api('POST', url, { title: 'Something else', memberId: jo.member.id })).status).toBe(403);
+    const deleted = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === gone.id)!;
+    expect((await t.api('POST', `/api/trash/${deleted.id}/restore`)).status).toBe(403);
+    // Their own changes still work.
+    expect((await as(t, jo.cookie, 'PATCH', `${url}/${mine.id}`, { notes: 'Size 6' })).status).toBe(200);
+
+    await role('adult');
+    expect((await t.api('PATCH', `${url}/${mine.id}`, { title: 'Wellies' })).status).toBe(403);
+  });
+
+  it('lets a grown-up keep the list again for a child who was only a grown-up by mistake', async () => {
+    const { sam } = await family(t);
+    const role = async (next: 'adult' | 'child') => expect((await t.api('PATCH', `/api/members/${sam.member.id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+    await role('adult');
+    await role('child');
+    expect((await t.api<Wishlist>('GET', `/api/occasions/wishlists/${sam.member.id}`)).body.canEdit).toBe(true);
+    expect((await t.api('POST', '/api/occasions/wishlists/items', { title: 'Kite', memberId: sam.member.id })).status).toBe(200);
   });
 
   it('turns "I’m getting this" into a gift idea that everyone but the owner can see', async () => {

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 const path = '/api/discover/personalisation';
 const ideas = ['discover', 'suggestions'];
@@ -32,7 +33,7 @@ export function useIdeaTap() {
     if (!prefs.data?.enabled) return;
     const id = typeof item === 'string' ? item : 'idea-' + (item.map((key) => topics[key]).find(Boolean) ?? '');
     if (!/^idea-[a-z0-9-]+$/.test(id)) return;
-    void api.post(`/api/discover/suggestions/${id}/open`)
+    void api.post(`/api/discover/suggestions/${pathId(id)}/open`)
       .then(() => qc.invalidateQueries({ queryKey: ideas, refetchType: 'none' }))
       .catch(() => {}); // Learning must never block opening an idea.
   };

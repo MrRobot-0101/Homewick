@@ -23,6 +23,8 @@ import type { GoogleDate, GoogleEvent, GoogleEventBody } from './google.js';
 const MAX_TITLE = 200;
 const MAX_LOCATION = 300;
 const MAX_DESCRIPTION = 5000;
+/** The most of a description that is read: room for the markup around the words that are kept. */
+const MAX_RAW_DESCRIPTION = 4 * MAX_DESCRIPTION;
 
 /** The fields of a Homewick event that come from Google. */
 export interface Draft {
@@ -45,20 +47,23 @@ export const sameContent = (a: Draft, b: Draft): boolean => DRAFT_FIELDS.every((
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Google lets descriptions carry simple HTML; Homewick shows plain text. */
+/**
+ * Google lets descriptions carry simple HTML; Homewick shows plain text. A tag never holds another "<", and a run of
+ * spaces is looked at from its start only, so that each pattern reads the text once.
+ */
 export function plainText(value: string): string {
-  if (!/<\/?[a-z][^>]*>|&[a-z#0-9]+;/i.test(value)) return value;
+  if (!/<\/?[a-z][^<>]*>|&[a-z#0-9]+;/i.test(value)) return value;
   return value
     .replace(/<\s*br\s*\/?>/gi, '\n')
     .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, '\n')
-    .replace(/<\s*li[^>]*>/gi, '• ')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\s*li[^<>]*>/gi, '• ')
+    .replace(/<[^<>]+>/g, '')
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name: string) => {
       if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? whole;
       const code = name[1].toLowerCase() === 'x' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     })
-    .replace(/[ \t]+\n/g, '\n')
+    .replace(/(?<![ \t])[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n');
 }
 
@@ -115,7 +120,7 @@ function exdatesOf(lines: string[], allDay: boolean, zone: string, startFloat: n
  */
 export function fromGoogle(g: GoogleEvent, householdTz: string): Draft | null {
   const title = (g.summary ?? '').trim().slice(0, MAX_TITLE) || '(No title)';
-  const description = plainText(g.description ?? '').trim().slice(0, MAX_DESCRIPTION);
+  const description = plainText((g.description ?? '').slice(0, MAX_RAW_DESCRIPTION)).trim().slice(0, MAX_DESCRIPTION);
   const location = (g.location ?? '').trim().slice(0, MAX_LOCATION);
   const allDay = typeof g.start?.date === 'string' && !g.start?.dateTime;
 

@@ -3,6 +3,7 @@ import exifr from 'exifr';
 import sharp, { type Metadata } from 'sharp';
 import { zonedToUtc } from '../../core/util.js';
 import { looksLikeImage } from '../attachments/inspect.js';
+import { isJpegData, pngExif, tiffForReader } from '../attachments/location.js';
 import { overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from './limits.js';
 
 /** Longest edge of the display rendition. */
@@ -99,8 +100,15 @@ export function exifDateToIso(raw: unknown, offset: unknown, tz: string, now: Da
   return new Date(ms).toISOString();
 }
 
+/** An EXIF block larger than this is not read for its date: cameras write at most a few tens of kilobytes. */
+export const EXIF_BLOCK_MAX = 256 * 1024;
+
+/**
+ * Only the pointer to the EXIF directory and these five tags are read, so the work does not grow with what else the block
+ * holds. `tiff` must stay unset: set to true, exifr reads every entry of the other directories too.
+ */
 const EXIF_OPTIONS = {
-  tiff: true,
+  ifd0: false,
   exif: { pick: ['DateTimeOriginal', 'CreateDate', 'OffsetTimeOriginal', 'OffsetTimeDigitized', 'OffsetTime'] },
   gps: false,
   interop: false,
@@ -109,7 +117,8 @@ const EXIF_OPTIONS = {
   // them in the *server's* local timezone, not the household's.
   reviveValues: false,
   translateValues: false,
-};
+  // exifr's types leave out that the first directory can be switched off.
+} as object as Parameters<typeof exifr.parse>[1];
 
 /** Read the capture time. Never throws: a photo without a usable EXIF date simply has none. */
 async function readTakenAt(file: string, meta: Metadata, tz: string): Promise<string | null> {
@@ -120,20 +129,24 @@ async function readTakenAt(file: string, meta: Metadata, tz: string): Promise<st
       exifDateToIso(tags.CreateDate, tags.OffsetTimeDigitized ?? tags.OffsetTime, tz)
     );
   };
-  // sharp hands us the EXIF block for every container it can read (JPEG, PNG,
-  // WebP, HEIF/AVIF). Minus its "Exif\0\0" marker it is a plain TIFF structure,
-  // which exifr parses directly — including for WebP, which exifr cannot open itself.
-  if (meta.exif && meta.exif.length > 8) {
+  // exifr only ever gets a block that starts with a TIFF header, or JPEG data.
+  const fromBlock = async (exif: Buffer | undefined): Promise<string | null> => {
+    const block = tiffForReader(exif);
+    if (!block || block.length > EXIF_BLOCK_MAX) return null;
     try {
-      const block = meta.exif.subarray(0, 6).toString('latin1') === 'Exif\0\0' ? meta.exif.subarray(6) : meta.exif;
-      const found = pick(await exifr.parse(block, EXIF_OPTIONS));
-      if (found) return found;
+      return pick(await exifr.parse(block, EXIF_OPTIONS));
     } catch {
-      /* fall through to the file */
+      return null;
     }
-  }
+  };
+  // sharp hands us the EXIF block for every container it can read (JPEG, PNG, WebP, HEIF/AVIF).
+  const found = await fromBlock(meta.exif);
+  if (found || (meta.format !== 'jpeg' && meta.format !== 'png')) return found;
   try {
-    return pick(await exifr.parse(file, EXIF_OPTIONS));
+    const data = await fsp.readFile(file);
+    // A PNG may keep its EXIF after the picture data, where sharp does not look.
+    if (meta.format === 'png') return await fromBlock(pngExif(data));
+    return isJpegData(data) ? pick(await exifr.parse(data, EXIF_OPTIONS)) : null;
   } catch {
     return null;
   }

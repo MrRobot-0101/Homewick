@@ -42,6 +42,9 @@ export const MAX_ICS_EVENTS = 5000;
 const MAX_TITLE = 200;
 const MAX_LOCATION = 300;
 const MAX_DESCRIPTION = 5000;
+/** A UID longer than this is kept as a digest of itself, which still matches when the same calendar is read again. */
+export const MAX_UID_LENGTH = 500;
+const keptUid = (uid: string): string => (uid.length > MAX_UID_LENGTH ? `long-uid-${crypto.createHash('sha256').update(uid).digest('hex')}` : uid);
 
 type ParsedDate = Date & { tz?: string; dateOnly?: boolean };
 interface ParsedEvent {
@@ -217,7 +220,7 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
     // An event with no UID of its own gets one from its contents. The "hearth-" prefix is kept: these are stored,
     // so a file re-imported later matches what it brought in before instead of adding everything twice.
     const uid =
-      (baseUid || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
+      (keptUid(baseUid) || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
       (overrideOf ? `#${overrideOf}` : '');
     return { uid, title, description, location, allDay, start, end, rrule, exdates, tz, reminders: remindersOf(e, allDay) };
   };

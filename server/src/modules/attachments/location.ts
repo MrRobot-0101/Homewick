@@ -18,7 +18,12 @@ import { SHARP_INPUT_LENIENT } from '../photos/limits.js';
  * and XMP location fields are blanked with spaces. Nothing changes length, so no offsets move and
  * the picture's pixels, orientation, date and camera details are untouched. PNG chunk checksums are
  * recomputed. Afterwards the result is checked again; if any location is still found (an unusual
- * container, compressed XMP) the picture is re-encoded by sharp, which keeps no metadata at all.
+ * container or directory) the picture is re-encoded by sharp, which keeps no metadata at all.
+ *
+ * All of this runs while everyone else's requests wait, so it takes time in step with the size of the file, and there
+ * are firm limits (below) on how much a picture's metadata can ask for. Past any of them the picture
+ * is not edited but re-encoded. exifr, the second opinion, is only ever given JPEG data or a block
+ * that starts with a TIFF header.
  */
 
 export interface LocationFree {
@@ -33,6 +38,29 @@ export interface LocationFree {
 const GPS_TAG = 0x8825;
 const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
 const MAX_ENTRIES = 512;
+
+/** Far more than any camera or photo editor writes. */
+const LIMITS = {
+  /** Places in the file that could start an EXIF block. */
+  exifBlocks: 64,
+  /** Pointers to a GPS directory, over all the blocks. */
+  gpsPointers: 64,
+  /** Bytes of GPS values to be cleared, over all the directories. */
+  gpsBytes: 256 * 1024,
+  /** Size of an EXIF block handed to exifr. */
+  readerBytes: 1024 * 1024,
+  xmpPackets: 64,
+  xmpBytes: 8 * 1024 * 1024,
+  /** XMP names containing ":gps". */
+  xmpNames: 1000,
+};
+
+/** A limit was passed: the picture is re-encoded instead of being looked through. */
+class TooMuchMetadata extends Error {}
+
+const within = (value: number, limit: number): void => {
+  if (value > limit) throw new TooMuchMetadata();
+};
 
 type Range = [number, number];
 
@@ -74,8 +102,8 @@ function entryCount(t: Tiff, ifd: number): number | null {
   return n;
 }
 
-/** Where the GPS directory of a TIFF block is, if it has one (IFD0, then the IFD1 thumbnail directory). */
-function gpsDirectories(t: Tiff): number[] {
+/** Where the GPS directories of a TIFF block are (IFD0, then the IFD1 thumbnail directory). */
+function gpsDirectories(t: Tiff, tally: { pointers: number }): number[] {
   const found: number[] = [];
   let ifd = u32(t, 4);
   const seen = new Set<number>();
@@ -86,6 +114,7 @@ function gpsDirectories(t: Tiff): number[] {
     for (let i = 0; i < n; i++) {
       const e = ifd + 2 + 12 * i;
       if (u16(t, e) === GPS_TAG) {
+        within(++tally.pointers, LIMITS.gpsPointers);
         const gps = u32(t, e + 8);
         if (entryCount(t, gps) !== null) found.push(gps);
       }
@@ -96,28 +125,76 @@ function gpsDirectories(t: Tiff): number[] {
   return found;
 }
 
-/** Empty one GPS directory in place. Returns the byte ranges it changed. */
-function emptyGps(t: Tiff, gps: number): Range[] {
-  const n = entryCount(t, gps) ?? 0;
-  if (n === 0) return [];
-  const changed: Range[] = [];
-  for (let i = 0; i < n; i++) {
+/** A GPS directory with something in it, and the values its entries keep elsewhere in the file. */
+interface GpsDirectory {
+  t: Tiff;
+  gps: number;
+  entries: number;
+  values: Range[];
+}
+
+function gpsContents(t: Tiff, gps: number, tally: { bytes: number }): GpsDirectory {
+  const entries = entryCount(t, gps) ?? 0;
+  const values: Range[] = [];
+  for (let i = 0; i < entries; i++) {
     const e = gps + 2 + 12 * i;
     const size = (TYPE_SIZE[u16(t, e + 2)] ?? 1) * u32(t, e + 4);
     if (size > 4) {
       const at = u32(t, e + 8);
       if (fits(t, at, size)) {
-        t.buf.fill(0, t.start + at, t.start + at + size);
-        changed.push([t.start + at, t.start + at + size]);
+        tally.bytes += size;
+        within(tally.bytes, LIMITS.gpsBytes);
+        values.push([t.start + at, t.start + at + size]);
       }
     }
   }
-  t.buf.fill(0, t.start + gps + 2, t.start + gps + 2 + 12 * n);
-  if (t.le) t.buf.writeUInt16LE(0, t.start + gps);
-  else t.buf.writeUInt16BE(0, t.start + gps);
-  changed.push([t.start + gps, t.start + gps + 2 + 12 * n]);
+  return { t, gps, entries, values };
+}
+
+/** Empty the GPS directories in place. Returns the byte ranges it changed. */
+function emptyGps(buf: Buffer, directories: GpsDirectory[]): Range[] {
+  const changed: Range[] = [];
+  for (const { values } of directories) {
+    for (const [from, to] of values) {
+      buf.fill(0, from, to);
+      changed.push([from, to]);
+    }
+  }
+  for (const { t, gps, entries } of directories) {
+    const at = t.start + gps;
+    buf.fill(0, at + 2, at + 2 + 12 * entries);
+    if (t.le) buf.writeUInt16LE(0, at);
+    else buf.writeUInt16BE(0, at);
+    changed.push([at, at + 2 + 12 * entries]);
+  }
   return changed;
 }
+
+/* ───────── PNG chunks ───────── */
+
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** Every whole chunk of a PNG, to the end of the file. Nothing for other pictures. */
+function* pngChunks(buf: Buffer): Generator<{ at: number; dataEnd: number }> {
+  if (!buf.subarray(0, 8).equals(PNG_SIG)) return;
+  let at = 8;
+  while (at + 12 <= buf.length) {
+    const dataEnd = at + 8 + buf.readUInt32BE(at);
+    if (dataEnd + 4 > buf.length) return;
+    yield { at, dataEnd };
+    at = dataEnd + 4;
+  }
+}
+
+const PNG_EXIF = Buffer.from('eXIf', 'latin1').readUInt32BE(0);
+
+/** What the first eXIf chunk of a PNG holds. It may come after the picture data, where sharp does not look. */
+export function pngExif(buf: Buffer): Buffer | undefined {
+  for (const { at, dataEnd } of pngChunks(buf)) if (buf.readUInt32BE(at + 4) === PNG_EXIF) return buf.subarray(at + 8, dataEnd);
+  return undefined;
+}
+
+/* ───────── EXIF blocks ───────── */
 
 const EXIF_MARK = Buffer.from('Exif\0\0', 'latin1');
 /** Bare TIFF headers with the first directory straight after them, as PNG eXIf and WebP EXIF chunks carry them. */
@@ -126,8 +203,14 @@ const BARE_TIFF = [Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00])
 /** Every EXIF/TIFF block in the file. */
 function tiffBlocks(buf: Buffer): Tiff[] {
   const starts = new Set<number>();
-  for (let at = buf.indexOf(EXIF_MARK); at !== -1; at = buf.indexOf(EXIF_MARK, at + 1)) starts.add(at + EXIF_MARK.length);
-  for (const head of BARE_TIFF) for (let at = buf.indexOf(head); at !== -1; at = buf.indexOf(head, at + 1)) starts.add(at);
+  const add = (start: number) => {
+    starts.add(start);
+    within(starts.size, LIMITS.exifBlocks);
+  };
+  for (let at = buf.indexOf(EXIF_MARK); at !== -1; at = buf.indexOf(EXIF_MARK, at + 1)) add(at + EXIF_MARK.length);
+  for (const head of BARE_TIFF) for (let at = buf.indexOf(head); at !== -1; at = buf.indexOf(head, at + 1)) add(at);
+  // A PNG may keep its first directory further on, so its eXIf chunks are found by name too.
+  for (const { at, dataEnd } of pngChunks(buf)) if (buf.readUInt32BE(at + 4) === PNG_EXIF && dataEnd - at >= 16) add(at + 8);
   const out: Tiff[] = [];
   for (const s of starts) {
     const t = tiffAt(buf, s);
@@ -136,90 +219,203 @@ function tiffBlocks(buf: Buffer): Tiff[] {
   return out;
 }
 
+/**
+ * An EXIF block as exifr may be given it: without its "Exif\0\0" marker, and starting with a TIFF
+ * header. Anything else is null.
+ */
+export function tiffForReader(exif: Buffer | undefined): Buffer | null {
+  if (!exif) return null;
+  const block = exif.subarray(0, 6).equals(EXIF_MARK) ? exif.subarray(6) : exif;
+  const head = block.length > 8 ? block.readUInt32BE(0) : 0;
+  return head === 0x49492a00 || head === 0x4d4d002a ? block : null;
+}
+
+/** True when the bytes start as a JPEG does: the only whole file exifr is given. */
+export const isJpegData = (buf: Buffer): boolean => buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
 /* ───────── XMP ───────── */
 
 const XMP_OPEN = Buffer.from('<x:xmpmeta', 'latin1');
 const XMP_CLOSE = Buffer.from('</x:xmpmeta>', 'latin1');
-/** `exif:GPSLatitude="…"`, `drone-dji:GpsLongitude='…'` */
-const GPS_ATTR = /\b[A-Za-z][\w.-]*:gps[A-Za-z]*\s*=\s*(["'])([^"']*)\1/gi;
-/** `<exif:GPSLatitude>…</exif:GPSLatitude>` (may hold an rdf:Seq) */
-const GPS_ELEMENT = /<([A-Za-z][\w.-]*:gps[A-Za-z]*)(?:\s[^>]*)?>([\s\S]*?)<\/\1\s*>/gi;
+/** The part of `exif:GPSLatitude` that marks a location name, in an attribute or an element. */
+const GPS_NAME = /:gps[A-Za-z]*/gi;
+const CLOSING_TAG = /<\/([A-Za-z][\w.-]*:gps[A-Za-z]*)\s*>/gi;
+const NAME_CHAR = /[\w.-]/;
+const ATTR_START = /\s*=\s*(["'])/y;
+const QUOTE = /["']/g;
 
+/** The XMP packets, none overlapping another. */
 function xmpPackets(buf: Buffer): Range[] {
   const out: Range[] = [];
-  for (let at = buf.indexOf(XMP_OPEN); at !== -1; at = buf.indexOf(XMP_OPEN, at + 1)) {
-    const end = buf.indexOf(XMP_CLOSE, at);
-    if (end === -1) break;
-    out.push([at, end + XMP_CLOSE.length]);
+  let bytes = 0;
+  let at = buf.indexOf(XMP_OPEN);
+  while (at !== -1) {
+    const close = buf.indexOf(XMP_CLOSE, at);
+    if (close === -1) break;
+    const end = close + XMP_CLOSE.length;
+    out.push([at, end]);
+    within(out.length, LIMITS.xmpPackets);
+    bytes += end - at;
+    within(bytes, LIMITS.xmpBytes);
+    at = buf.indexOf(XMP_OPEN, end);
   }
   return out;
 }
 
-/** Blank the location fields of every XMP packet with spaces (same length). */
-function blankXmp(buf: Buffer): Range[] {
-  const changed: Range[] = [];
-  for (const [s, e] of xmpPackets(buf)) {
-    const text = buf.toString('latin1', s, e);
-    const blank = (from: number, len: number) => {
-      if (len <= 0) return;
-      if (/^\s*$/.test(buf.toString('latin1', s + from, s + from + len))) return;
-      buf.fill(0x20, s + from, s + from + len);
-      changed.push([s + from, s + from + len]);
-    };
-    for (const m of text.matchAll(GPS_ATTR)) blank(m.index! + m[0].length - 1 - m[2].length, m[2].length);
-    for (const m of text.matchAll(GPS_ELEMENT)) blank(m.index! + m[0].indexOf('>') + 1, m[2].length);
+/**
+ * The location values of one XMP packet that are not blank, as ranges within it:
+ * `exif:GPSLatitude="…"` and `<exif:GPSLatitude>…</exif:GPSLatitude>` (which may hold an rdf:Seq).
+ * The packet is read in one pass.
+ */
+function gpsFields(text: string, tally: { names: number }): Range[] {
+  const names: { at: number; end: number }[] = [];
+  for (const m of text.matchAll(GPS_NAME)) {
+    within(++tally.names, LIMITS.xmpNames);
+    names.push({ at: m.index, end: m.index + m[0].length });
   }
-  return changed;
+  if (!names.length) return [];
+  const closings = new Map<string, { tags: Range[]; next: number }>();
+  for (const m of text.matchAll(CLOSING_TAG)) {
+    const name = m[1]!.toLowerCase();
+    const known = closings.get(name) ?? { tags: [], next: 0 };
+    known.tags.push([m.index, m.index + m[0].length]);
+    closings.set(name, known);
+  }
+
+  const out: Range[] = [];
+  const keep = (from: number, to: number) => {
+    if (/\S/.test(text.slice(from, to))) out.push([from, to]);
+  };
+  let attributeDone = 0;
+  let elementDone = 0;
+  let gt = -2;
+  for (const { at, end } of names) {
+    let start = at;
+    while (start > 0 && NAME_CHAR.test(text[start - 1]!)) start--;
+    if (start === at) continue;
+
+    ATTR_START.lastIndex = end;
+    const attr = start >= attributeDone && /(^|[.-])[A-Za-z]/.test(text.slice(start, at)) ? ATTR_START.exec(text) : null;
+    if (attr) {
+      const from = ATTR_START.lastIndex;
+      QUOTE.lastIndex = from;
+      const close = QUOTE.exec(text);
+      if (close && close[0] === attr[1]) {
+        keep(from, close.index);
+        attributeDone = close.index + 1;
+      }
+    }
+
+    if (start - 1 < elementDone || text[start - 1] !== '<' || !/[A-Za-z]/.test(text[start]!)) continue;
+    if (text[end] !== '>' && !/\s/.test(text[end] ?? '')) continue;
+    // Where the opening tag ends. The last answer is kept and used again.
+    if (gt !== -1 && gt < end) gt = text.indexOf('>', end);
+    if (gt === -1) continue;
+    const closing = closings.get(text.slice(start, end).toLowerCase());
+    if (!closing) continue;
+    while (closing.next < closing.tags.length && closing.tags[closing.next]![0] <= gt) closing.next++;
+    const tag = closing.tags[closing.next];
+    if (!tag) continue;
+    keep(gt + 1, tag[0]);
+    elementDone = tag[1];
+  }
+  return out;
 }
 
-function xmpHasLocation(buf: Buffer): boolean {
-  for (const [s, e] of xmpPackets(buf)) {
-    const text = buf.toString('latin1', s, e);
-    for (const m of text.matchAll(GPS_ATTR)) if (m[2].trim()) return true;
-    for (const m of text.matchAll(GPS_ELEMENT)) if (m[2].trim()) return true;
+/* ───────── What a picture holds ───────── */
+
+interface Found {
+  directories: GpsDirectory[];
+  /** XMP location values, as ranges of the whole file. */
+  xmp: Range[];
+}
+
+/** One look through the file. Null when it passes a limit. */
+function scan(buf: Buffer): Found | null {
+  try {
+    const directories: GpsDirectory[] = [];
+    const seen = new Set<number>();
+    const tally = { pointers: 0, bytes: 0, names: 0 };
+    for (const t of tiffBlocks(buf)) {
+      for (const gps of gpsDirectories(t, tally)) {
+        if (seen.has(t.start + gps)) continue;
+        seen.add(t.start + gps);
+        const directory = gpsContents(t, gps, tally);
+        if (directory.entries > 0) directories.push(directory);
+      }
+    }
+    const xmp: Range[] = [];
+    for (const [s, e] of xmpPackets(buf)) for (const [from, to] of gpsFields(buf.toString('latin1', s, e), tally)) xmp.push([s + from, s + to]);
+    return { directories, xmp };
+  } catch (err) {
+    if (err instanceof TooMuchMetadata) return null;
+    throw err;
   }
-  return false;
 }
 
 /* ───────── PNG checksums ───────── */
 
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
 function fixPngChecksums(buf: Buffer, changed: Range[]): void {
-  if (!buf.subarray(0, 8).equals(PNG_SIG)) return;
-  let at = 8;
-  while (at + 12 <= buf.length) {
-    const len = buf.readUInt32BE(at);
-    const dataEnd = at + 8 + len;
-    if (dataEnd + 4 > buf.length) return;
-    if (changed.some(([s, e]) => s < dataEnd && e > at + 4)) buf.writeUInt32BE(zlib.crc32(buf.subarray(at + 4, dataEnd)) >>> 0, dataEnd);
-    at = dataEnd + 4;
+  // In order and not overlapping, so that they and the chunks are walked through together.
+  const merged: Range[] = [];
+  for (const [s, e] of [...changed].sort((a, b) => a[0] - b[0])) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  if (!merged.length) return;
+  let next = 0;
+  for (const { at, dataEnd } of pngChunks(buf)) {
+    while (next < merged.length && merged[next]![1] <= at + 4) next++;
+    if (next === merged.length) return;
+    if (merged[next]![0] < dataEnd) buf.writeUInt32BE(zlib.crc32(buf.subarray(at + 4, dataEnd)) >>> 0, dataEnd);
   }
 }
 
 /* ───────── Public ───────── */
 
-/** Does this picture say where it was taken? Looks at every EXIF block and XMP packet, then asks exifr. */
-export async function hasLocation(buf: Buffer): Promise<boolean> {
-  for (const t of tiffBlocks(buf)) for (const gps of gpsDirectories(t)) if ((entryCount(t, gps) ?? 0) > 0) return true;
-  if (xmpHasLocation(buf)) return true;
-  const named = (found: { latitude?: number; longitude?: number } | undefined) => Boolean(found && (Number.isFinite(found.latitude) || Number.isFinite(found.longitude)));
-  try {
-    if (named((await exifr.gps(buf)) as { latitude?: number; longitude?: number } | undefined)) return true;
-  } catch {
-    // exifr cannot open every container (WebP, for one): ask it about the EXIF block sharp pulls out instead, which also
-    // catches a directory our own scan could not walk because its entries are out of order.
+type Position = { latitude?: number; longitude?: number } | undefined;
+
+/** What exifr makes of the picture: it reads directories our own look does not, such as ones out of order. */
+async function readerFindsLocation(buf: Buffer): Promise<boolean> {
+  const named = (found: Position) => Boolean(found && (Number.isFinite(found.latitude) || Number.isFinite(found.longitude)));
+  const ask = async (data: Buffer) => named((await exifr.gps(data)) as Position);
+  const askBlock = async (exif: Buffer | undefined) => {
+    const block = tiffForReader(exif);
+    if (!block) return false;
+    // Too big to hand over, so not known to be free of a location.
+    if (block.length > LIMITS.readerBytes) return true;
     try {
-      const { exif } = await sharp(buf, SHARP_INPUT_LENIENT).metadata();
-      if (exif && exif.length > 8) {
-        const block = exif.subarray(0, 6).toString('latin1') === 'Exif\0\0' ? exif.subarray(6) : exif;
-        if (named((await exifr.gps(block)) as { latitude?: number; longitude?: number } | undefined)) return true;
-      }
+      return await ask(block);
     } catch {
-      /* nothing readable: our own scan above is what counts */
+      return false; // nothing readable: our own scan is what counts
     }
+  };
+  if (isJpegData(buf)) {
+    try {
+      return await ask(buf);
+    } catch {
+      // A JPEG exifr cannot walk: ask about the EXIF block sharp pulls out instead.
+    }
+  } else if (await askBlock(pngExif(buf))) {
+    return true;
   }
-  return false;
+  try {
+    const { exif } = await sharp(buf, SHARP_INPUT_LENIENT).metadata();
+    return await askBlock(exif);
+  } catch {
+    return false; // sharp cannot open it: our own scan is what counts
+  }
+}
+
+/**
+ * Does this picture say where it was taken? Looks at every EXIF block and XMP packet, then asks exifr.
+ * A picture past the limits counts as saying so, as it has not been looked through.
+ */
+export async function hasLocation(buf: Buffer): Promise<boolean> {
+  const found = scan(buf);
+  if (!found || found.directories.length > 0 || found.xmp.length > 0) return true;
+  return readerFindsLocation(buf);
 }
 
 const REENCODE: Record<string, { mime: string; ext: string; run: (s: Sharp) => Sharp }> = {
@@ -229,20 +425,8 @@ const REENCODE: Record<string, { mime: string; ext: string; run: (s: Sharp) => S
   gif: { mime: 'image/gif', ext: 'gif', run: (s) => s.gif() },
 };
 
-/**
- * The picture without its location. Never changes `input`. Throws only when the location could
- * not be removed at all (the caller must then not send the picture).
- */
-export async function withoutLocation(input: Buffer): Promise<LocationFree> {
-  if (!(await hasLocation(input))) return { data: input, changed: false };
-  const buf = Buffer.from(input);
-  const changed: Range[] = [];
-  for (const t of tiffBlocks(buf)) for (const gps of gpsDirectories(t)) changed.push(...emptyGps(t, gps));
-  changed.push(...blankXmp(buf));
-  fixPngChecksums(buf, changed);
-  if (!(await hasLocation(buf))) return { data: buf, changed: true };
-
-  // Something we could not edit in place: make a clean copy instead (sharp keeps no metadata unless asked).
+/** A clean copy of the picture: sharp keeps no metadata unless asked. */
+async function reencode(input: Buffer): Promise<LocationFree> {
   const meta = await sharp(input, SHARP_INPUT_LENIENT).metadata();
   const animated = (meta.pages ?? 1) > 1;
   const format = meta.format && REENCODE[meta.format] ? meta.format : meta.format === 'heif' && meta.compression === 'av1' ? 'avif' : 'jpeg';
@@ -254,4 +438,25 @@ export async function withoutLocation(input: Buffer): Promise<LocationFree> {
   const data = await r.run(sharp(input, { ...SHARP_INPUT_LENIENT, animated }).rotate()).toBuffer();
   if (await hasLocation(data)) throw new Error('The location could not be removed from this picture');
   return { data, changed: true, mime: r.mime, ext: r.ext };
+}
+
+/**
+ * The picture without its location. Never changes `input`. Throws only when the location could
+ * not be removed at all (the caller must then not send the picture).
+ */
+export async function withoutLocation(input: Buffer): Promise<LocationFree> {
+  const found = scan(input);
+  if (found) {
+    if (!found.directories.length && !found.xmp.length && !(await readerFindsLocation(input))) return { data: input, changed: false };
+    const buf = Buffer.from(input);
+    const changed = emptyGps(buf, found.directories);
+    for (const [from, to] of found.xmp) {
+      buf.fill(0x20, from, to);
+      changed.push([from, to]);
+    }
+    fixPngChecksums(buf, changed);
+    if (!(await hasLocation(buf))) return { data: buf, changed: true };
+  }
+  // Too much to look through, or something we could not edit in place.
+  return reencode(input);
 }

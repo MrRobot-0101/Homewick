@@ -8,10 +8,10 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import type { BackupOverview } from '@homewick/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, deviceOnly, pairDisplayOn, TEST_PIN } from '../test/helpers.js';
-import { backupControl, backupDefaults, planRetention, scanBackups, verifyBackup } from './backup.js';
+import { backupControl, backupDefaults, dueNight, planRetention, scanBackups, verifyBackup } from './backup.js';
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -51,6 +51,7 @@ async function household() {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const app of apps.splice(0)) await app.close().catch(() => undefined);
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -200,7 +201,7 @@ describe('built-in backups', () => {
   it('prunes old backups from disk by the rules, leaving other files alone', async () => {
     const { app, api } = await household();
     const ctl = backupControl(app);
-    await api('PUT', '/api/admin/backups/settings', { keepNightly: 1, keepWeekly: 1 });
+    await api('PUT', '/api/admin/backups/settings', { keepNightly: 1, keepWeekly: 1, parentPin: TEST_PIN });
     await ctl.run('manual');
     // Pretend the first backup was made a fortnight ago.
     const [first] = await scanBackups(ctl.dir);
@@ -298,6 +299,79 @@ describe('built-in backups', () => {
     await ctl.tick(now);
     const runs = app.db.prepare(`SELECT * FROM backup_runs WHERE kind = 'nightly'`).all();
     expect(runs).toHaveLength(1);
+  });
+
+  it('a nightly backup missed late in the day is still made after midnight, and the next night has its own', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    app.db.prepare('INSERT INTO backup_settings (key, value) VALUES (?, ?)').run('settings', JSON.stringify({ time: '23:59' }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const nightlyAfterTick = async (iso: string) => {
+      vi.setSystemTime(new Date(iso));
+      await ctl.tick(new Date());
+      return (app.db.prepare(`SELECT COUNT(*) AS n FROM backup_runs WHERE kind = 'nightly'`).get() as { n: number }).n;
+    };
+    expect(await nightlyAfterTick('2026-12-07T23:50:00Z')).toBe(0); // not yet, and the night before is long past
+    expect(await nightlyAfterTick('2026-12-08T00:00:00Z')).toBe(1);
+    expect(await nightlyAfterTick('2026-12-08T00:10:00Z')).toBe(1);
+    expect(await nightlyAfterTick('2026-12-08T23:59:00Z')).toBe(2);
+    expect(await nightlyAfterTick('2026-12-09T00:09:00Z')).toBe(2);
+  });
+
+  it('knows which night is due', () => {
+    const at = (iso: string, time: string) => dueNight(time, 'Europe/London', new Date(iso));
+    expect(at('2026-12-07T02:30:00Z', '02:30')).toBe('2026-12-07');
+    expect(at('2026-12-07T01:00:00Z', '02:30')).toBeNull();
+    expect(at('2026-12-07T11:59:00Z', '23:59')).toBe('2026-12-06');
+    expect(at('2026-12-07T12:00:00Z', '23:59')).toBeNull();
+    // Household time: 00:10 in summer is 23:10 the day before in UTC.
+    expect(at('2026-06-07T23:10:00Z', '23:00')).toBe('2026-06-07');
+  });
+
+  it('lists only folders with the names Homewick gives backups, and leaves the others alone', async () => {
+    const { app, api } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const [b] = await scanBackups(ctl.dir);
+    const copyAs = (name: string) => fs.cpSync(path.join(ctl.dir, b!.name), path.join(ctl.dir, name), { recursive: true });
+    const others = [`${b!.name};echo hello`, `${b!.name} (copy)`, 'homewick-backup-$(date)', 'hearth-backup-mine'];
+    for (const name of [...others, `${b!.name}-2`, 'hearth-backup-2020-01-01-000000']) copyAs(name);
+    const listed = [b!.name, `${b!.name}-2`, 'hearth-backup-2020-01-01-000000'].sort();
+    expect((await scanBackups(ctl.dir)).map((x) => x.name).sort()).toEqual(listed);
+    const o = (await api<BackupOverview>('GET', '/api/admin/backups')).body;
+    expect(o.kept.map((k) => k.name).sort()).toEqual(listed);
+    await ctl.prune();
+    for (const name of others) expect(fs.existsSync(path.join(ctl.dir, name)), name).toBe(true);
+  });
+
+  it('leaves out a folder whose dates can’t be read, and carries on listing and tidying the rest', async () => {
+    const { app, api } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const [b] = await scanBackups(ctl.dir);
+    const edit = (file: string, change: object) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change }));
+    const odd: [name: string, file: string, change: object][] = [
+      ['homewick-backup-2020-01-01-000000', 'manifest.json', { createdAt: 'x' }],
+      ['homewick-backup-2020-01-02-000000', 'manifest.json', { createdAt: '' }],
+      ['homewick-backup-2020-01-03-000000', 'manifest.json', { label: { not: 'words' } }],
+    ];
+    for (const [name, file, change] of odd) {
+      fs.cpSync(path.join(ctl.dir, b!.name), path.join(ctl.dir, name), { recursive: true });
+      edit(path.join(ctl.dir, name, file), change);
+    }
+    // A date of checking that can't be read: listed, but not counted as checked.
+    const unchecked = 'homewick-backup-2020-01-04-000000';
+    fs.cpSync(path.join(ctl.dir, b!.name), path.join(ctl.dir, unchecked), { recursive: true });
+    edit(path.join(ctl.dir, unchecked, 'verified.json'), { verifiedAt: 'x' });
+
+    const listed = await scanBackups(ctl.dir);
+    expect(listed.map((x) => x.name).sort()).toEqual([unchecked, b!.name].sort());
+    expect(listed.find((x) => x.name === unchecked)!.verifiedAt).toBeNull();
+    const res = await api<BackupOverview>('GET', '/api/admin/backups');
+    expect(res.status).toBe(200);
+    expect(res.body.lastVerified!.name).toBe(b!.name);
+    await ctl.prune();
+    for (const [name] of odd) expect(fs.existsSync(path.join(ctl.dir, name)), name).toBe(true);
   });
 
   it('switched off: no nightly backups, and the overview says other backups cannot be checked', async () => {

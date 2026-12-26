@@ -29,6 +29,7 @@ import type {
   VehicleSummary,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'vehicles' topic so realtime invalidation reaches it. */
 const ALL = ['vehicles'] as const;
@@ -38,7 +39,7 @@ const SETUP = ['vehicles', 'charging', 'setup'] as const;
 const PRICES = ['vehicles', 'charging', 'prices'] as const;
 const DVLA = ['vehicles', 'dvla'] as const;
 
-const v = (id: ID) => `/api/vehicles/${encodeURIComponent(id)}`;
+const v = (id: ID) => `/api/vehicles/${pathId(id)}`;
 
 /** Every vehicle, including ones the family no longer has (the list splits them itself). */
 export function useVehicles() {

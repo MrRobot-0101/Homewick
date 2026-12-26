@@ -118,11 +118,15 @@ const mod: HomewickModule = {
 
     /* ───────────── Feed ───────────── */
 
-    app.get<{ Querystring: { limit?: string } }>('/api/notifications', async (req): Promise<AppNotification[]> => {
+    app.get<{ Querystring: { limit?: string } }>('/api/notifications', async (req, reply): Promise<AppNotification[]> => {
       const memberId = req.auth!.memberId;
       if (!memberId) return [];
       const cache = new Map<string, unknown>();
-      return store.list(memberId, clampInt(req.query.limit, 50, 1, 200)).map((row) => rt.present(row, cache));
+      const rows = store.list(memberId, clampInt(req.query.limit, 50, 1, 200));
+      // Medicines, places and the smart home (which says who is in) are never kept for offline use, so a list that
+      // mentions one of them is not kept at all.
+      if (rows.some((r) => r.kind === 'medicine' || r.kind === 'smarthome' || r.dedupe_key?.startsWith('place-reminder:'))) reply.header('cache-control', 'no-store');
+      return rows.map((row) => rt.present(row, cache));
     });
 
     // One notification, for the bar shown when it is tapped on a phone that has no room for buttons.

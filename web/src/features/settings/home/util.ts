@@ -83,7 +83,7 @@ export async function copyText(text: string): Promise<boolean> {
 export function isPrivateUrl(url: string): boolean {
   let host: string;
   try {
-    host = new URL(url.replace(/^webcal:/i, 'http:')).hostname.toLowerCase();
+    host = new URL(url.replace(/^webcals?:/i, 'http:')).hostname.toLowerCase();
   } catch {
     return false;
   }

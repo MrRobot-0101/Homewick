@@ -319,6 +319,8 @@ describe('what reaches a provider', () => {
     expect(model.requests).toHaveLength(3);
     const sent = model.sent();
     expectNone(sent, [...NEVER, ...HEALTH]);
+    // Birthdays are listed without ages.
+    expect(sent).not.toMatch(/turns \d/i);
     // What Ember does get: names, roles, a child's age, the town, a birthday's day, and that dietary needs are not shared.
     const system = (model.requests[0].system as { text: string }[])[1].text;
     expect(system).toContain('- Sam (child, age 8, birthday on 10 December)');
@@ -375,6 +377,22 @@ describe('what reaches a provider', () => {
     expectNone(model.sent(), [...NEVER, ...HEALTH]);
     // The week's birthdays are there by this year's day only.
     expect(model.sent()).toContain('birthday');
+    expect(model.sent()).not.toMatch(/turns \d/i);
+  });
+
+  it('an AI-written briefing gets the plain headline between the data markers too', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    state.now = () => NOW;
+    await t.api('POST', '/api/events', { title: 'Marmalade tasting', start: '2026-12-06T18:00:00.000Z', end: '2026-12-06T19:00:00.000Z', allDay: false });
+    const model = addProvider(state, [{ text: 'HEADLINE: A quiet Sunday.\n\nNothing much on today, so enjoy the afternoon together.' }]);
+    state.ember.saveConfig({ ...state.ember.config(), briefings: { aiWritten: true } });
+
+    await t.api('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
+    const content = model.requests[0].messages[0].content!;
+    const sent = typeof content === 'string' ? content : content.map((c) => ('text' in c ? c.text : '')).join('');
+    expect(sent).toContain('Marmalade tasting');
+    expect(sent.replace(/<<<HOMEWICK_DATA\n[\s\S]*?\nHOMEWICK_DATA>>>/g, '')).not.toContain('Marmalade');
   });
 
   it('allergies and diets are sent only for the people who agreed, from the next request, and only in the meal tools’ results', async () => {
@@ -447,6 +465,42 @@ describe('tool results', () => {
     for (const r of [people, places, occasions, comingUp, cars]) expectNone(r.content, NEVER);
   });
 
+  it('list birthdays in the calendar without the age they bring', async () => {
+    t = await createTestApp();
+    assistantState(t.app).now = () => NOW;
+    await family(t);
+    // The calendar itself does say it, to the family.
+    expect(JSON.stringify((await t.api('GET', `/api/events?from=${TODAY}&to=2026-12-20`)).body)).toContain('Sam turns 9');
+    const events = await tool(t, 'get_events', { from: TODAY, to: '2026-12-20' });
+    expect(events.content).toContain("Sam's birthday");
+    expect(events.content).not.toMatch(/turns \d/i);
+    expectNone(events.content, NEVER);
+  });
+
+  it('keep the emergency page’s grown-ups-only lines out, and say there is more on the page', async () => {
+    t = await createTestApp();
+    const { sam } = await family(t);
+    const sheet = (await t.api('GET', '/api/house/emergency')).body as { places: { id: string; label: string }[] };
+    const child = { id: sam.member.id, role: 'child' as const, cookie: sam.cookie };
+    const stopcock = sheet.places.find((p) => p.label === 'Stopcock')!;
+    await t.api('PATCH', `/api/house/emergency/places/${stopcock.id}`, { where: 'Under the sink' });
+    const before = await tool(t, 'get_emergency_info');
+    expect(before.data.more).toBeUndefined();
+
+    const keys = sheet.places.find((p) => p.label === 'Spare keys')!;
+    await t.api('PATCH', `/api/house/emergency/places/${keys.id}`, { where: 'In the blue flowerpot' });
+    await t.api('POST', '/api/house/emergency/numbers', { label: 'Alarm code', number: '8264' });
+    for (const who of [undefined, child]) {
+      const out = await tool(t, 'get_emergency_info', {}, who);
+      expectNone(out.content, ['blue flowerpot', '8264', 'Spare keys', 'Alarm code']);
+      expect(out.content).toContain('Under the sink');
+      expect(out.actions[0].url).toBe('/house/emergency');
+      // A child does not see those lines on the page either, so is not told of them.
+      if (who) expect(out.data.more).toBeUndefined();
+      else expect(out.data.more).toContain('In an emergency page');
+    }
+  });
+
   it('meal tools leave out allergies, diets and the warnings about them for everyone who has not agreed', async () => {
     t = await createTestApp();
     const { satay, bea } = await family(t);
@@ -500,6 +554,26 @@ describe('tool results', () => {
     expect(sharedWeek.data.meals[0].warnings).toBeUndefined();
     expect(sharedWeek.data.meals[0].allergyCheck).toBeUndefined();
     expectNone(sharedWeek.content, ['peanut', 'kiwi', 'allergic']);
+  });
+});
+
+/* ───────────────────────────────────── Saying where messages go ───────────────────────────────────── */
+
+describe('the notice about where messages go', () => {
+  it('names the company when only the longer or planning messages go to it, and says when nothing may', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    addProvider(state);
+    const cloud = state.ember.provider(state.ember.config().routing.economy!.providerId)!;
+    const local = state.ember.insertProvider({ ...cloud, kind: 'ollama', label: 'Ollama', location: 'local', baseUrl: 'http://127.0.0.1:11434', apiKey: '' });
+    const config = state.ember.config();
+    state.ember.saveConfig({ ...config, routing: { ...config.routing, mode: 'auto', economy: { providerId: local.id, model: MODEL }, advanced: { providerId: cloud.id, model: MODEL }, fallbacks: [] } });
+    const status = async () => (await t!.api<AssistantStatus>('GET', '/api/assistant/status')).body;
+    expect(await status()).toMatchObject({ chat: true, cloudProvider: 'Anthropic' });
+    expect((await status()).localOnly).toBeUndefined();
+
+    state.ember.setPersonal(t.admin.id, { ...state.ember.personal(t.admin.id), localOnly: true });
+    expect(await status()).toMatchObject({ chat: true, cloudProvider: null, localOnly: true });
   });
 });
 

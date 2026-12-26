@@ -141,11 +141,37 @@ describe('platform services over HTTP', () => {
       expect((await as(t, sam.cookie, 'PUT', '/api/platform/retention', { activityDays: 60 })).status).toBe(403);
       expect((await as(t, jo.cookie, 'GET', '/api/platform/retention')).status).toBe(403);
       expect((await t.api('PUT', '/api/platform/retention', { activityDays: 5 })).status).toBe(400);
-      expect((await t.api('PUT', '/api/platform/retention', { activityDays: 60 })).body).toEqual({ activityDays: 60, trashDays: 30 });
+      expect((await t.api('PUT', '/api/platform/retention', { activityDays: 60, parentPin: TEST_PIN })).body).toEqual({ activityDays: 60, trashDays: 30 });
       const at40 = new Date(Date.now() - 40 * 86_400_000).toISOString();
       t.app.db.prepare(`UPDATE platform_activity SET at = ? WHERE summary = 'new'`).run(at40);
       expect((await tidyPlatform(p)).activity).toBe(0);
       expect((await tidyPlatform(p, new Date(Date.now() + 30 * 86_400_000))).activity).toBe(1);
+    });
+
+    it('is kept for less time only with the admin’s PIN, and the other admins are told', async () => {
+      const robin = await t.addMember({ name: 'Robin', role: 'admin' });
+      const url = '/api/platform/retention';
+      const kept = async () => (await t.api('GET', url)).body;
+      for (const less of [{ trashDays: 1 }, { activityDays: 30 }, { trashDays: 60, activityDays: 30 }]) {
+        const bare = await t.api('PUT', url, less);
+        expect([bare.status, bare.body.error]).toEqual([403, 'parent_pin_required']);
+        expect((await t.api('PUT', url, { ...less, parentPin: '000000' })).status).toBe(401);
+      }
+      expect(await kept()).toEqual({ activityDays: 365, trashDays: 30 });
+
+      // Longer, or the same, needs none and tells nobody.
+      expect((await t.api('PUT', url, { trashDays: 60, activityDays: 365 })).status).toBe(200);
+      const told = async (cookie: string) =>
+        ((await as(t, cookie, 'GET', '/api/notifications')).body as { title: string; body: string }[]).filter((n) => n.title === 'History is now kept for less time').map((n) => n.body);
+      expect(await told(robin.cookie)).toEqual([]);
+
+      expect((await t.api('PUT', url, { trashDays: 1, parentPin: TEST_PIN })).body).toEqual({ activityDays: 365, trashDays: 1 });
+      expect(await told(robin.cookie)).toEqual(['Alex set Homewick to keep deleted things for 1 day. Anything older is removed for good at the next daily tidy-up.']);
+      expect(await told(t.cookie)).toEqual([]);
+      expect(await told(sam.cookie)).toEqual([]);
+      const lines = (await t.api<ActivityPage>('GET', '/api/activity?module=platform')).body.entries;
+      expect(lines[0]).toMatchObject({ memberId: t.admin.id, summary: 'Alex changed how long Homewick keeps history' });
+      expect(JSON.stringify(t.app.db.prepare('SELECT * FROM platform_settings').all())).not.toContain('parentPin');
     });
 
     it('keeps history when someone leaves, without their id, and what was private to them stays private', async () => {
@@ -273,7 +299,7 @@ describe('platform services over HTTP', () => {
       const p = platformOf(t.app)!;
       purged.length = 0;
       expect((await tidyPlatform(p, new Date(Date.now() + 29 * 86_400_000))).trash).toBe(0);
-      expect((await t.api('PUT', '/api/platform/retention', { trashDays: 7 })).status).toBe(200);
+      expect((await t.api('PUT', '/api/platform/retention', { trashDays: 7, parentPin: TEST_PIN })).status).toBe(200);
       const [item] = await items(t.cookie);
       expect(Date.parse(item!.purgeAt) - Date.parse(item!.deletedAt)).toBe(7 * 86_400_000);
       expect((await tidyPlatform(p, new Date(Date.now() + 8 * 86_400_000))).trash).toBe(1);

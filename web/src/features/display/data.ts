@@ -37,6 +37,7 @@ import { fedChange, petsApi } from '../pets/api';
 import { readFailed, useDisplay, type CalendarRead } from './kiosk';
 import { checkEvery, NIGHT_CHECK_MS } from './night';
 import { addDaysIso, isNightAt } from './time';
+import { pathId } from '../../lib/apiPath';
 
 const MIN = 60_000;
 
@@ -322,7 +323,7 @@ export function useDisplayLists(pinnedIds: ID[], enabled: boolean): { lists: Lis
   const results = useQueries({
     queries: ids.map((id) => ({
       queryKey: listKey(id),
-      queryFn: () => api.get<ListWithItems>(`/api/lists/${encodeURIComponent(id)}`),
+      queryFn: () => api.get<ListWithItems>(`/api/lists/${pathId(id)}`),
       enabled,
       ...poll(MIN),
     })),

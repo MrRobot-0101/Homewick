@@ -1,7 +1,7 @@
 /** Household access, Safeguarding, Blocked content (with the rule tester), Tool permissions. */
 import { useState, type FormEvent } from 'react';
 import { Lock, Trash2 } from 'lucide-react';
-import type { EmberAdminState, EmberMemberAccess, EmberRuleScope, EmberRuleTestResult, EmberSafetyCategory, EmberToolGroup } from '@homewick/shared';
+import type { EmberAdminState, EmberMemberAccess, EmberMemberAccessInput, EmberRuleScope, EmberRuleTestResult, EmberSafetyCategory, EmberToolGroup } from '@homewick/shared';
 import { Button, Chip, IconButton, Select, Switch, TextArea, TextInput } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel, Pill } from '../settings/components';
@@ -47,9 +47,18 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
   const set = useSetMemberAccess();
   const child = member.role === 'child';
   const groups = [...new Set(state.tools.filter((t) => !child || t.children).map((t) => t.group))];
-  // Only switching a child on asks for the PIN; changing an approved child's limits doesn't.
-  const save = (patch: Partial<EmberMemberAccess>) =>
-    set.mutate({ id: member.memberId, child: child && !member.enabled, name: member.name, input: { enabled: patch.enabled ?? member.enabled, dailyMessages: patch.dailyMessages ?? member.dailyMessages, groups: patch.groups !== undefined ? patch.groups : member.groups, localOnly: patch.localOnly ?? member.localOnly } });
+  // Only what changed is sent. Only switching a child on asks for the PIN.
+  const save = (patch: EmberMemberAccessInput) => set.mutate({ member, change: () => patch });
+  /** Add or remove one area, on top of any change still being saved. */
+  const setGroup = (g: EmberToolGroup, on: boolean) =>
+    set.mutate({
+      member,
+      change: (m) => {
+        const others = (m.groups ?? groups).filter((x) => x !== g);
+        const next = on ? [...others, g] : others;
+        return { groups: next.length === groups.length ? null : next };
+      },
+    });
   return (
     <li className="emb-row emb-row--stack">
       <Switch
@@ -85,11 +94,7 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
                   <Chip
                     key={g}
                     selected={on}
-                    onClick={() => {
-                      const current = member.groups ?? groups;
-                      const next = on ? current.filter((x) => x !== g) : [...current, g];
-                      save({ groups: next.length === groups.length ? null : next });
-                    }}
+                    onClick={() => setGroup(g, !on)}
                   >
                     {GROUP_LABEL[g]}
                   </Chip>
@@ -122,8 +127,11 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
   const save = useSaveConfig();
   const s = state.safety;
   const toggle = (which: 'childRestricted' | 'householdRestricted', c: EmberSafetyCategory) => {
-    const list = s[which].includes(c) ? s[which].filter((x) => x !== c) : [...s[which], c];
-    rules.safety.mutate({ ...s, [which]: list });
+    const on = !s[which].includes(c);
+    rules.safety.mutate((latest) => {
+      const others = latest[which].filter((x) => x !== c);
+      return { [which]: on ? [...others, c] : others };
+    });
   };
   const moderators = state.providers.filter((p) => state.catalog.find((c) => c.kind === p.kind)?.capabilities.moderation);
   const g = state.config.safeguarding;
@@ -264,7 +272,11 @@ export function ToolsPanel({ state }: { state: EmberAdminState }) {
   const c = state.config.tools;
   const byGroup = new Map<EmberToolGroup, EmberAdminState['tools']>();
   for (const t of state.tools) byGroup.set(t.group, [...(byGroup.get(t.group) ?? []), t]);
-  const setTool = (id: string, on: boolean) => save.mutate((x) => ({ ...x, tools: { ...x.tools, disabled: on ? x.tools.disabled.filter((d) => d !== id) : [...x.tools.disabled, id] } }));
+  const setTool = (id: string, on: boolean) =>
+    save.mutate((x) => {
+      const others = x.tools.disabled.filter((d) => d !== id);
+      return { ...x, tools: { ...x.tools, disabled: on ? others : [...others, id] } };
+    });
   return (
     <SettingsSection
       title="Tool permissions"

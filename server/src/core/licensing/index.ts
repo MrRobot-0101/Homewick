@@ -56,6 +56,7 @@ export const FREE_JOBS: Readonly<Record<string, string>> = {
   'trips-passport-warnings': 'passport expiry warnings for trips already recorded (essential)',
   'money-daily': 'applies recorded price changes and keeps month snapshots (no outside calls)',
   'calendar-feed-sync': 'calendar subscriptions (ICS), part of Free',
+  'calendar-repeat-ends': 'works out where stored repeating events end (no outside calls)',
   'home-weather-refresh': 'weather, part of Free',
   'home-bank-holidays': 'bank holidays, part of Free',
   'discover-offers-expiry': 'expires offers typed in by hand (no outside calls)',

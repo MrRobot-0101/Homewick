@@ -72,6 +72,51 @@ describe('Home Assistant on Homewick Cloud', () => {
     expect((sent.mock.calls[0][1] as { headers: Record<string, string> }).headers.authorization).toBe('Bearer x');
   });
 
+  it('only uses https: an address typed without it gets https, and http is refused before any request', async () => {
+    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    const sent = vi.fn();
+    setOutboundTransport(async (...args) => {
+      sent(...args);
+      return new Response('{}');
+    });
+    for (const method of ['POST', 'PUT'] as const) {
+      const res = await t.api(method, method === 'POST' ? '/api/smarthome/connection/test' : '/api/smarthome/connection', { url: 'http://ha.example.org:8123', token: 'x' });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain('https://');
+    }
+    await expect(publicOnlyFetch('http://ha.example.org/api/', { headers: { Authorization: 'Bearer x' } })).rejects.toThrow(/https/);
+    expect(sent).not.toHaveBeenCalled();
+
+    await t.api('POST', '/api/smarthome/connection/test', { url: 'ha.example.org:8123', token: 'x' });
+    expect(sent).toHaveBeenCalled();
+    expect((sent.mock.calls[0][0] as URL).href).toBe('https://ha.example.org:8123/api/');
+  });
+
+  it('stops using a saved http address, and says how to put it right', async () => {
+    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    const sent = vi.fn();
+    setOutboundTransport(async (...args) => {
+      sent(...args);
+      return new Response('{}');
+    });
+    const rt = smarthomeRuntime(t.app);
+    rt.store.setAddress('http://ha.example.org:8123');
+    rt.store.setToken('tok');
+    rt.connect();
+    expect(rt.client).toBeNull();
+    await rt.tick();
+    expect(sent).not.toHaveBeenCalled();
+    const status = (await t.api('GET', '/api/smarthome/status')).body as { state: string; connected: boolean; problem: string };
+    expect(status).toMatchObject({ state: 'unreachable', connected: false });
+    expect(status.problem).toMatch(/https/);
+
+    // The same saved address on a self-hosted server is used as before.
+    (t.app.config as { cloud: unknown }).cloud = null;
+    rt.connect();
+    expect(rt.client).not.toBeNull();
+    rt.disconnect();
+  });
+
   it('never follows a redirect and reads Home Assistant by polling only', async () => {
     setOutboundTransport(async () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/' } }));
     await expect(publicOnlyFetch('https://ha.example.org/api/', { redirect: 'error' })).rejects.toThrow(/Redirects/);

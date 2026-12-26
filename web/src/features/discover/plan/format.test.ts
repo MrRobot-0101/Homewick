@@ -7,6 +7,9 @@ const plan = (id: string, status: PlanSummary['status'], date: string, updatedAt
 const money = (confirmedMinor: number, estimatedMinor: number, unknown: string[], hasLine = true) => ({ currency: 'GBP' as const, confirmedMinor, estimatedMinor, unknown, withinBudget: null, lines: hasLine ? [{ label: 'x', amountMinor: confirmedMinor, status: 'confirmed' as const, basis: '', stopId: null, evidenceUrl: null, checkedAt: null }] : [] });
 
 describe('Plan my day wording', () => {
+  it('shows a day that does not exist as it was stored, without stopping the page', () => {
+    expect(planDay('2026-11-31')).toBe('2026-11-31');
+  });
   it('words prices the way Ember does', () => {
     expect(priceLabel(money(2800, 0, []), 4)).toBe('£28 for four');
     expect(priceLabel(money(1800, 1000, []), 4)).toBe('About £28 for four');

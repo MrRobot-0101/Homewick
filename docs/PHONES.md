@@ -85,7 +85,8 @@ an invite instead:
    Their phone then opens Homewick, signed in as them.
 
 Each invite **works once** and **lasts three days**. If it expires, just make
-another.
+another. An invite also stops working if someone's PIN is typed wrong five times
+with it on a phone you haven't approved.
 
 ### Someone without a phone
 
@@ -143,7 +144,8 @@ been updated for years: open `chrome://version` to see the version.
 longer developed or tested. It was never published. A copy already on a phone
 carries on for now, but please move to the Chrome route above: install Homewick
 from Chrome, sign in, turn on notifications, then uninstall the old app. Your
-family's information is kept on your server, so none of it is lost.
+family's information is kept on your server, so none of it is lost. To connect
+Google Calendar, use a web browser, not the old app.
 
 ## Behind a reverse proxy that needs a header (Pangolin, Cloudflare Access service tokens, etc.)
 
@@ -171,7 +173,8 @@ Things to know:
     Calendar](#seeing-homewick-events-in-google-calendar)).
   - `/api/gcal/callback` — where your browser comes back from Google when you
     connect a Google Calendar to Homewick (only needed if that browser is not
-    already signed in at the proxy).
+    already signed in at the proxy). Connecting has to finish in the same
+    browser where you pressed **Connect**.
 
   In Pangolin these are *Bypass Auth* rules of type *Path* on the resource's
   **Rules** tab, written `ical/*` and `api/gcal/callback` (per Pangolin's
@@ -210,6 +213,9 @@ Medicines.
 These choices follow the person, not the phone: they apply on every device
 that person has switched notifications on for. Everything also collects under
 the **bell** at the top of the app, whether or not push notifications are on.
+
+A notification that reaches a phone where nobody, or someone else, is now signed
+in does not say what it was about, as long as the phone can reach Homewick.
 
 **If it says "Notifications are blocked":** the phone has been told not to
 show notifications from Homewick, and Homewick is not allowed to ask again. Open
@@ -318,7 +324,9 @@ calendar keeps itself up to date.
 The link contains a long secret, and **anyone who has it can read the whole
 family calendar without signing in**. Do not post it anywhere. If it is ever
 shared by mistake, an admin can reset it on the same settings page; the old
-link stops working at once and each calendar app needs the new one.
+link stops working at once and each calendar app needs the new one. The link
+also changes by itself when an admin is removed or stops being one, and the
+other admins are told.
 
 ## Showing Google and school calendars inside Homewick
 
@@ -348,6 +356,8 @@ Where to find the link:
 Homewick checks each subscribed calendar about every hour; the refresh button
 beside a calendar checks it straight away. Events from these calendars are
 **read-only** in Homewick — change them at the source and Homewick follows along.
+If a calendar has more repeating events than Homewick can work through, it says
+so and tries again the next day.
 
 For a one-off file (an exported calendar, a fixture list, an invitation), use
 **Import a calendar file (.ics)** on the same page instead. Imported events become ordinary
@@ -406,10 +416,13 @@ where they are. The full picture is in
   phone icon beside their name), open it on the new phone, then approve the
   phone in **Settings → Trusted devices**.
 - **Handing a phone on, or selling it:** sign out first (**Settings → Me →
-  Sign out**). Signing out only affects that device, and stops its
-  notifications.
+  Sign out**) and tick **Forget this device too**, so it has to be approved
+  again. Signing out only affects that device, and stops its notifications.
+- **A lost phone:** see [HELP.md](HELP.md#signing-in-and-pins).
 - **Someone leaves the household:** an admin can remove them from the People
-  list, which signs all their devices out.
+  list, which signs all their devices out. Their phones are no longer trusted,
+  unless a grown-up or a child with a PIN uses them too
+  ([more](ADMIN.md#removing-someone)).
 - **Phones stay signed in** while they are used at least every 60 days, and for
   a year at most. After that the phone asks who you are again.
 - Set a screen lock on every phone that is signed in to Homewick, and give

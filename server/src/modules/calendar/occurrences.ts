@@ -1,7 +1,7 @@
 /** Expanding stored events (and member birthdays) into concrete occurrences. */
 import type { CalendarEvent, EventOccurrence, ID, Member } from '@homewick/shared';
 import { zonedToUtc } from '../../core/util.js';
-import { expand, isOccurrence } from './recurrence.js';
+import { MAX_OCCURRENCES_PER_SERIES, expand, isOccurrence } from './recurrence.js';
 import { publicEvent, type EventRecord } from './store.js';
 import { DAY, dayMs, diffDays, floatToDate, fromFloat, overlapsDays, overlapsInstants, toFloat, toIso, type Range } from './time.js';
 
@@ -45,7 +45,7 @@ const sameStart = (allDay: boolean, a: string, b: string): boolean => (allDay ? 
 export function findOccurrence(e: EventRecord, occurrenceStart: string, householdTz: string): { start: string; end: string; float: number } | null {
   if (!e.rrule) return null;
   const float = floatOf(e, occurrenceStart, householdTz);
-  if (!isOccurrence(e.rrule, startFloatOf(e, householdTz), float)) return null;
+  if (!isOccurrence(e.rrule, startFloatOf(e, householdTz), float, e.countBound)) return null;
   const occ = occurrenceAt(e, float, householdTz);
   if (!sameStart(e.allDay, occ.start, occurrenceStart)) return null;
   if (e.exdates.some((x) => sameStart(e.allDay, x, occ.start))) return null;
@@ -56,8 +56,9 @@ function occurrence(e: CalendarEvent, start: string, end: string, isRecurring: b
   return { ...e, occurrenceId: `${e.id}:${start}`, occurrenceStart: start, occurrenceEnd: end, isRecurring };
 }
 
-/** Every occurrence of one stored event overlapping the range. */
-export function occurrencesOf(e: EventRecord, range: Range, householdTz: string): EventOccurrence[] {
+/** Every occurrence of one stored event overlapping the range, oldest first; no more than `limit` of them. */
+export function occurrencesOf(e: EventRecord, range: Range, householdTz: string, limit = MAX_OCCURRENCES_PER_SERIES): EventOccurrence[] {
+  if (limit < 1) return [];
   const base = publicEvent(e);
 
   if (!e.rrule) {
@@ -68,10 +69,13 @@ export function occurrencesOf(e: EventRecord, range: Range, householdTz: string)
   const span = spanOf(e, householdTz);
   const startFloat = startFloatOf(e, householdTz);
   const out: EventOccurrence[] = [];
+  // Room for the excluded dates, and for the day or two of slack at the edges of the range.
+  const cap = Math.min(MAX_OCCURRENCES_PER_SERIES, limit + e.exdates.length + 4);
 
   if (e.allDay) {
     const excluded = new Set(e.exdates);
-    for (const float of expand(e.rrule, startFloat, dayMs(range.firstDay) - span, dayMs(range.lastDay))) {
+    for (const float of expand(e.rrule, startFloat, dayMs(range.firstDay) - span, dayMs(range.lastDay), cap, e.countBound)) {
+      if (out.length >= limit) break;
       const start = floatToDate(float);
       if (excluded.has(start)) continue;
       const end = floatToDate(float + span);
@@ -85,7 +89,8 @@ export function occurrencesOf(e: EventRecord, range: Range, householdTz: string)
   // A day of slack either side covers the wobble between floating and real time; exact overlap is checked below.
   const after = toFloat(zone, range.fromMs) - span - DAY;
   const before = toFloat(zone, range.toMs) + DAY;
-  for (const float of expand(e.rrule, startFloat, after, before)) {
+  for (const float of expand(e.rrule, startFloat, after, before, cap, e.countBound)) {
+    if (out.length >= limit) break;
     const startMs = fromFloat(zone, float);
     if (excluded.has(startMs)) continue;
     const endMs = Math.max(startMs, fromFloat(zone, float + span));

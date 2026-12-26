@@ -23,6 +23,7 @@ import { handleChat } from './chat.js';
 import { runTick } from './jobs.js';
 import { simulatedClientFactory } from './demo.js';
 import { ASSISTANT_NAME } from './prompt.js';
+import { route } from './routing.js';
 import { assistantState, initState } from './state.js';
 import { assistantMigrations, createStore } from './store.js';
 import { emberMigrations } from './ember-store.js';
@@ -30,7 +31,7 @@ import { registerEmberAdmin } from './ember-admin.js';
 import { registerEmberMember } from './ember-member.js';
 import { registerDietaryConsent } from './dietary-consent.js';
 import { upgradeEmber } from './upgrade.js';
-import { registerSafeguarding } from './safeguarding.js';
+import { registerSafeguarding, safeguardingMigrations } from './safeguarding.js';
 import { entitled } from '../../core/licensing/index.js';
 import { hasConsent } from './consent.js';
 
@@ -78,7 +79,7 @@ const stripLocalDate = (b: Briefing & { localDate?: string }): Briefing => ({
 
 const mod: HomewickModule = {
   name: 'assistant',
-  migrations: [...assistantMigrations, ...emberMigrations],
+  migrations: [...assistantMigrations, ...emberMigrations, ...safeguardingMigrations],
   register(app) {
     const store = createStore(app.db);
     const state = initState(app, store);
@@ -100,7 +101,10 @@ const mod: HomewickModule = {
       const access = memberId && role ? accessFor(state.ember, config, memberId, role) : null;
       const available = Boolean(access?.allowed);
       const allowCloud = config.privacy.allowCloud && !access?.localOnly && !(memberId && state.ember.personal(memberId).localOnly);
-      const calls = available ? state.providers.chain(config.routing.economy ?? config.routing.advanced, [], allowCloud) : [];
+      // Every model a message may be sent to: routing picks by what is asked, so both the everyday and the advanced one.
+      const calls = available ? ['', 'plan'].flatMap((message) => route(state.providers, config, message, allowCloud).calls) : [];
+      const check = config.safeguarding.providerModeration && config.safeguarding.moderationProviderId ? state.ember.provider(config.safeguarding.moderationProviderId) : null;
+      const cloud = calls.find((c) => c.row.location === 'cloud')?.row ?? (calls.length && allowCloud && check?.enabled && check.location === 'cloud' ? check : null);
       const name = (memberId && state.ember.personal(memberId).displayName) || ASSISTANT_NAME;
       const chat = calls.length > 0 && entitled(app, 'ember.aiChat');
       return {
@@ -109,7 +113,8 @@ const mod: HomewickModule = {
         enabled: available && chat,
         name,
         child: role === 'child',
-        cloudProvider: calls[0] && calls[0].row.location === 'cloud' ? calls[0].row.label : null,
+        cloudProvider: cloud?.label ?? null,
+        ...(memberId && !allowCloud ? { localOnly: true } : {}),
         ...(access?.reason ? { reason: access.reason } : !memberId ? { reason: 'Ember is for family members.' } : {}),
         // No admin has agreed to the privacy note yet: no model is used (built-in answers still work).
         ...(available && !hasConsent(state.ember) ? { consentNeeded: true } : {}),

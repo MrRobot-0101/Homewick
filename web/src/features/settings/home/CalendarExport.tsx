@@ -115,7 +115,7 @@ export function CalendarExport() {
                 </div>
               </div>
               <div className="hs-export__actions">
-                <a className="h-btn h-btn--secondary h-btn--md" href={/^webcal:\/\//i.test(info.webcalUrl) ? info.webcalUrl : safeHref(info.webcalUrl)}>
+                <a className="h-btn h-btn--secondary h-btn--md" href={/^webcals?:\/\//i.test(info.webcalUrl) ? info.webcalUrl : safeHref(info.webcalUrl)}>
                   <CalendarPlus size={18} />
                   <span>Open in calendar app</span>
                 </a>

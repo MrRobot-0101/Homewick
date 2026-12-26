@@ -150,15 +150,15 @@ function agenda(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore
  * One expected cost per upcoming occasion that has a budget — never individual presents.
  * It is an allowance (a limit the family set themselves), and the figure is what is LEFT of it: the
  * budget less what has already been bought, so Money does not count the presents twice.
- * The household's costs are shown to every adult, so only budgets and spending every adult may see
- * count (`GiftStore.allowanceLeft`): a budget for one adult's presents is deliberately left out.
+ * The household's costs are shown to every adult, so each grown-up's figure counts only the presents they
+ * may see, as the occasion's own page does (`GiftStore.allowanceLeft` and `privateAllowances`).
  */
 /**
  * Whether the private budget lines (below) go to the household costs. ON: Money (`reachOf` in
  * `modules/money/engine.ts`) and core's `costsFor` behind /api/costs both leave a plan or allowance out ALTOGETHER
- * for the people in its `privateTo.hiddenFrom` (the people the budget buys presents for), and pool only money
- * actually committed under a neutral "Private spending" line for them. Every other grown-up not allowed to see it
- * counts it inside one pooled "Presents" figure; the grown-ups in `memberIds` see it on its own line.
+ * for the people in its `privateTo.hiddenFrom`, and pool only money actually committed under a neutral "Private
+ * spending" line for them. The grown-ups in `memberIds` see it on its own line; every other grown-up is in
+ * `hiddenFrom` (the people the budget buys presents for, and anyone a present bought from it is kept from).
  */
 export const REPORT_PRIVATE_BUDGETS = true;
 
@@ -183,13 +183,14 @@ function costs(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore,
     });
     const amount = gifts.allowanceLeft(o, reading);
     if (amount !== null && amount > 0) out.push(line(`budget:${o.id}:${yearOf(o.nextDate!)}`, amount));
-    // The rest: budgets not every grown-up may know about (an adult's own presents, an anniversary's pot). Each is
-    // its own line carrying `privateTo`, so Money can count it for the grown-ups allowed to know and show it to
-    // nobody else on its own line; the people it buys presents for are in `hiddenFrom` and must never have it
-    // counted at all, not even inside a total.
+    // The rest: lines not every grown-up gets alike (an adult's own presents, an anniversary's pot, a figure some
+    // presents are kept from some of them). Each carries `privateTo`, so Money can count it for the grown-ups it is
+    // for and show it to nobody else; the people in `hiddenFrom` must never have it counted at all, not even
+    // inside a total. A line with no key is the shared one as some grown-ups get it, under the same id.
     if (!opts.privateLines) continue;
     for (const p of gifts.privateAllowances(o, reading)) {
-      out.push({ ...line(`budget:${o.id}:${yearOf(o.nextDate!)}:${p.key}`, p.amount), privateTo: { memberIds: p.memberIds, hiddenFrom: p.hiddenFrom } });
+      const id = `budget:${o.id}:${yearOf(o.nextDate!)}${p.key ? `:${p.key}` : ''}`;
+      out.push({ ...line(id, p.amount), privateTo: { memberIds: p.memberIds, hiddenFrom: p.hiddenFrom } });
     }
   }
   return out;
@@ -330,6 +331,9 @@ const mod: HomewickModule = {
       notes,
       snapshotLinks: gifts.snapshotLinks,
       restoreLinks: gifts.restoreLinks,
+      keepBudgetFrom: gifts.keepBudgetFrom,
+      budgetKeptFor: gifts.budgetKeptFor,
+      noteBudgetPeople: gifts.noteBudgetPeople,
     });
     registerNoteRoutes(app, notes, occasions);
     const wishlists = registerWishlists(app, gifts);
@@ -364,7 +368,8 @@ const mod: HomewickModule = {
     app.addHook('preSerialization', async (req, _reply, payload: unknown) => {
       if (req.routeOptions.url !== '/api/costs' || !Array.isArray(payload)) return payload;
       const me = req.auth?.memberId ?? null;
-      return (payload as CostItem[]).filter((c) => c?.module !== 'occasions' || mayKnowCost(c, me));
+      // Who a line is for stays on the server.
+      return (payload as CostItem[]).filter((c) => c?.module !== 'occasions' || mayKnowCost(c, me)).map((c) => (c?.module === 'occasions' ? { ...c, privateTo: undefined } : c));
     });
 
     /*

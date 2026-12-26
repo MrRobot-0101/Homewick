@@ -32,19 +32,24 @@ export interface ComposerHandle {
   focus(): void;
 }
 
+/** True where this browser can turn speech into text. */
+export const canDictate = (): boolean => typeof window !== 'undefined' && speechCtor() !== null;
+
 interface ComposerProps {
+  /** False where nothing typed may leave the home network: the browser's speech service is outside it. */
+  dictation: boolean;
   busy: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
 }
 
 /** Auto-growing message box: Enter sends, Shift+Enter makes a new line, with optional dictation. */
-export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ busy, onSend, onStop }, ref) {
+export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ dictation, busy, onSend, onStop }, ref) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
-  const [canDictate] = useState(() => speechCtor() !== null);
+  const [supported] = useState(canDictate);
 
   useImperativeHandle(ref, () => ({ focus: () => area.current?.focus() }), []);
 
@@ -61,6 +66,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     recognition.current?.stop();
   }, []);
   useEffect(() => () => recognition.current?.abort(), []);
+  useEffect(() => {
+    if (!dictation) recognition.current?.abort();
+  }, [dictation]);
 
   const submit = () => {
     const message = text.trim();
@@ -129,7 +137,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           autoComplete="off"
           maxLength={4000}
         />
-        {canDictate && (
+        {dictation && supported && (
           <IconButton label={listening ? 'Stop dictating' : 'Dictate a message'} className={clsx('ember-composer__mic', listening && 'is-on')} aria-pressed={listening} onClick={toggleDictation}>
             <Mic size={20} />
           </IconButton>

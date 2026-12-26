@@ -13,7 +13,7 @@
  *
  * On a phone or browser `run` simply calls through with the ordinary `api` (the person is already known).
  */
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, LockKeyhole } from 'lucide-react';
 import { PIN_RULES, type ApiError, type Member, type StepUpGrant } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
@@ -24,6 +24,9 @@ import { PinPad, hasTouch } from './PinPad';
 import './auth.css';
 
 export const STEP_UP_HEADER = 'X-Homewick-Step-Up';
+
+/** Left alone this long, the dialog closes: the next person at the screen starts afresh. */
+export const STEP_UP_IDLE_MS = 25_000;
 
 /** The calls a step-up action may make: the same shape as `api`, with the one-time header added. */
 export type StepUpClient = Pick<typeof api, 'post' | 'patch' | 'put' | 'delete'>;
@@ -76,6 +79,7 @@ export interface StepUpOptions {
 }
 
 interface Pending {
+  id: number;
   opts: StepUpOptions;
   resolve: (grant: StepUpGrant | null) => void;
 }
@@ -89,21 +93,26 @@ export function useStepUp(): {
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
 
+  const asked = useRef(0);
+
   const ask = useCallback(
     (opts: StepUpOptions) =>
       new Promise<StepUpGrant | null>((resolve) => {
-        const p = { opts, resolve };
+        pendingRef.current?.resolve(null);
+        const p = { id: ++asked.current, opts, resolve };
         pendingRef.current = p;
         setPending(p);
       }),
     [],
   );
 
-  const finish = useCallback((grant: StepUpGrant | null) => {
-    const p = pendingRef.current;
+  // An answer counts only for the request whose dialog gave it: a PIN check that comes back after that dialog was
+  // closed is dropped, and never confirms whatever has been asked for since.
+  const finish = useCallback((p: Pending, grant: StepUpGrant | null) => {
+    if (pendingRef.current !== p) return;
     pendingRef.current = null;
     setPending(null);
-    p?.resolve(grant);
+    p.resolve(grant);
   }, []);
 
   const run = useCallback(
@@ -125,7 +134,7 @@ export function useStepUp(): {
     [isDisplay, ask],
   );
 
-  const dialog = pending ? <StepUpDialog key={pending.opts.title} {...pending.opts} onDone={finish} /> : null;
+  const dialog = pending ? <StepUpDialog key={pending.id} {...pending.opts} onDone={(grant) => finish(pending, grant)} /> : null;
   return { run, dialog };
 }
 
@@ -141,6 +150,15 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
 
   const allowed = members.filter((m) => (!adultsOnly || m.role !== 'child') && (!memberIds || memberIds.includes(m.id)));
   const choosable = allowed.filter((m) => m.hasPin);
+
+  // A chosen person and typed digits do not wait for whoever walks past next. Every tap or keystroke starts the time again.
+  const close = useRef(onDone);
+  close.current = onDone;
+  useEffect(() => {
+    if (busy) return;
+    const timer = window.setTimeout(() => close.current(null), STEP_UP_IDLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [who, pin, busy]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

@@ -4,7 +4,9 @@
  * storage limit, search, and the clean-up of left-over files.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +15,12 @@ import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { hasLocation, withoutLocation } from './location.js';
 import { AttachmentStorage, ORPHAN_MIN_AGE_MS, sweepOrphans } from './storage.js';
+
+// exifr, watched, so the tests can see what it is given.
+vi.mock('exifr', async (importOriginal) => {
+  const real = ((await importOriginal()) as { default: Record<string, (...args: unknown[]) => unknown> }).default;
+  return { default: { ...real, gps: vi.fn(real.gps), parse: vi.fn(real.parse) } };
+});
 
 /* ───────────────────────────── Fixtures ───────────────────────────── */
 
@@ -61,6 +69,26 @@ async function upload(t: TestApp, cookie: string, ownerType: string, ownerId: st
   );
   const res = await t.app.inject({ method: 'POST', url: '/api/attachments', payload, headers: { ...headers, cookie } });
   return { status: res.statusCode, body: res.json() as any };
+}
+
+/** An upload that is still arriving while `meanwhile` happens: the first byte goes, then the rest. */
+async function slowUpload(t: TestApp, url: string, cookie: string, payload: Buffer, type: string, meanwhile: () => Promise<unknown>) {
+  if (!t.app.server.listening) await t.app.listen({ port: 0, host: '127.0.0.1' });
+  const { port } = t.app.server.address() as { port: number };
+  const arrived = new Promise<void>((resolve) => t.app.server.once('request', () => setTimeout(resolve, 50)));
+  const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: url, agent: false, headers: { cookie, 'content-type': type, 'content-length': payload.length } });
+  const status = new Promise<number>((resolve, reject) => {
+    req.on('error', reject);
+    req.on('response', (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode!));
+    });
+  });
+  req.write(payload.subarray(0, 1));
+  await arrived;
+  await meanwhile();
+  req.end(payload.subarray(1));
+  return status;
 }
 
 const as = (t: TestApp, cookie: string | null, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) =>
@@ -143,6 +171,203 @@ describe('files: taking the location out of pictures (unit)', () => {
   });
 });
 
+/* ───────────────────────── Unusual and oversized metadata ───────────────────────── */
+
+const plainJpeg = () => sharp({ create: { width: 40, height: 30, channels: 3, background: '#2e7d32' } }).jpeg().toBuffer();
+
+/** A JPEG with one more APP1 "Exif" segment, straight after its first two bytes. */
+const withApp1 = (jpeg: Buffer, block: Buffer): Buffer => {
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), block]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)]);
+};
+
+/** A block laid out like the start of a HEIC file. */
+const notTiff = (): Buffer => {
+  const box = Buffer.alloc(48);
+  box.writeUInt32BE(20, 0);
+  box.write('ftypheic', 4, 'latin1');
+  box.write('heic', 16, 'latin1');
+  box.write('free', 24, 'latin1');
+  return box;
+};
+
+const pngChunk = (type: string, data: Buffer): Buffer => {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, 'latin1');
+  data.copy(out, 8);
+  out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+  return out;
+};
+
+/** A WebP whose EXIF chunk holds `block`. */
+async function webpWith(block: Buffer): Promise<Buffer> {
+  const webp = await gpsWebp();
+  const at = webp.indexOf('EXIF', 12, 'latin1');
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(block.length);
+  const rest = webp.subarray(at + 8 + webp.readUInt32LE(at + 4) + (webp.readUInt32LE(at + 4) % 2));
+  const out = Buffer.concat([webp.subarray(0, at + 4), length, block, Buffer.alloc(block.length % 2), rest]);
+  out.writeUInt32LE(out.length - 8, 4);
+  return out;
+}
+
+/** A little-endian TIFF block whose GPS directory has `entries` values, every one of them the same `size` bytes. */
+function sharedValues(pointers: number, entries: number, size: number): Buffer {
+  const gps = 8 + 2 + 12 * pointers + 4;
+  const data = gps + 2 + 12 * entries + 4;
+  const out = Buffer.alloc(data + size, 1);
+  out.write('II*\0', 0, 'latin1');
+  out.writeUInt32LE(8, 4);
+  const directory = (at: number, count: number, tag: (i: number) => number, type: number, length: number, value: number) => {
+    out.writeUInt16LE(count, at);
+    for (let i = 0; i < count; i++) {
+      const e = at + 2 + 12 * i;
+      out.writeUInt16LE(tag(i), e);
+      out.writeUInt16LE(type, e + 2);
+      out.writeUInt32LE(length, e + 4);
+      out.writeUInt32LE(value, e + 8);
+    }
+    out.writeUInt32LE(0, at + 2 + 12 * count);
+  };
+  directory(8, pointers, () => 0x8825, 4, 1, gps);
+  directory(gps, entries, (i) => i, 7, size, data);
+  return out;
+}
+
+const packet = (inner: string) => `<x:xmpmeta xmlns:x="adobe:ns:meta/">${inner}</x:xmpmeta>`;
+
+async function timed<T>(work: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const from = performance.now();
+  const value = await work();
+  return { value, ms: performance.now() - from };
+}
+
+/** Re-encoded: a picture that still opens, the same size, with nothing added to it left over. */
+async function expectCleanCopy(out: Buffer, format: string) {
+  const meta = await sharp(out).metadata();
+  expect([meta.format, meta.width, meta.height]).toEqual([format, 40, 30]);
+  expect(meta.exif).toBeUndefined();
+  expect(meta.xmp).toBeUndefined();
+  expect(await hasLocation(out)).toBe(false);
+}
+
+describe('files: pictures with unusual or oversized metadata', () => {
+  afterEach(() => void vi.mocked(exifr.gps).mockReset());
+
+  it('asks exifr only about JPEG data and blocks that start with a TIFF header', async () => {
+    const seen: Buffer[] = [];
+    vi.mocked(exifr.gps).mockImplementation(async (input: unknown) => {
+      seen.push(input as Buffer);
+      return undefined as never;
+    });
+    const plain = await plainPng();
+    // A PNG with an extra chunk after its end.
+    const profile = pngChunk('iCCP', Buffer.concat([Buffer.from('p\0\0', 'latin1'), zlib.deflateSync(Buffer.alloc(1024 * 1024))]));
+    const avif = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#000' } }).withExif(EXIF as never).avif().toBuffer();
+    for (const input of [Buffer.concat([plain, profile]), await gpsPng(), await webpWith(notTiff()), avif, withApp1(await plainJpeg(), notTiff())]) {
+      await hasLocation(input);
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    for (const data of seen) expect(['ffd8ffe1', 'ffd8ffe0', 'ffd8ffdb', '49492a00', '4d4d002a']).toContain(data.subarray(0, 4).toString('hex'));
+  });
+
+  it('takes the location out of a PNG that keeps its EXIF after the picture data', async () => {
+    const png = await gpsPng();
+    const at = png.indexOf('eXIf', 0, 'latin1') - 4;
+    const length = png.readUInt32BE(at);
+    // The first directory eight bytes further on than usual, which only shows by reading the chunk.
+    const tiff = png.subarray(at + 8, at + 8 + length);
+    const moved = Buffer.concat([tiff.subarray(0, 8), Buffer.alloc(8), tiff.subarray(8)]);
+    expect(tiff.subarray(0, 2).toString()).toBe('II'); // sharp writes the little-endian form
+    const shift = (off: number) => moved.writeUInt32LE(moved.readUInt32LE(off) + 8, off);
+    const walk = (ifd: number) => {
+      for (let i = 0; i < moved.readUInt16LE(ifd); i++) {
+        const e = ifd + 2 + 12 * i;
+        const [tag, type, count] = [moved.readUInt16LE(e), moved.readUInt16LE(e + 2), moved.readUInt32LE(e + 4)];
+        const size = ([0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4][type] ?? 1) * count;
+        if (tag === 0x8769 || tag === 0x8825) {
+          shift(e + 8);
+          walk(moved.readUInt32LE(e + 8));
+        } else if (size > 4) shift(e + 8);
+      }
+    };
+    shift(4);
+    walk(moved.readUInt32LE(4));
+    const end = png.indexOf('IEND', 0, 'latin1') - 4;
+    const input = Buffer.concat([png.subarray(0, at), png.subarray(at + 12 + length, end), pngChunk('eXIf', moved), png.subarray(end)]);
+    expect(await hasLocation(input)).toBe(true);
+    const out = await withoutLocation(input);
+    expect(out.data.length).toBe(input.length);
+    expect(await hasLocation(out.data)).toBe(false);
+    await sharp(out.data, { failOn: 'error' }).raw().toBuffer();
+  });
+
+  it('re-encodes rather than search a very large number of unfinished XMP tags', async () => {
+    const input = Buffer.concat([await plainJpeg(), Buffer.from(packet('<a:gps>'.repeat(40_000)), 'latin1')]);
+    const { value: out, ms } = await timed(() => withoutLocation(input));
+    expect(ms).toBeLessThan(3000);
+    expect(out.data.length).toBeLessThan(10_000);
+    await expectCleanCopy(out.data, 'jpeg');
+  }, 60_000);
+
+  it('reads a large XMP packet of unfinished tags in one pass', async () => {
+    const inner = `${'<x:xmpmeta '.repeat(2000)}${'<a:gps>'.repeat(900)}${'<a:gps '.repeat(90)}${' '.repeat(4 * 1024 * 1024)}`;
+    const input = Buffer.concat([await plainJpeg(), Buffer.from(packet(inner), 'latin1')]);
+    const { value: out, ms } = await timed(() => withoutLocation(input));
+    expect(out.changed).toBe(false);
+    expect(ms).toBeLessThan(2000);
+  }, 60_000);
+
+  it('blanks the same XMP fields however they are written', async () => {
+    const inner = `<e:GPSLatitude>\n <rdf:Seq><rdf:li>51,1N</rdf:li></rdf:Seq>\n</E:gpslatitude ><e:GPSLongitude lang="x">2,2W</e:GPSLongitude><d-j.i:GpsLongitude = 'here'/><e:GPSSpeed></e:GPSSpeed>`;
+    const input = Buffer.concat([await plainJpeg(), Buffer.from(packet(inner), 'latin1')]);
+    const out = await withoutLocation(input);
+    expect(out.data.length).toBe(input.length);
+    const text = out.data.toString('latin1');
+    expect(text).not.toMatch(/51,1N|2,2W|here/);
+    expect(text).toContain("d-j.i:GpsLongitude = '    '");
+    expect(await hasLocation(out.data)).toBe(false);
+  });
+
+  it('re-encodes when GPS values ask for more clearing than any camera writes', async () => {
+    for (const [pointers, entries, size] of [
+      [1, 512, 8 * 1024 * 1024], // every value the same eight megabytes
+      [512, 4, 16], // one directory named over and over
+    ] as const) {
+      const input = Buffer.concat([await plainJpeg(), Buffer.from('Exif\0\0', 'latin1'), sharedValues(pointers, entries, size)]);
+      const { value: out, ms } = await timed(() => withoutLocation(input));
+      expect(ms).toBeLessThan(3000);
+      expect(out.data.length).toBeLessThan(100_000);
+      await expectCleanCopy(out.data, 'jpeg');
+    }
+  }, 60_000);
+
+  it('re-encodes a picture with far more EXIF blocks or XMP packets than a camera writes', async () => {
+    const block = `Exif\0\0${sharedValues(1, 1, 8).toString('latin1')}`;
+    for (const extra of [block.repeat(100), packet('<a:gpsX>1</a:gpsX>').repeat(100)]) {
+      const out = await withoutLocation(Buffer.concat([await plainJpeg(), Buffer.from(extra, 'latin1')]));
+      expect(out.data.length).toBeLessThan(2000); // nothing of what followed the picture is left
+      await expectCleanCopy(out.data, 'jpeg');
+    }
+  });
+
+  it('repairs PNG checksums in one pass, however many chunks and fields there are', async () => {
+    const fields = Buffer.from(packet(`<d ${'a:gps="1" '.repeat(990)}/>`), 'latin1');
+    const empty = Buffer.alloc(12 * 1_000_000, pngChunk('teSt', Buffer.alloc(0)));
+    const png = await plainPng();
+    const end = png.indexOf('IEND', 0, 'latin1') - 4;
+    const input = Buffer.concat([png.subarray(0, end), pngChunk('iTXt', fields), png.subarray(end), empty]);
+    const { value: out, ms } = await timed(() => withoutLocation(input));
+    expect(ms).toBeLessThan(3000);
+    expect(out.data.length).toBe(input.length);
+    expect(out.data.includes('a:gps="1"')).toBe(false);
+    await sharp(out.data, { failOn: 'error' }).raw().toBuffer();
+  }, 60_000);
+});
+
 describe('files: attachments leave without their location', () => {
   let t: TestApp;
   let sam: { member: { id: string }; cookie: string };
@@ -201,6 +426,31 @@ describe('files: attachments leave without their location', () => {
 });
 
 /* ───────────────────────────── Paperwork shared with children ───────────────────────────── */
+
+describe('files: an upload is checked again once it has all arrived', () => {
+  let t: TestApp;
+  afterEach(() => t.close());
+
+  it('keeps nothing for someone made a child, or signed out, while it was arriving', async () => {
+    t = withRecords(await createTestApp());
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const { payload, headers } = multipart(
+      [
+        ['ownerType', 'trips.booking'],
+        ['ownerId', 'b1'],
+      ],
+      [{ name: 'boarding-pass.pdf', data: PDF }],
+    );
+    const send = (cookie: string, meanwhile: () => Promise<unknown>) => slowUpload(t, '/api/attachments', cookie, payload, headers['content-type'], meanwhile);
+    const rows = () => t.app.db.prepare('SELECT COUNT(*) AS n FROM attachments').get();
+
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    expect(await send(jo.cookie, async () => void t.app.db.prepare('DELETE FROM sessions WHERE member_id = ?').run(jo.member.id))).toBe(401);
+    expect(rows()).toEqual({ n: 0 });
+    expect(await send(sam.cookie, async () => void (await t.api('PATCH', `/api/members/${sam.member.id}`, { role: 'child', parentPin: TEST_PIN })))).toBe(403);
+    expect(rows()).toEqual({ n: 0 });
+  });
+});
 
 describe('files: booking, vet and insurance paperwork', () => {
   let t: TestApp;

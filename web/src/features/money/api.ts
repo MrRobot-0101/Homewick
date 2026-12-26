@@ -35,6 +35,7 @@ import type {
   SharedExpensesView,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /*
  * Every key starts with the 'money' topic so realtime invalidation reaches it. Money's figures all
@@ -42,7 +43,7 @@ import { api, qs } from '../../lib/api';
  * mutation simply refreshes everything under 'money'.
  */
 const ALL = ['money'] as const;
-const enc = encodeURIComponent;
+const enc = pathId;
 
 function refresh(qc: QueryClient, alsoRenewals = false) {
   if (alsoRenewals) void qc.invalidateQueries({ queryKey: ['renewals'] });

@@ -160,7 +160,7 @@ describe('the database file', () => {
     addMember(old.db, 'back', 'Added After Going Back');
     await stop(old);
 
-    await expect(prepareDatabaseFile(dataDir, opts)).rejects.toThrow(/has changed since it was copied/);
+    await expect(prepareDatabaseFile(dataDir, opts)).rejects.toThrow(/has changed since it was copied.*Everyone is then signed out.*check them afterwards/);
     expect(members(targetOf(dataDir))).toEqual(['Robin']);
 
     fs.renameSync(targetOf(dataDir), path.join(dataDir, 'homewick.db.old'));
@@ -168,6 +168,36 @@ describe('the database file', () => {
     expect(members(targetOf(dataDir))).toEqual(['Added After Going Back', 'Robin']);
     expect(fs.existsSync(path.join(dataDir, 'homewick.db.old'))).toBe(true);
     await stop(app);
+  });
+
+  it('signs everyone out when hearth.db is copied a second time, and says to check who can get in', async () => {
+    const dataDir = await legacyHousehold();
+    const count = (file: string) => {
+      const db = new Database(file, { readonly: true });
+      try {
+        return (db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+      } finally {
+        db.close();
+      }
+    };
+    const signedIn = count(legacyOf(dataDir));
+    expect(signedIn).toBeGreaterThan(0);
+    const warnings: string[] = [];
+    const log = { info: () => undefined, warn: (m: string) => void warnings.push(m) };
+
+    // The first copy is the update itself: nobody is signed out.
+    expect(await prepareDatabaseFile(dataDir, { ...opts, log })).toBe('copied');
+    expect(count(targetOf(dataDir))).toBe(signedIn);
+    expect(warnings.join(' ')).not.toContain('signed out');
+
+    // homewick.db is moved aside, so hearth.db, as it was back then, is copied again.
+    fs.renameSync(targetOf(dataDir), path.join(dataDir, 'homewick.db.old'));
+    expect(await prepareDatabaseFile(dataDir, { ...opts, log })).toBe('copied');
+    expect(count(targetOf(dataDir))).toBe(0);
+    expect(members(targetOf(dataDir))).toEqual(['Robin']);
+    expect(count(legacyOf(dataDir))).toBe(signedIn);
+    expect(warnings.at(-1)).toMatch(/everyone was signed out.*Trusted devices.*change any PIN/);
+    expect(await prepareDatabaseFile(dataDir, opts)).toBe('current-after-copy');
   });
 
   it('refuses a damaged hearth.db, and makes no homewick.db', async () => {

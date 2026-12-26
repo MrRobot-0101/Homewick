@@ -4,6 +4,8 @@ import type { ZodTypeAny, z } from 'zod';
 
 export const newId = (): string => nanoid(14);
 export const nowIso = (): string => new Date().toISOString();
+/** A Homewick id: letters, numbers and `- _ . : ~`, and never "." or "..", so it is one part of a path as it stands. */
+export const ID_FORM = /^(?!\.{1,2}$)[A-Za-z0-9_.:~-]+$/;
 
 export class HttpError extends Error {
   constructor(
@@ -173,6 +175,23 @@ export function weekday(date: string): number {
 }
 
 export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+/** The years Homewick keeps a calendar for. Dates outside them are refused: nothing sensible lives there. */
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2200;
+export const FIRST_CALENDAR_DAY = `${MIN_YEAR}-01-01`;
+export const LAST_CALENDAR_DAY = `${MAX_YEAR}-12-31`;
+
+/** "YYYY-MM-DD" that is a day which exists (there is no 30 February). */
+export function isRealDay(s: string): boolean {
+  if (!isIsoDate(s)) return false;
+  const t = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+}
+
+/** A real day from `first` to `last` (both inclusive): the years Homewick keeps, unless a narrower stretch is given. */
+export const isCalendarDay = (s: unknown, first = FIRST_CALENDAR_DAY, last = LAST_CALENDAR_DAY): s is string =>
+  typeof s === 'string' && isRealDay(s) && s >= first && s <= last;
 
 /** Rows sorted into piles by whose they are, each pile in the order the rows came. Asking for one that is not there gives an empty list. */
 export function byOwner<T>(rows: T[], ownerOf: (row: T) => string): (owner: string) => T[] {

@@ -9,6 +9,7 @@
 import { RRule, type Options } from 'rrule';
 import { format, parseISO } from 'date-fns';
 import type { IsoDate } from '@homewick/shared';
+import { datesBetween } from '../../lib/repeats';
 
 export type RepeatKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'fortnightly' | 'monthly' | 'custom';
 
@@ -196,8 +197,8 @@ export function upcomingDates(rrule: string | null, startDate: IsoDate, from: Is
     const start = toUtc(startDate);
     const rule = new RRule({ ...options, dtstart: start });
     const lo = from > startDate ? toUtc(from) : start;
-    const before = lo > start ? rule.between(start, new Date(lo.getTime() - DAY_MS), true).length : 0;
-    const next = rule.between(lo, new Date(lo.getTime() + 3 * 366 * DAY_MS), true, (_d, len) => len < count);
+    const before = lo > start ? datesBetween(rule, start, new Date(lo.getTime() - DAY_MS)).length : 0;
+    const next = datesBetween(rule, lo, new Date(lo.getTime() + 3 * 366 * DAY_MS), (_d, found) => found < count);
     return next.map((d, i) => ({ date: fromUtc(d), index: before + i }));
   } catch {
     return [];

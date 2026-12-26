@@ -3,6 +3,7 @@
  * suggestions with undo, Recently deleted, search, the calendar's Bills layer and people leaving.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { baseFor } from './budget.js';
 import type {
   ActivityPage,
   CostItem,
@@ -228,6 +229,88 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
       const forecast = async (cookie: string) => (await ok<MoneyForecast>('GET', '/api/money/forecast', undefined, cookie)).totalCosts;
       expect(await forecast(kim.cookie)).toBe(await forecast(t.cookie));
       expect(Math.round(((await forecast(t.cookie)) - (await forecast(sam.cookie))) * 100)).toBe(12000);
+    });
+  });
+
+  describe('a cost kept private is not there for anyone who may not see it', () => {
+    const HIDDEN = 'occasions:pot-sam';
+    const NOWHERE = 'occasions:no-such-pot';
+    let kim: { member: { id: string }; cookie: string };
+
+    beforeEach(async () => {
+      kim = await t.addMember({ name: 'Kim', role: 'adult' });
+      const privateTo = { memberIds: [t.admin.id], hiddenFrom: [sam.member.id] };
+      t.app.registry.costs('occasions', (): CostItem[] => [
+        { id: 'pot-sam', module: 'occasions', label: 'Balloon pot', category: 'gifts', amount: 120, frequency: 'one-off', nextDue: '2026-12-20', endsOn: null, url: '/occasions', estimated: false, kind: 'allowance', privateTo },
+      ]);
+    });
+
+    const payment = (name: string, cookie: string, extra: object = {}) => ok<RegularPayment>('POST', '/api/money/payments', { name, amount: 12, kind: 'subscription', nextDate: '2026-12-10', ...extra }, cookie);
+
+    it('answers every route that takes its ref exactly as for a cost that does not exist', async () => {
+      // Sam is who it is kept from; Kim is simply not one of those who may see it.
+      for (const who of [sam, kim]) {
+        const mine = await payment(`Films ${who.member.id}`, who.cookie);
+        const attempts: ((ref: string) => ['GET' | 'POST' | 'PUT' | 'PATCH', string, unknown?])[] = [
+          (ref) => ['POST', `/api/money/commitments/reviewed?ref=${encodeURIComponent(ref)}`],
+          (ref) => ['GET', `/api/money/commitments/detail?ref=${encodeURIComponent(ref)}`],
+          (ref) => ['PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(ref)}`, { essential: true }],
+          (ref) => ['PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(`money:pay-${mine.id}`)}`, { sameAs: ref }],
+          (ref) => ['POST', '/api/money/price-changes', { ref, effectiveDate: TODAY, newAmount: 5 }],
+          (ref) => ['POST', '/api/money/payments', { name: 'Stand-in', amount: 1, linked: { module: 'occasions', id: ref.slice('occasions:'.length) } }],
+          (ref) => ['PATCH', `/api/money/payments/${mine.id}`, { linked: { module: 'occasions', id: ref.slice('occasions:'.length) } }],
+        ];
+        for (const attempt of attempts) {
+          const [method, url, body] = attempt(HIDDEN);
+          const [, otherUrl, otherBody] = attempt(NOWHERE);
+          const hidden = await as(t, who.cookie, method, url, body);
+          const nothing = await as(t, who.cookie, method, otherUrl, otherBody);
+          expect([400, 404], `${method} ${url}: ${hidden.text}`).toContain(hidden.status);
+          expect([hidden.status, hidden.text], `${method} ${url}`).toEqual([nothing.status, nothing.text]);
+        }
+      }
+      // Nothing was stored against it, and whoever may see it still can use those routes.
+      const reviewed = await ok<MoneyCommitment>('POST', `/api/money/commitments/reviewed?ref=${encodeURIComponent(HIDDEN)}`);
+      expect(reviewed).toMatchObject({ label: 'Balloon pot', amount: 120, lastReviewed: TODAY });
+    });
+
+    it('is not named by a cost counted as the same bill, nor by the decision about it', async () => {
+      const films = await payment('Films', t.cookie);
+      const games = await payment('Games', t.cookie, { nextDate: '2026-12-24' });
+      const ref = `money:pay-${films.id}`;
+      // Alex, who may see them all, counts the private one as one subscription, and another subscription as the private one.
+      await ok('PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(HIDDEN)}`, { sameAs: ref });
+      await ok('PUT', `/api/money/commitments/prefs?ref=${encodeURIComponent(`money:pay-${games.id}`)}`, { sameAs: HIDDEN });
+      for (const url of ['/api/money/subscriptions', '/api/money/contracts']) expect(JSON.stringify(await ok('GET', url)), url).toContain('Balloon pot');
+      const decisions = await ok<MoneyMergeEntry[]>('GET', '/api/money/merges');
+      expect(decisions).toHaveLength(2);
+
+      for (const who of [sam, kim]) {
+        const urls = [
+          '/api/money/commitments',
+          `/api/money/commitments/detail?ref=${encodeURIComponent(ref)}`,
+          `/api/money/commitments/detail?ref=${encodeURIComponent(`money:pay-${games.id}`)}`,
+          '/api/money/running-costs',
+          '/api/money/subscriptions',
+          '/api/money/contracts',
+          '/api/money/merges',
+          '/api/activity?limit=200',
+        ];
+        for (const url of urls) {
+          const res = await as(t, who.cookie, 'GET', url);
+          expect(res.status, url).toBe(200);
+          expect(res.text, url).not.toContain('Balloon');
+          expect(res.text, url).not.toContain('pot-sam');
+        }
+        const nothing = await as(t, who.cookie, 'POST', '/api/money/merges/no-such-decision/undo');
+        for (const decision of decisions) {
+          const undo = await as(t, who.cookie, 'POST', `/api/money/merges/${decision.id}/undo`);
+          expect([undo.status, undo.text]).toEqual([404, nothing.text]);
+        }
+      }
+      // Alex can still undo them.
+      for (const decision of decisions) await ok('POST', `/api/money/merges/${decision.id}/undo`);
+      expect((await as(t, sam.cookie, 'GET', '/api/activity?limit=200')).text).not.toContain('Balloon');
     });
   });
 
@@ -519,5 +602,20 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
     expect((await as(t, kim.cookie, 'DELETE', `/api/money/expenses/${e.id}`)).status).toBe(404);
     expect((await ok<SharedExpensesView>('GET', '/api/money/expenses', undefined, sam.cookie)).expenses.map((x) => x.description)).toEqual(['Surprise party deposit']);
     expect((await as(t, kim.cookie, 'GET', '/api/activity?module=money')).text).not.toContain('Surprise');
+  });
+});
+
+describe('a saved month with one cost listed for different grown-ups', () => {
+  const item = (pence: number, memberIds: string[], hiddenFrom: string[]) => ({ ref: 'occasions:budget:1', label: 'Presents', pence, estimated: false, kind: 'allowance' as const, url: '/', privateTo: { memberIds, hiddenFrom } });
+  const base = {
+    income: [],
+    categories: [{ id: 'gifts', name: 'Gifts', emoji: '🎁', builtin: true, limit: null, committed: 0, planned: 0, allowance: 9000, estimated: 0, expected: 9000, items: [item(5000, ['a'], ['b']), item(4000, ['b'], ['a'])] }],
+  };
+
+  it('counts it once for a grown-up who has none of their own, and their own figure for the others', () => {
+    for (const [viewer, pence] of [['a', 5000], ['b', 4000], ['joined-since', 5000]] as const) {
+      const seen = baseFor(base, viewer).categories[0]!;
+      expect([viewer, seen.allowance, seen.expected]).toEqual([viewer, pence, pence]);
+    }
   });
 });

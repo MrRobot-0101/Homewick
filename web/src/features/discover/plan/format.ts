@@ -1,10 +1,10 @@
 /** How Plan my day writes days, times and prices: "Sat 19 Dec", the household's 12 or 24 hour choice, "£28 for four". */
-import { format, parseISO } from 'date-fns';
 import type { IsoDate, PlanMoney, PlanRequest, PlanSummary } from '@homewick/shared';
+import { formatStored } from '../../../lib/storedDate';
 
 /** "Sat 19 Dec". Never year-month-day. */
 export function planDay(date: IsoDate): string {
-  return format(parseISO(date), 'EEE d MMM');
+  return formatStored(date, 'EEE d MMM');
 }
 
 /** "14:30", or "2:30 pm" when the household chose 12-hour times. */

@@ -1,5 +1,66 @@
 # What's new in Homewick
 
+## 0.9.16
+
+This update is about privacy, safety and steadiness. We suggest every household installs it soon. Nothing needs setting up afterwards, but please read **Worth knowing before you update**.
+
+**Worth knowing before you update**
+
+- **Removing someone** now also stops trusting the phones and computers only they used. Homewick tells you which were signed out for good and which stay trusted because someone else uses them.
+- **Children without a PIN** are signed out when you make them a grown-up, or when you switch on "Children need a PIN". Give them a PIN or send them a link.
+- **The family calendar address and the household Things to do calendar links change** when an admin is removed or stops being an admin. The other admins are told. Calendar apps need the new address.
+- **Homewick Cloud: Home Assistant needs an https address.** If yours starts with http, Smart home stops connecting until an admin reconnects it with the https address and a new access token. Homes that run Homewick themselves are not affected.
+- **Restoring a backup by hand** signs everyone out. Trusted devices, PINs and roles stay as they are now, and people sign in again with their PIN.
+
+**Phones, people and PINs**
+
+- **Forget this device too.** When you sign out a phone or computer you can now also stop trusting it. Use it for one that is lost, sold or handed on. It is ticked for you when you sign out another device that only you have used.
+- **Links end when they should.** Unused invite and PIN reset links stop working when the admin who made them is removed or stops being an admin, and when that person's PIN changes. An invite link also stops after five wrong PINs on a new device.
+- **Changes count from now.** If someone's role changes or they are signed out while they are still sending something, it is checked again before it is saved.
+- **Changing someone between grown-up and child.** Their location sharing is switched off and they choose again. A grown-up who is made a child keeps their own say over their location, medicines, wishlist and PIN, their Google Calendar is disconnected, and their earlier Ember chats stay private. A child made a grown-up by mistake and changed back is a child again as before.
+- **More changes ask for your PIN,** are written in the activity log and are shown to the other admins: keeping fewer backups, and keeping deleted things, the activity log or Ember chats for a shorter time.
+
+**Private things**
+
+- **Presents and occasions.** What is left of a present budget is worked out for each grown-up from the presents they may see. Notes and budgets stay hidden from the people an occasion is about, also after the list of people changes.
+- **A mystery day out stays a surprise** when you change it or add it to the calendar, until a grown-up reveals it. Its calendar entry just says "Plans".
+- **Photos.** Only photos you added yourself keep their location when you download the originals. An album made private or deleted also goes from other people's devices when they next connect.
+- **Recently deleted** follows who may see a medicine or photo now.
+- **Smart home.** Only a grown-up can undo who they are in Home Assistant, with **This isn't me**. Everyone affected is told about a change. Children can no longer start a boost when you have set a highest safe temperature.
+- **On a shared phone or computer,** offline copies, waiting changes, uploads and notifications belong to the person who made them, and go when they sign out. Search, Recently deleted, the activity log and smart home need a connection.
+
+**Ember**
+
+- Messages Ember held back are not sent to the AI company with later ones.
+- Grown-ups-only lines on the In an emergency page, birthdays' ages and flight booking references are no longer sent at all. With Money, the calendar or the smart home switched off for Ember, nothing from there is sent by any other route either.
+- "Add milk" still happens straight away. When the words Ember wants to add are not in the message you just sent, and it has looked something up, it shows you exactly what it will add and waits for your OK. It also checks names and dates before it asks.
+- Quick changes in Ember's settings no longer undo each other.
+
+**Steadier**
+
+- Very large or unusual calendars, feeds, emails and photos no longer hold Homewick up. A calendar with more repeating events than Homewick can work through keeps what it had and says so.
+- An odd answer from another website is an ordinary "could not reach it" message.
+- Dates that do not exist are refused, and one that was saved before no longer empties a page.
+- Google Calendar: connecting is finished in the same browser where you started, and after connecting again an event is joined to one you already have only when it is clearly the same.
+- Doors, windows and heating with no signal are no longer described as closed or off.
+
+**Backups**
+
+- Restoring keeps things switched off that are off now: location, showing whether you are home, and consents. Medicine carers who were taken off stay off.
+- Homewick asks before restoring a backup that was protected with a passphrase and no longer is.
+- A nightly backup set for late in the evening is made after midnight if it was missed.
+- Homewick starts on data from before 0.5 that has occasion budgets.
+
+**Bins**
+
+- Once the bins are marked as put out, the wall display, its night clock, Today, the daily summary and Ember stop asking for them. A wall display that is set to look only no longer shows a **Put out** button.
+
+**For people who run Homewick themselves**
+
+- The guide for restoring by hand has changed: see "Restoring" in `docs/BACKUP.md`. Going back to a folder put aside by a restore gives you that folder's own people, PINs and roles.
+- `reset-devices` also ends unused links, so make a recovery link after running it.
+- The database library in the image is checked against a kept checksum when the image is built.
+
 ## 0.9.15
 
 **Notifications**

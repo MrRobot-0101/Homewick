@@ -6,6 +6,7 @@ import { accessHeadersActive } from '../native/accessHeaders';
 import { FetchEventSource } from '../native/eventStream';
 import { outbox } from './outbox';
 import { syncScreen, syncScreenSoon } from '../pwa/screen';
+import { checkAlbumCopies } from '../pwa';
 
 /**
  * What a topic makes out of date besides its own queries. Ember's household briefing is rewritten when the calendar
@@ -104,6 +105,7 @@ export function useRealtime(enabled: boolean): void {
           for (const queryKey of ALSO_STALE[msg.topic] ?? []) refresh(queryKey);
           // Something may have been dealt with elsewhere: take down what is still on this device's screen.
           if (msg.topic === 'notifications') syncScreenSoon();
+          if (msg.topic === 'albums') void checkAlbumCopies();
         } catch {
           /* ignore malformed frames */
         }
@@ -128,6 +130,7 @@ export function useRealtime(enabled: boolean): void {
           queryClient.invalidateQueries();
           void outbox.retry();
           syncScreenSoon();
+          void checkAlbumCopies();
         }
         missed = false;
       };
@@ -144,6 +147,7 @@ export function useRealtime(enabled: boolean): void {
     };
     // When the app opens.
     void syncScreen();
+    void checkAlbumCopies();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       closed = true;

@@ -158,7 +158,8 @@ export interface SmartHeatingZone {
   mode: SmartHeatingMode;
   /** The modes this device offers. */
   modes: SmartHeatingMode[];
-  boost: { available: boolean; active: boolean; until: IsoDateTime | null };
+  /** `blocked`: this viewer may not start one (a child, where the family has set a highest temperature). */
+  boost: { available: boolean; active: boolean; until: IsoDateTime | null; blocked?: boolean };
   canControl?: boolean;
   confirmation?: SmartConfirmation | null;
   /** The family's safe range, when grown-ups have set one: `min`/`max` above are already narrowed to it. */
@@ -319,6 +320,14 @@ export interface SmartHomeView {
   can: SmartHomeCan;
   /** The viewer's own "show whether I'm home" switch (off until they turn it on); null for displays and for members not matched to a person. */
   me: { presenceShown: boolean } | null;
+  /** The viewer is matched to a Home Assistant person and can undo that themselves. */
+  canReleaseMatch?: boolean;
+  /**
+   * Home Assistant people an admin cannot yet show as home or out, because they were matched to somebody else before,
+   * and which the viewer can answer about (POST /api/smarthome/presence/not-theirs). `own`: the viewer is one of those
+   * earlier people; otherwise they are another grown-up.
+   */
+  matchQuestions?: { id: ID; name: string; memberId: ID; earlier: ID[]; own: boolean }[];
   presence: SmartPresence[];
   energy: SmartEnergyNow | null;
   rooms: SmartRoom[];
@@ -499,6 +508,8 @@ export interface SmartSetupPerson {
   home: boolean | null;
   /** The matched member has switched on "show whether I'm home" (until then `home` is null). */
   shared: boolean;
+  /** Matched to another grown-up who has since chosen whether to show it: only they can undo it. */
+  locked?: boolean;
 }
 
 export interface SmartApplianceConfig {

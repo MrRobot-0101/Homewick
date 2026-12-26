@@ -7,6 +7,7 @@
  * changes showing on screen are in `./overlay.ts`.
  */
 import type { EditConflict, ID, IsoDate, ListItem, Topic } from '@homewick/shared';
+import { pathId } from '../apiPath';
 
 /* ───────────────────────────── Shapes ───────────────────────────── */
 
@@ -305,7 +306,7 @@ export function reapplied(e: OutboxEntry, id: string, now: string): OutboxEntry 
     return {
       ...fresh,
       method: 'POST',
-      path: `/api/lists/${encodeURIComponent(e.effect.listId)}/items`,
+      path: `/api/lists/${pathId(e.effect.listId)}/items`,
       body: { text: it.text, quantity: it.quantity, section: it.section, notes: it.notes, done: it.done, assigneeId: it.assigneeId, dueDate: it.dueDate },
       label: addLabel(e.effect.listName, it),
       effect: { type: 'list.add', listId: e.effect.listId, listName: e.effect.listName, item },

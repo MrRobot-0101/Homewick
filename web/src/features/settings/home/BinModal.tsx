@@ -8,6 +8,7 @@ import { Button, ColorPicker, EmojiPicker, Field, Modal, Switch, TextArea, TextI
 import { BIN_COLORS, BIN_ICONS, BIN_PRESETS, INTERVALS, WEEKDAYS, buildRrule, describeSchedule, describeSimple, nextWeekdayOnOrAfter, parseSimple, scheduledDates, weekdayOf, type BinPreset, type WeekInterval, type WeekdayCode } from './binSchedule';
 import { BinSwatch, Callout, ChoiceGroup, Group } from './parts';
 import { fmtDay, fmtLongDay, isIsoDate, todayIso } from './util';
+import { pathId } from '../../../lib/apiPath';
 
 const withCurrent = (options: string[], current: string): string[] => (options.some((o) => o.toLowerCase() === current.toLowerCase()) ? options : [current, ...options]);
 
@@ -68,7 +69,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
   }, [useRepeat, custom, interval, weekday, nextDate]);
 
   const save = useMutation({
-    mutationFn: (input: Partial<BinInput>) => (bin ? api.patch<Bin>(`/api/bins/${bin.id}`, input) : api.post<Bin>('/api/bins', input)),
+    mutationFn: (input: Partial<BinInput>) => (bin ? api.patch<Bin>(`/api/bins/${pathId(bin.id)}`, input) : api.post<Bin>('/api/bins', input)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bins'] });
       toast(bin ? 'Bin updated' : `${name.trim()} added`, 'success');

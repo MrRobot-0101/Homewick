@@ -14,6 +14,7 @@ import { CalendarExport } from './home/CalendarExport';
 import { Callout, Panel, QueryError, SectionStack } from './home/parts';
 import { copyText } from './home/util';
 import { SettingsSection } from './SettingsSection';
+import { pathId } from '../../lib/apiPath';
 
 const LINKS_KEY = ['discover', 'feed-links'] as const;
 const absolute = (url: string) => (/^https?:\/\//.test(url) ? url : `${window.location.origin}${url}`);
@@ -78,7 +79,7 @@ function DiscoverLinks() {
     mutationFn: ({ memberId, name, mine }: { memberId: string; name: string; mine: boolean }) =>
       withParentPin(
         { title: mine ? 'Switch your link off?' : `Switch off ${name}’s link?`, body: 'It stops working.', confirmLabel: 'Switch off', danger: true },
-        (parentPin) => (mine ? apiRequest('DELETE', '/api/discover/feeds/personal', { parentPin }) : apiRequest('DELETE', `/api/discover/feeds/personal/${encodeURIComponent(memberId)}`, { parentPin })),
+        (parentPin) => (mine ? apiRequest('DELETE', '/api/discover/feeds/personal', { parentPin }) : apiRequest('DELETE', `/api/discover/feeds/personal/${pathId(memberId)}`, { parentPin })),
       ),
     onSuccess: (r) => done(r, 'Link switched off'),
     onError: toastError,

@@ -2,6 +2,7 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { RRule, Weekday, type Options } from 'rrule';
 import type { CalendarEvent, EventOccurrence } from '@homewick/shared';
+import { datesBetween } from '../../lib/repeats';
 import { dayKey, joinList, parseDay } from './dates';
 
 export type RepeatFreq = 'none' | 'daily' | 'weekdays' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly' | 'custom';
@@ -201,7 +202,7 @@ export function expandEvent(ev: CalendarEvent, from: string, to: string): EventO
   let starts: Date[];
   try {
     const rule = new RRule({ ...RRule.parseString(ev.rrule), dtstart: toFloating(s0) });
-    starts = rule.between(toFloating(new Date(rangeStart.getTime() - durationMs)), toFloating(rangeEnd), true).map(fromFloating);
+    starts = datesBetween(rule, toFloating(new Date(rangeStart.getTime() - durationMs)), toFloating(rangeEnd)).map(fromFloating);
   } catch {
     return overlaps(s0) ? [make(s0)] : [];
   }

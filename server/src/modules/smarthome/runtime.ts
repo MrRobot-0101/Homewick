@@ -49,6 +49,9 @@ const COUNTED_ROLES: SmartEnergyRole[] = ['electricityToday', 'gasToday', 'solar
 
 export const BOOST_MINUTES = 60;
 
+const ADDRESS_REFUSED =
+  'Homewick Cloud only connects to Home Assistant over https, so the saved http address is no longer used. An admin needs to make a new access token in Home Assistant, delete the old one, and connect again with the https address.';
+
 /** Kinds whose readings may be kept for longer than the default. Never doors, windows, locks, alarms, people or cameras. */
 export const HISTORY_KINDS: Thing['kind'][] = ['temperature', 'humidity', 'power', 'energy', 'gas', 'battery', 'heating'];
 /** A reading older than this may no longer be right. */
@@ -198,6 +201,11 @@ export function createRuntime(app: FastifyInstance): Runtime {
     work = work.then(fn).catch((err) => app.log.error({ err: err instanceof Error ? err.message : 'error' }, 'smarthome: background work failed'));
   };
 
+  /** What an address typed without one means. */
+  const typedScheme = () => (app.config.cloud ? 'https' : 'http');
+  /** Homewick Cloud connects over https only, so a saved http address is not used there. */
+  const addressRefused = () => Boolean(app.config.cloud) && store.address().startsWith('http:');
+
   /**
    * The token and the address it belongs to live together in this module's own table, and
    * Homewick only ever connects to that address. The household settings' address field is
@@ -211,7 +219,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
   function adoptSettingsToken(): boolean {
     const { homeAssistantToken: found, homeAssistantUrl } = app.settings.get().integrations;
     if (!found) return false;
-    const url = normaliseHaUrl(homeAssistantUrl ?? '');
+    const url = normaliseHaUrl(homeAssistantUrl ?? '', typedScheme());
     store.setToken(found);
     if (url) store.setAddress(url);
     app.settings.patch({ integrations: { homeAssistantToken: '', homeAssistantUrl: '' } });
@@ -221,7 +229,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
   /** Installs from before the address was kept with the token: take the settings' address once. */
   function adoptLegacyAddress(): void {
     if (!store.token() || store.address()) return;
-    const url = normaliseHaUrl(app.settings.get().integrations.homeAssistantUrl ?? '');
+    const url = normaliseHaUrl(app.settings.get().integrations.homeAssistantUrl ?? '', typedScheme());
     if (url) store.setAddress(url);
     app.settings.patch({ integrations: { homeAssistantUrl: '' } });
   }
@@ -405,7 +413,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
     connect() {
       rt.disconnect();
       adoptSettingsToken();
-      if (closed || !rt.configured() || !rt.enabled()) return;
+      if (closed || !rt.configured() || !rt.enabled() || addressRefused()) return;
       firstLoadedAt = null;
       syncedOnce = false;
       rt.client = new HaClient({
@@ -451,11 +459,14 @@ export function createRuntime(app: FastifyInstance): Runtime {
     status(auth) {
       const configured = rt.configured();
       const c = rt.client;
-      const state: SmartHomeStatus['state'] = !configured ? 'not_set_up' : (c?.linkState ?? 'connecting');
-      const problem =
-        state === 'unreachable'
+      const state: SmartHomeStatus['state'] = !configured ? 'not_set_up' : addressRefused() ? 'unreachable' : (c?.linkState ?? 'connecting');
+      const problem = configured && addressRefused()
+        ? ADDRESS_REFUSED
+        : state === 'unreachable'
           ? c?.lastFailure === 'untrusted_certificate'
-            ? 'Home Assistant’s certificate is not one this computer trusts. Use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.'
+            ? app.config.cloud
+              ? 'Home Assistant’s certificate is not one Homewick Cloud trusts. Use an https address with a certificate from a public provider, such as your Nabu Casa address.'
+              : 'Home Assistant’s certificate is not one this computer trusts. Use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.'
             : 'Home Assistant is not answering. Homewick will keep trying — check that it is switched on and that Homewick can reach it.'
           : state === 'bad_token'
             ? 'Home Assistant no longer accepts the access token. An admin needs to create a new one and reconnect. Homewick tries again every twenty minutes.'
@@ -614,6 +625,9 @@ export function createRuntime(app: FastifyInstance): Runtime {
       } else if (!rt.enabled()) {
         status = 'off';
         message = 'The Smart home area is switched off';
+      } else if (addressRefused()) {
+        status = 'error';
+        message = ADDRESS_REFUSED;
       } else if (!c || c.linkState === 'connecting') {
         status = 'unknown';
         message = 'Connecting…';
@@ -662,6 +676,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
           else if (!existing.renamed && existing.name !== a.name) store.updateRoom(existing.id, { name: a.name.slice(0, 60) });
         });
         const proposing = !rt.setupDone();
+        const family = new Set(rt.members().map((m) => m.id));
         const seen = new Set<string>();
         for (const s of c.states.values()) {
           const areaId = c.areaOf(s.entity_id);
@@ -685,7 +700,11 @@ export function createRuntime(app: FastifyInstance): Runtime {
           seen.add(s.entity_id);
           const name = nameOf(s);
           // Once the family has reviewed the set-up, nothing new appears until an admin includes it.
-          store.addThing({ entityId: s.entity_id, kind: found.kind, name, icon: iconFor(found.kind, name), roomId: room?.id ?? null, included: proposing && found.included });
+          const kept = found.kind === 'person' ? store.takeKeptMatch(s.entity_id) : null;
+          const memberId = kept && family.has(kept) && !store.things().some((t) => t.memberId === kept) ? kept : null;
+          // After a fresh set-up they choose again whether to show it, whatever was switched on in between.
+          if (memberId) store.setPresenceShown(memberId, false);
+          store.addThing({ entityId: s.entity_id, kind: found.kind, name, icon: iconFor(found.kind, name), roomId: room?.id ?? null, included: proposing && found.included, memberId });
           added++;
         }
         for (const t of store.things()) if (t.present && !seen.has(t.entityId)) store.updateThing(t.id, { present: false });

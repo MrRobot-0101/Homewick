@@ -8,7 +8,7 @@
  * structured reading is validated against the same schema and only fills what this reader left empty.
  */
 import type { ID, IsoDate, PlanMode, PlanRequest, PlanTravelMode } from '@homewick/shared';
-import { addDays, weekday } from '../../../core/util.js';
+import { addDays, isCalendarDay, weekday } from '../../../core/util.js';
 import { KM_PER_MILE, reachKm } from './travel.js';
 
 export interface IntentMember {
@@ -41,6 +41,14 @@ const num = (s: string | undefined): number | null => {
   return NUMBERS[t] ?? null;
 };
 
+/* The same limits as the form (routes.ts). A value in a sentence that the form would not take is not taken. */
+/** Whole people, up to 20 adults and 20 children. */
+const isHeadcount = (n: number): boolean => Number.isInteger(n) && n <= 20;
+const MAX_BUDGET_MINOR = 10_000_00;
+const isTravelTime = (minutes: number): boolean => minutes >= 5 && minutes <= 240;
+const MAX_DAYS_AHEAD = 366;
+const MAX_MODES = 6;
+
 /** "five", "5", "5pm", "17:00", "half five" → minutes after midnight (afternoon assumed for 1–7 without am/pm). */
 export function clockFrom(text: string): number | null {
   const t = text.toLowerCase().trim();
@@ -54,12 +62,14 @@ export function clockFrom(text: string): number | null {
   let h = num(m[1]);
   if (h === null || h > 24 || !Number.isInteger(h)) return null;
   const min = m[2] ? Number(m[2]) : 0;
+  if (min > 59) return null;
   if (m[3] === 'pm' && h < 12) h += 12;
   else if (m[3] === 'am' && h === 12) h = 0;
   else if (!m[3] || m[3] === "o'clock") {
     if (!m[2] && h >= 1 && h <= 7) h += 12;
   }
-  return h * 60 + min;
+  const at = h * 60 + min;
+  return at < 24 * 60 ? at : null;
 }
 
 const hhmm = (minutes: number): string => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -116,14 +126,15 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   /* ── Day ── */
   const dayMatch = /\b(today|tonight|tomorrow|this weekend|next weekend|(next |this )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday))\b/.exec(text);
   const dateMatch = /\b(\d{1,2})(?:st|nd|rd|th)?(?: of)? (january|february|march|april|may|june|july|august|september|october|november|december)\b/.exec(text) ?? /\b(\d{4}-\d{2}-\d{2})\b/.exec(text);
-  if (dateMatch) {
-    if (dateMatch[2]) {
-      const month = MONTHS.indexOf(dateMatch[2]) + 1;
-      let year = Number(today.slice(0, 4));
-      const candidate = `${year}-${String(month).padStart(2, '0')}-${String(Number(dateMatch[1])).padStart(2, '0')}`;
-      if (candidate < today) year += 1;
-      patch.date = `${year}-${String(month).padStart(2, '0')}-${String(Number(dateMatch[1])).padStart(2, '0')}`;
-    } else patch.date = dateMatch[1]!;
+  let asked: string | null = null;
+  if (dateMatch?.[2]) {
+    const inYear = (year: number) => `${year}-${String(MONTHS.indexOf(dateMatch[2]!) + 1).padStart(2, '0')}-${String(Number(dateMatch[1])).padStart(2, '0')}`;
+    const year = Number(today.slice(0, 4));
+    asked = inYear(inYear(year) < today ? year + 1 : year);
+  } else if (dateMatch) asked = dateMatch[1]!;
+  // A day that does not exist, has gone, or is more than a year off is not one to plan for.
+  if (asked && isCalendarDay(asked, today, addDays(today, MAX_DAYS_AHEAD))) {
+    patch.date = asked;
     said.add('date');
   } else if (dayMatch) {
     const word = dayMatch[1]!;
@@ -153,13 +164,13 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
     said.add('people');
   }
   const count = countMatch ? num(countMatch[1]) : null;
-  if (adultsKids && num(adultsKids[1]) !== null) {
-    const adults = num(adultsKids[1])!;
-    const kids = num(adultsKids[2]) ?? 0;
+  const adults = adultsKids ? num(adultsKids[1]) : null;
+  const kids = adultsKids ? (num(adultsKids[2]) ?? 0) : 0;
+  if (adults !== null && isHeadcount(adults) && isHeadcount(kids)) {
     patch.guests = { adults: 0, children: 0, childAges: [] };
     (patch as { _party?: { adults: number; kids: number } })._party = { adults, kids };
     said.add('people');
-  } else if (count && count >= 1 && count <= 30 && !patch.memberIds) {
+  } else if (count && count >= 1 && isHeadcount(count - (me ? 1 : 0)) && !patch.memberIds) {
     (patch as { _party?: { adults: number; kids: number } })._party = { adults: count, kids: 0 };
     said.add('people');
   } else if (/\b(?:with|and) the kids\b|\bthe children\b/.test(text)) {
@@ -168,31 +179,37 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   }
 
   /* ── Budget ── */
-  const money = /£\s?(\d+(?:\.\d{1,2})?)|\b(\d+(?:\.\d{1,2})?) ?(?:quid|pounds)\b/.exec(text);
-  if (/\b(?:for )?free\b|\bno (?:extra )?(?:spending|money)\b|\bnothing to spend\b/.test(text) && !money) {
+  // "£1,000" is a thousand pounds, not one.
+  const money = /£\s?((?:\d{1,3}(?:,\d{3}){1,3}|\d+)(?:\.\d{1,2})?)|\b((?:\d{1,3}(?:,\d{3}){1,3}|\d+)(?:\.\d{1,2})?) ?(?:quid|pounds)\b/.exec(text);
+  const pence = money ? Math.round(Number((money[1] ?? money[2])!.replace(/,/g, '')) * 100) : null;
+  const budget = pence !== null && pence <= MAX_BUDGET_MINOR ? pence : null;
+  if (/\b(?:for )?free\b|\bno (?:extra )?(?:spending|money)\b|\bnothing to spend\b/.test(text) && budget === null) {
     patch.budgetMinor = 0;
     said.add('budget');
-  } else if (money) {
-    patch.budgetMinor = Math.round(Number(money[1] ?? money[2]) * 100);
+  } else if (budget !== null) {
+    patch.budgetMinor = budget;
     said.add('budget');
   }
 
   /* ── Travel ── */
   const minutes = /\b(?:no more than|under|within|at most|max(?:imum)?|less than|up to) (\w+|half an|an) ?(hours?|hrs?|minutes?|mins?)\b/.exec(text) ?? /\b(\w+) (minutes?|mins?|hours?) (?:each way|away|drive|journey|travel)/.exec(text);
-  if (minutes) {
-    const n = minutes[1] === 'half an' ? 0.5 : minutes[1] === 'an' ? 1 : num(minutes[1]);
-    if (n !== null) {
-      patch.maxTravelMinutes = Math.round(/^h/.test(minutes[2]!) ? n * 60 : n);
-      said.add('travel');
-    }
+  const n = !minutes ? null : minutes[1] === 'half an' ? 0.5 : minutes[1] === 'an' ? 1 : num(minutes[1]);
+  const journey = n === null ? null : Math.round(/^h/.test(minutes![2]!) ? n * 60 : n);
+  if (journey !== null && isTravelTime(journey)) {
+    patch.maxTravelMinutes = journey;
+    said.add('travel');
   } else {
     const dist = /\b(?:within|under|no more than|less than) (\d+) ?(km|kilometres?|miles?)\b/.exec(text);
     if (dist) {
-      distanceKm = Number(dist[1]) * (/^mile/.test(dist[2]!) ? KM_PER_MILE : 1);
+      const km = Number(dist[1]) * (/^mile/.test(dist[2]!) ? KM_PER_MILE : 1);
       // Approximate minutes for that distance by the household's usual way of travelling; shown as an estimate.
       const reach = reachKm(60, transport);
-      patch.maxTravelMinutes = Math.max(10, Math.round((distanceKm / reach) * 60));
-      said.add('travel');
+      const estimate = Math.max(10, Math.round((km / reach) * 60));
+      if (isTravelTime(estimate)) {
+        distanceKm = km;
+        patch.maxTravelMinutes = estimate;
+        said.add('travel');
+      }
     }
   }
   if (/\bby (?:bus|train|public transport)\b|\bon the (?:bus|train)\b|\bno car\b/.test(text)) {
@@ -220,8 +237,14 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   if (/\b(?:evening|tonight)\b/.test(text)) { start ??= 18 * 60; end ??= 22 * 60 + 30; }
   if (/\ball day\b|\bday out\b/.test(text)) { start ??= 9 * 60 + 30; end ??= 18 * 60; }
   if (start !== null || end !== null) {
-    patch.window = { start: hhmm(start ?? 9 * 60 + 30), end: hhmm(end ?? 18 * 60) };
-    said.add('window');
+    const opens = start ?? 9 * 60 + 30;
+    // "From 7pm" runs to the end of the evening, not to a six o'clock that has already passed.
+    const closes = end ?? (opens < 18 * 60 ? 18 * 60 : 22 * 60 + 30);
+    // The form needs the end to be after the start.
+    if (opens < closes) {
+      patch.window = { start: hhmm(opens), end: hhmm(closes) };
+      said.add('window');
+    }
   }
 
   /* ── Requirements ── */
@@ -249,7 +272,7 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   const modes = MODE_WORDS.filter(([re]) => re.test(text)).map(([, m]) => m);
   // "Something different" is already novelty; "deals" in "no deals" is not a request.
   // "A free day out" and "a mystery day out" are those modes, not a big day out as well.
-  if (modes.length) patch.modes = [...new Set(modes)].filter((m) => !(m === 'deal-hunter' && /\bno deals?\b/.test(text)) && !(m === 'big-day-out' && (modes.includes('free-days-out') || modes.includes('mystery-day-out'))));
+  if (modes.length) patch.modes = [...new Set(modes)].filter((m) => !(m === 'deal-hunter' && /\bno deals?\b/.test(text)) && !(m === 'big-day-out' && (modes.includes('free-days-out') || modes.includes('mystery-day-out')))).slice(0, MAX_MODES);
 
   return { patch, said, ambiguousDay, distanceKm };
 }

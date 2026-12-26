@@ -22,6 +22,8 @@ import type { EventRow, EventStore, LinkRow } from './store.js';
 export const MISSING_RUNS_TO_DROP = 2;
 /** More than this share of a source's upcoming listings vanishing in one run is treated as a fault, not cancellations. */
 export const MAX_MISSING_SHARE = 0.3;
+/** Listings handled between the pauses that let the server answer other requests during a long run. */
+export const INGEST_BATCH = 200;
 
 const STATUS_RANK: Record<LocalEventStatus, number> = { cancelled: 3, postponed: 2, rescheduled: 1, scheduled: 0 };
 
@@ -162,95 +164,164 @@ export function createEventIngest(deps: EventIngestDeps) {
     return { before, after: status, changed: true };
   }
 
-  function findDuplicate(n: NormalEvent, sourceId: string): EventRow | null {
-    const tokens = titleTokens(n.title, n.venue);
-    let best: { e: EventRow; score: number } | null = null;
-    for (const e of store.overlapping(n.startDate, n.endDate)) {
-      // Never merge two different listings from the same source: the source knows they are different.
-      if (store.links(e.id).some((l) => l.sourceId === sourceId)) continue;
-      const score = titleSimilarity(tokens, titleTokens(e.title, e.venue));
-      if (score < DUPLICATE_THRESHOLD) continue;
-      if (!samePlace(n, e)) continue;
-      if (!best || score > best.score) best = { e, score };
-    }
-    return best?.e ?? null;
+  /**
+   * Finds the event a new listing from this source is another copy of. The other sources' events are read once a
+   * run and looked up by title word, so the work does not grow with every pair of listings. Two different listings
+   * from the same source are never merged (the source knows they are different), so an event it lists is left out,
+   * and one that gains a listing here is dropped. `forget` has them read again, after other changes to the events.
+   */
+  function duplicateFinder(sourceId: string): { find: (n: NormalEvent) => EventRow | null; forget: () => void } {
+    type Candidate = { e: EventRow; tokens: string[]; order: number; taken: boolean };
+    let byWord: Map<string, Candidate[]> | null = null;
+    const load = () => {
+      const index = new Map<string, Candidate[]>();
+      store.notListedBy(sourceId).forEach((e, order) => {
+        const c: Candidate = { e, tokens: titleTokens(e.title, e.venue), order, taken: false };
+        for (const w of new Set(c.tokens)) {
+          const list = index.get(w);
+          if (list) list.push(c);
+          else index.set(w, [c]);
+        }
+      });
+      return index;
+    };
+    const find = (n: NormalEvent): EventRow | null => {
+      byWord ??= load();
+      const tokens = titleTokens(n.title, n.venue);
+      // Titles with no word in common are never alike, so only events sharing a word are compared.
+      const near = new Set<Candidate>();
+      for (const w of new Set(tokens)) {
+        for (const c of byWord.get(w) ?? []) if (!c.taken && c.e.startDate <= n.endDate && c.e.endDate >= n.startDate) near.add(c);
+      }
+      let best: { c: Candidate; score: number } | null = null;
+      for (const c of near) {
+        const score = titleSimilarity(tokens, c.tokens);
+        if (score < DUPLICATE_THRESHOLD) continue;
+        // The best match wins; between equals, the earliest event.
+        if (best && (score < best.score || (score === best.score && c.order > best.c.order))) continue;
+        if (!samePlace(n, c.e)) continue;
+        best = { c, score };
+      }
+      if (!best) return null;
+      best.c.taken = true;
+      return best.c.e;
+    };
+    return {
+      find,
+      forget: () => {
+        byWord = null;
+      },
+    };
   }
 
-  const ingest = (items: SourcedEvent[], meta: IngestMeta): IngestResult & { suspicious?: boolean } => {
-    const out: IngestResult & { suspicious?: boolean } = { found: items.length, added: 0, updated: 0, unchanged: 0, cancelled: 0, duplicatesRemoved: 0 };
+  type Outcome = IngestResult & { suspicious?: boolean };
+  const nothingYet = (found: number): Outcome => ({ found, added: 0, updated: 0, unchanged: 0, cancelled: 0, duplicatesRemoved: 0 });
+
+  /** One run's work, counted into `out`. It yields between batches, where the caller may commit and pause. */
+  function* steps(items: SourcedEvent[], meta: IngestMeta, out: Outcome): Generator<void, void> {
     const tz = deps.timezone();
     const seen = new Set<string>();
     const at = meta.at.toISOString();
-    const run = store.db.transaction(() => {
-      for (const item of items) {
-        const { event: n } = normaliseEvent(item, tz);
-        if (!n) continue;
-        if (n.endDate < meta.window.from || n.startDate > meta.window.to) continue;
-        if (seen.has(n.sourceEventId)) continue;
-        seen.add(n.sourceEventId);
-        const dataHash = hash(JSON.stringify(n), 24);
-        const link = store.link(meta.sourceId, n.sourceEventId);
-        if (link) {
-          const same = link.dataHash === dataHash && link.missingRuns === 0 && link.label === meta.label && link.priority === meta.priority;
-          store.saveLink({ ...link, data: n, dataHash, label: meta.label, priority: meta.priority, lastSeenAt: at, missingRuns: 0 });
-          if (same) {
-            out.unchanged += 1;
-            continue;
-          }
-          const r = rebuild(link.eventId, store.get(link.eventId));
-          if (r.changed) out.updated += 1;
-          else out.unchanged += 1;
-          if (r.after && r.after !== 'scheduled' && r.after !== r.before) out.cancelled += 1;
+    const duplicates = duplicateFinder(meta.sourceId);
+    let handled = 0;
+    /** Before each listing: pause after every full batch. */
+    function* pause(): Generator<void, void> {
+      if (handled++ % INGEST_BATCH !== 0 || handled === 1) return;
+      const revision = store.revision;
+      yield;
+      // Something else changed the events during the pause: look for copies among them as they are now.
+      if (store.revision !== revision) duplicates.forget();
+    }
+    for (const item of items) {
+      yield* pause();
+      const { event: n } = normaliseEvent(item, tz);
+      if (!n) continue;
+      if (n.endDate < meta.window.from || n.startDate > meta.window.to) continue;
+      if (seen.has(n.sourceEventId)) continue;
+      seen.add(n.sourceEventId);
+      const dataHash = hash(JSON.stringify(n), 24);
+      const link = store.link(meta.sourceId, n.sourceEventId);
+      if (link) {
+        const same = link.dataHash === dataHash && link.missingRuns === 0 && link.label === meta.label && link.priority === meta.priority;
+        store.saveLink({ ...link, data: n, dataHash, label: meta.label, priority: meta.priority, lastSeenAt: at, missingRuns: 0 });
+        if (same) {
+          out.unchanged += 1;
           continue;
         }
-        const dup = findDuplicate(n, meta.sourceId);
-        const eventId = dup?.id ?? hash(`${meta.sourceId}:${n.sourceEventId}`, 20);
-        store.saveLink({
-          sourceId: meta.sourceId,
-          sourceEventId: n.sourceEventId,
-          eventId,
-          label: meta.label,
-          priority: meta.priority,
-          data: n,
-          dataHash,
-          firstSeenAt: at,
-          lastSeenAt: at,
-          missingRuns: 0,
-        });
-        const existing = store.get(eventId);
-        const r = rebuild(eventId, existing);
-        if (dup) out.duplicatesRemoved += 1;
-        else if (existing) out.updated += 1;
-        else out.added += 1;
-        if (r.after && r.after !== 'scheduled' && r.after !== r.before && existing) out.cancelled += 1;
+        const r = rebuild(link.eventId, store.get(link.eventId));
+        if (r.changed) out.updated += 1;
+        else out.unchanged += 1;
+        if (r.after && r.after !== 'scheduled' && r.after !== r.before) out.cancelled += 1;
+        continue;
       }
+      const dup = duplicates.find(n);
+      const eventId = dup?.id ?? hash(`${meta.sourceId}:${n.sourceEventId}`, 20);
+      store.saveLink({
+        sourceId: meta.sourceId,
+        sourceEventId: n.sourceEventId,
+        eventId,
+        label: meta.label,
+        priority: meta.priority,
+        data: n,
+        dataHash,
+        firstSeenAt: at,
+        lastSeenAt: at,
+        missingRuns: 0,
+      });
+      const existing = store.get(eventId);
+      const r = rebuild(eventId, existing);
+      if (dup) out.duplicatesRemoved += 1;
+      else if (existing) out.updated += 1;
+      else out.added += 1;
+      if (r.after && r.after !== 'scheduled' && r.after !== r.before && existing) out.cancelled += 1;
+    }
 
-      if (meta.exact) {
-        // Nothing of this source outlives its own answer (the catalogue's rights: only what it may still show).
-        for (const l of store.linksForSource(meta.sourceId)) {
-          if (seen.has(l.sourceEventId)) continue;
-          store.deleteLink(l.sourceId, l.sourceEventId);
-          const r = rebuild(l.eventId, store.get(l.eventId));
-          if (r.changed) out.updated += 1;
-        }
-      } else if (meta.complete) {
-        // Only listings that should still have been there: upcoming and inside the window.
-        const expected = store
-          .linksForSource(meta.sourceId)
-          .filter((l) => !(l.data.endDate < meta.window.from || l.data.startDate > meta.window.to) && l.missingRuns < MISSING_RUNS_TO_DROP);
-        const missing = expected.filter((l) => !seen.has(l.sourceEventId));
-        // A listing that suddenly lost most of its events is more likely a site hiccup than mass cancellation.
-        const suspicious = expected.length >= 10 && missing.length > expected.length * MAX_MISSING_SHARE;
-        if (suspicious) out.suspicious = true;
-        for (const l of suspicious ? [] : missing) {
-          store.setMissing(l.sourceId, l.sourceEventId, l.missingRuns + 1);
-          const before = store.get(l.eventId);
-          const r = rebuild(l.eventId, before);
-          if (r.after === 'cancelled' && r.before !== 'cancelled') out.cancelled += 1;
-        }
+    if (meta.exact) {
+      // Nothing of this source outlives its own answer (the catalogue's rights: only what it may still show).
+      for (const l of store.linksForSource(meta.sourceId)) {
+        if (seen.has(l.sourceEventId)) continue;
+        yield* pause();
+        store.deleteLink(l.sourceId, l.sourceEventId);
+        const r = rebuild(l.eventId, store.get(l.eventId));
+        if (r.changed) out.updated += 1;
       }
-    });
-    run();
+    } else if (meta.complete) {
+      // Only listings that should still have been there: upcoming and inside the window.
+      const expected = store
+        .linksForSource(meta.sourceId)
+        .filter((l) => !(l.data.endDate < meta.window.from || l.data.startDate > meta.window.to) && l.missingRuns < MISSING_RUNS_TO_DROP);
+      const missing = expected.filter((l) => !seen.has(l.sourceEventId));
+      // A listing that suddenly lost most of its events is more likely a site hiccup than mass cancellation.
+      const suspicious = expected.length >= 10 && missing.length > expected.length * MAX_MISSING_SHARE;
+      if (suspicious) out.suspicious = true;
+      for (const l of suspicious ? [] : missing) {
+        yield* pause();
+        store.setMissing(l.sourceId, l.sourceEventId, l.missingRuns + 1);
+        const before = store.get(l.eventId);
+        const r = rebuild(l.eventId, before);
+        if (r.after === 'cancelled' && r.before !== 'cancelled') out.cancelled += 1;
+      }
+    }
+  }
+
+  /** The whole run in one go and one transaction, for a short list that must be in place on return. */
+  const ingest = (items: SourcedEvent[], meta: IngestMeta): Outcome => {
+    const out = nothingYet(items.length);
+    store.db.transaction(() => {
+      for (const _ of steps(items, meta, out));
+    })();
+    return out;
+  };
+
+  /**
+   * The same run, each batch in its own transaction, letting the server answer other requests in between. The
+   * sources runner runs one source at a time and never one twice at once, so no two runs of a source overlap.
+   */
+  const ingestInBatches = async (items: SourcedEvent[], meta: IngestMeta): Promise<Outcome> => {
+    const out = nothingYet(items.length);
+    const run = steps(items, meta, out);
+    const batch = store.db.transaction(() => run.next().done);
+    while (!batch()) await new Promise<void>((resolve) => setImmediate(resolve));
     return out;
   };
 
@@ -259,7 +330,7 @@ export function createEventIngest(deps: EventIngestDeps) {
     return store.deleteEndedBefore(addDays(today, -graceDays));
   }
 
-  return { ingest, rebuild, cleanUp, findDuplicate };
+  return { ingest, ingestInBatches, rebuild, cleanUp };
 }
 
 export type LinkSummary = Pick<LinkRow, 'sourceId' | 'label'> & { url: string };

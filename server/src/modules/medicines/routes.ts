@@ -55,9 +55,13 @@ const refillSchema = z.object({ add: z.number().int().min(1, 'at least one').max
 const settingsSchema = z
   .object({
     carerIds: z.array(z.string().min(1).max(40)).max(20),
+    /** Add or remove one carer; the rest of the list stays as it is. */
+    carer: z.object({ id: z.string().min(1).max(40), on: z.boolean() }),
     childMayLog: z.boolean(),
     showNamesInNotifications: z.boolean(),
     followUpMinutes: z.number().int().min(5, 'at least 5 minutes').max(240, 'four hours at most'),
+    /** Only ever false: the person lets every grown-up see medicines that were private to them. */
+    keptPrivate: z.literal(false),
   })
   .partial();
 
@@ -91,8 +95,8 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
   });
 
   /** Grown-ups who can see manage; anyone else who can see is told plainly. */
-  function needManage(viewer: Viewer, owner: Member): void {
-    if (!store.canManage(viewer, owner)) throw forbidden('Only a grown-up can change medicines');
+  function needManage(viewer: Viewer, owner: Member, row?: MedicineRow): void {
+    if (!store.canManage(viewer, owner, row)) throw forbidden('Only a grown-up can change medicines');
   }
 
   function checkMedicine(m: { schedule: string; times: string[]; start_date: string; end_date: string | null; stock: number | null; low_stock_at: number | null }): void {
@@ -118,7 +122,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const viewer = viewerOf(req);
     const asked = (req.query as { memberId?: string }).memberId;
     const owner = store.personFor(viewer, asked || viewer.memberId || '');
-    const rows = store.q.medicinesOf.all(owner.id) as MedicineRow[];
+    const rows = store.medicinesFor(viewer, owner);
     const out: MedicinesExport = {
       format: 'homewick-medicines',
       formatVersion: 1,
@@ -143,14 +147,19 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
   app.put('/api/medicines/people/:memberId/settings', async (req): Promise<MedicinePerson> => {
     const viewer = viewerOf(req);
     const owner = store.personFor(viewer, idOf(req, 'memberId'));
-    if (!store.canChangeSettings(viewer, owner)) {
-      throw forbidden(isGrownUp(owner.role) ? `Only ${owner.name} can choose who sees their medicines` : 'Only a grown-up can change this');
-    }
     const input = parse(settingsSchema, req.body ?? {});
+    // Letting every grown-up see what is private is the person's own choice, a child's included.
+    const letAllSee = input.keptPrivate === false && viewer.memberId === owner.id && (store.keptPrivate(owner.id) || store.hasAddedAsGrownUp(owner));
+    if (!store.canChangeSettings(viewer, owner) && !(letAllSee && Object.keys(input).length === 1)) {
+      throw forbidden(store.ownRule(owner) ? `Only ${owner.name} can choose who sees their medicines` : 'Only a grown-up can change this');
+    }
     const grownUp = isGrownUp(owner.role);
-    if (input.carerIds !== undefined) {
-      if (!grownUp && input.carerIds.length) throw badRequest("carerIds: every grown-up can already see a child's medicines");
-      for (const id of input.carerIds) {
+    const { carer } = input;
+    const current = carer ? store.settingsOf(owner).carerIds : [];
+    const carerIds = carer ? (carer.on ? [...new Set([...current, carer.id])] : current.filter((id) => id !== carer.id)) : input.carerIds;
+    if (carerIds !== undefined) {
+      if (!store.ownRule(owner) && carerIds.length) throw badRequest("carerIds: every grown-up can already see a child's medicines");
+      for (const id of carerIds) {
         const m = store.memberById(id);
         if (!m || !isGrownUp(m.role) || id === owner.id) throw badRequest('carerIds: carers must be other grown-ups in the family');
       }
@@ -160,7 +169,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const row = platform.personRowFor(owner.id);
     const next = {
       member_id: owner.id,
-      carer_ids: input.carerIds !== undefined ? JSON.stringify([...new Set(input.carerIds)]) : row.carer_ids,
+      carer_ids: carerIds !== undefined ? JSON.stringify([...new Set(carerIds)]) : row.carer_ids,
       child_may_log: input.childMayLog !== undefined ? (input.childMayLog ? 1 : 0) : row.child_may_log,
       show_names: input.showNamesInNotifications !== undefined ? (input.showNamesInNotifications ? 1 : 0) : row.show_names,
       follow_up_minutes: input.followUpMinutes ?? row.follow_up_minutes,
@@ -173,10 +182,11 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
        ON CONFLICT(member_id) DO UPDATE SET carer_ids = excluded.carer_ids, child_may_log = excluded.child_may_log, show_names = excluded.show_names,
          follow_up_minutes = excluded.follow_up_minutes, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     ).run(next);
+    if (letAllSee) store.q.letAllSee.run({ id: owner.id, at: nowIso() });
     changed();
     const after = store.settingsOf(owner);
     const what = [
-      before.carerIds.join() !== after.carerIds.join() ? 'who can see them' : '',
+      before.carerIds.join() !== after.carerIds.join() || before.keptPrivate !== after.keptPrivate || letAllSee ? 'who can see them' : '',
       before.childMayLog !== after.childMayLog ? (after.childMayLog ? 'let them log their own doses' : 'stopped them logging their own doses') : '',
       before.showNamesInNotifications !== after.showNamesInNotifications ? 'how reminders read' : '',
       before.followUpMinutes !== after.followUpMinutes ? 'when the follow-up reminder goes' : '',
@@ -230,7 +240,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const cols = Object.keys(row);
     db.prepare(`INSERT INTO medicines (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(row);
     changed();
-    platform.record(owner, req, { action: 'created', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} added a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' });
+    platform.record(owner, req, { action: 'created', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} added a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, row);
     return store.medicine(viewer, row.id);
   });
 
@@ -238,7 +248,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     oneAtATime(idOf(req), async (): Promise<Medicine> => {
       const viewer = viewerOf(req);
       const { row, owner } = store.medicineFor(viewer, idOf(req));
-      needManage(viewer, owner);
+      needManage(viewer, owner, row);
       const p = parse(medicinePatch, req.body);
       const schedule = p.schedule ?? (row.schedule === 'as-needed' ? 'as-needed' : 'daily');
       const daily = schedule === 'daily';
@@ -268,7 +278,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
       checkMedicine({ ...next, times: JSON.parse(next.times) as string[] });
       db.prepare(`UPDATE medicines SET ${Object.keys(next).map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...next, id: row.id });
       changed();
-      platform.record(owner, req, { action: 'updated', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} changed a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' });
+      platform.record(owner, req, { action: 'updated', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} changed a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, row);
       return store.medicine(viewer, row.id);
     }),
   );
@@ -277,12 +287,12 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     oneAtATime(idOf(req), async (): Promise<{ ok: true }> => {
       const viewer = viewerOf(req);
       const { row, owner } = store.medicineFor(viewer, idOf(req));
-      needManage(viewer, owner);
+      needManage(viewer, owner, row);
       const snapshot = platform.snapshot(row.id);
       db.prepare('DELETE FROM medicines WHERE id = ?').run(row.id);
       platform.trash(owner, snapshot, req);
       changed();
-      platform.record(owner, req, { action: 'deleted', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} deleted a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' });
+      platform.record(owner, req, { action: 'deleted', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} deleted a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, row);
       return { ok: true };
     }),
   );
@@ -290,8 +300,8 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
   app.post('/api/medicines/:id/refill', { config: { adult: true } }, (req) =>
     oneAtATime(idOf(req), async (): Promise<Medicine> => {
       const viewer = viewerOf(req);
-      const { owner } = store.medicineFor(viewer, idOf(req));
-      needManage(viewer, owner);
+      const { row: found, owner } = store.medicineFor(viewer, idOf(req));
+      needManage(viewer, owner, found);
       const { add } = parse(refillSchema, req.body);
       db.transaction(() => {
         const row = store.medicineRow(idOf(req))!;
@@ -299,7 +309,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
         db.prepare('UPDATE medicines SET stock = ?, low_stock_sent = ?, updated_at = ? WHERE id = ?').run(stock, aboveLine(stock, row.low_stock_at) ? 0 : row.low_stock_sent, nowIso(), row.id);
       }).immediate();
       changed();
-      platform.record(owner, req, { action: 'updated', recordType: 'medicine', recordId: idOf(req), summary: `${whoIs(store, req)} added a refill ${forWhom(owner, viewer.memberId)}`, url: '/medicines' });
+      platform.record(owner, req, { action: 'updated', recordType: 'medicine', recordId: idOf(req), summary: `${whoIs(store, req)} added a refill ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, found);
       return store.medicine(viewer, idOf(req));
     }),
   );
@@ -357,7 +367,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
   async function logDose(req: FastifyRequest, id: string, body: unknown, onDate?: IsoDate): Promise<Medicine> {
     const viewer = viewerOf(req);
     const { row: first, owner } = store.medicineFor(viewer, id);
-    if (!store.canLog(viewer, owner)) throw forbidden('Ask a grown-up to log this. A grown-up can let you log your own doses in Medicines.');
+    if (!store.canLog(viewer, owner, first)) throw forbidden('Ask a grown-up to log this. A grown-up can let you log your own doses in Medicines.');
     const input = parse(logSchema, body ?? {});
     const status = input.status ?? 'taken';
     if (input.override && !store.canOverride(viewer, owner)) throw forbidden('Only a grown-up can log a dose past the limits');
@@ -429,7 +439,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
       .immediate();
 
     if (done.crossedLow && done.left !== null) {
-      const n = lowStockNotice(owner, store.settingsOf(owner), done.row, done.left, carersOf(store, owner), done.doseId);
+      const n = lowStockNotice(owner, store.settingsOf(owner), done.row, done.left, carersOf(store, owner, done.row), done.doseId);
       void app.services.notify?.send({ kind: 'medicine', title: n.title, body: n.body, url: n.url, memberIds: n.memberIds, dedupeKey: n.dedupeKey, about: n.about }).catch(() => undefined);
     }
     changed();
@@ -439,7 +449,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
       recordId: done.doseId,
       summary: `${whoIs(store, req)} logged a ${status === 'skipped' ? 'skipped ' : ''}dose ${forWhom(owner, viewer.memberId)}${done.override ? ', past the limits' : ''}`,
       url: '/medicines',
-    });
+    }, done.row);
     return store.medicine(viewer, id);
   }
 
@@ -450,7 +460,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const viewer = viewerOf(req);
     const found = store.q.dose.get(idOf(req, 'logId')) as DoseRow | undefined;
     if (!found) throw notFound('No such log');
-    const { owner } = store.medicineFor(viewer, found.medicine_id);
+    const { row: medicine, owner } = store.medicineFor(viewer, found.medicine_id);
     return oneAtATime(found.medicine_id, async () => {
       db.transaction(() => {
         const d = store.q.dose.get(found.id) as DoseRow;
@@ -465,7 +475,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
         if (d.took_stock === 1) db.prepare('UPDATE medicines SET stock = stock + 1 WHERE id = ? AND stock IS NOT NULL').run(d.medicine_id);
       }).immediate();
       changed();
-      platform.record(owner, req, { action: 'undone', recordType: 'dose', recordId: found.id, summary: `${whoIs(store, req)} undid a dose log ${forWhom(owner, viewer.memberId)}`, url: '/medicines' });
+      platform.record(owner, req, { action: 'undone', recordType: 'dose', recordId: found.id, summary: `${whoIs(store, req)} undid a dose log ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, medicine);
       return store.medicine(viewer, found.medicine_id);
     });
   });

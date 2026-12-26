@@ -28,10 +28,18 @@ function useWhoSees() {
   };
 }
 
-function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Target; onClose: () => void }) {
+/** What the note form says about who will read the note being written. */
+export function visibilityHint(visibility: OccasionNoteVisibility, forEveryone: boolean): string {
+  if (visibility === 'everyone') return 'Including children and anyone it’s about.';
+  if (visibility === 'adults-except') return 'Grown-ups, except those chosen below.';
+  // An occasion for the whole family (Christmas) is about everyone, so nobody is left out of its notes by itself.
+  return forEveryone ? 'Every grown-up can read this. To keep it from someone, use “All but…”.' : 'Not children, and never the person it’s about.';
+}
+
+function NoteSheet({ occasion, target, onClose }: { occasion: Pick<OccasionView, 'id' | 'forEveryone'>; target: Target; onClose: () => void }) {
   const { me } = useAuth();
   const members = useMembers();
-  const save = useSaveNote(occasionId);
+  const save = useSaveNote(occasion.id);
   const editing = target?.note;
   const [seen, setSeen] = useState<Target>(null);
   const [text, setText] = useState('');
@@ -79,7 +87,7 @@ function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Ta
         <Field label="Note">
           <TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Where the presents are hidden, what to cook, who is coming…" maxLength={1000} autoFocus />
         </Field>
-        <Field label="Who can see it?" hint={visibility === 'everyone' ? 'Including children and anyone it’s about.' : visibility === 'adults' ? 'Not children, and never the person it’s about.' : 'Grown-ups, except those chosen below.'}>
+        <Field label="Who can see it?" hint={visibilityHint(visibility, occasion.forEveryone)}>
           <Choice options={VISIBILITY} value={visibility} onChange={setVisibility} />
         </Field>
         {visibility === 'adults-except' &&
@@ -109,13 +117,13 @@ function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Ta
 /** The notes on an occasion the viewer may read; grown-ups add, change and delete them and say who sees each. */
 export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; aboutMe: boolean }) {
   const { isAdult, isDisplay } = useAuth();
-  const query = useOccasionNotes(occasion.id, !isDisplay && !aboutMe);
+  // On an occasion about them, someone still reads the notes they wrote themselves (the server sends no others).
+  const query = useOccasionNotes(occasion.id, !isDisplay);
   const remove = useDeleteNote();
   const whoSees = useWhoSees();
   const [target, setTarget] = useState<Target>(null);
-  if (isDisplay || aboutMe) return null;
-
   const notes = query.data ?? [];
+  if (isDisplay || (aboutMe && !notes.length)) return null;
   // Children only read; with nothing to read there is nothing to show them.
   if (!isAdult && !query.isPending && !query.isError && notes.length === 0) return null;
 
@@ -128,7 +136,7 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
     <section className="occ-notes" aria-label="Notes">
       <SectionTitle
         action={
-          isAdult ? (
+          isAdult && !aboutMe ? (
             <PlusLock feature="occasions.manage">
               {(locked) => (
                 <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})} disabled={locked}>
@@ -174,7 +182,7 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
           ))}
         </ul>
       )}
-      {isAdult && <NoteSheet occasionId={occasion.id} target={target} onClose={() => setTarget(null)} />}
+      {isAdult && <NoteSheet occasion={occasion} target={target} onClose={() => setTarget(null)} />}
     </section>
   );
 }

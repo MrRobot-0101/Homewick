@@ -113,17 +113,25 @@ export interface Clash {
   shared: ID[] | 'everyone';
 }
 
-/** Pairs of timed events that overlap in time and involve at least one of the same people. */
-export function findClashes(events: Ev[]): Clash[] {
+/** The most pairs listed, and the most later events each one is compared with: a very full calendar stays quick to read. */
+const CLASH_LIMIT = 50;
+const CLASH_LOOK_AHEAD = 50;
+
+/**
+ * Pairs of timed events that overlap in time and involve at least one of the same people, earliest first.
+ * `wanted` picks the pairs that count, by their later event.
+ */
+export function findClashes(events: Ev[], wanted: (later: Ev) => boolean = () => true): Clash[] {
   const timed = events.filter((e) => !e.allDay && !e.birthday).sort((x, y) => x.startMs - y.startMs);
   const clashes: Clash[] = [];
-  for (let i = 0; i < timed.length; i++) {
-    for (let j = i + 1; j < timed.length; j++) {
+  for (let i = 0; i < timed.length && clashes.length < CLASH_LIMIT; i++) {
+    for (let j = i + 1; j < timed.length && j <= i + CLASH_LOOK_AHEAD && clashes.length < CLASH_LIMIT; j++) {
       const a = timed[i];
       const b = timed[j];
       // Zero-length events still occupy their minute.
       const aEnd = Math.max(a.endMs, a.startMs + 60_000);
       if (b.startMs >= aEnd) break;
+      if (!wanted(b)) continue;
       let shared: ID[] | 'everyone';
       if (a.memberIds.length === 0 && b.memberIds.length === 0) shared = 'everyone';
       else if (a.memberIds.length === 0) shared = b.memberIds;
@@ -307,7 +315,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
     return { date, events };
   });
 
-  const clashes = findClashes(mine).filter((c) => inFocus(c.b.date)).map((c) => {
+  const clashes = findClashes(mine, (e) => inFocus(e.date)).map((c) => {
     const names = c.shared === 'everyone' ? [] : c.shared.map((id) => nameOf.get(id)).filter((n): n is string => Boolean(n));
     let who = 'everyone';
     if (names.length) who = member && names.length === 1 && names[0] === member.name ? 'you' : joinList(names);
@@ -711,7 +719,9 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
     '',
     wrapData(JSON.stringify(clean.value)),
     '',
-    `For reference, a plain version built by rules has this headline: "${sanitiseData(rules.headline).content}". Write your own in Ember's voice.`,
+    // The headline repeats titles from the calendar, so it is data like the rest.
+    'For reference, a plain version built by rules has the headline below. Write your own in Ember\'s voice.',
+    wrapData(sanitiseData(rules.headline).content),
   ].join('\n');
   const signal = AbortSignal.timeout(60_000);
 

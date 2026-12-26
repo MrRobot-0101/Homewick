@@ -152,6 +152,17 @@ describe('attachments: file names', () => {
     expect(long.endsWith('.pdf')).toBe(true);
   });
 
+  it('reads a very long name in one go, keeping its start and its extension', () => {
+    const from = performance.now();
+    for (let i = 0; i < 20; i++) expect(sanitiseName(`a${'.'.repeat(80_000)}b`)).toMatch(/^a\.+b$/);
+    expect(performance.now() - from).toBeLessThan(2000);
+    const long = sanitiseName(`Boiler ${'receipt '.repeat(2000)}2026.pdf`);
+    expect([long.startsWith('Boiler receipt'), long.endsWith('.pdf'), Array.from(long).length]).toEqual([true, true, MAX_NAME_LENGTH]);
+    // No emoji is cut in half.
+    expect(() => encodeURIComponent(sanitiseName(`${'\u200b'.repeat(379)}a${'😀'.repeat(600)}`))).not.toThrow();
+    expect(sanitiseName('trailing. . .')).toBe('trailing');
+  });
+
   it('adds the right extension only when it is missing', () => {
     expect(extensionOf('Photo.JPG')).toBe('jpg');
     expect(extensionOf('no extension')).toBe('');

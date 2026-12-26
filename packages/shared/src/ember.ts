@@ -301,7 +301,8 @@ export interface EmberMemberAccess {
 }
 
 export interface EmberMemberAccessInput {
-  enabled: boolean;
+  /** Left out: whether they may use Ember stays as it is. */
+  enabled?: boolean;
   dailyMessages?: number | null;
   groups?: EmberToolGroup[] | null;
   localOnly?: boolean;
@@ -319,6 +320,8 @@ export interface EmberStatus {
   child: boolean;
   /** Which company receives what this member types, or null when only local or built-in processing is used. */
   cloudProvider: string | null;
+  /** Nothing this member types may be sent to an AI company: their own choice, or an admin's. */
+  localOnly?: boolean;
   reason?: string;
   /** No admin has agreed to Ember's privacy note yet, so no AI model is used (built-in answers still work). */
   consentNeeded?: boolean;

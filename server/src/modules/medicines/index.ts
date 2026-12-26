@@ -44,6 +44,10 @@ const mod: HomewickModule = {
     app.addHook('onReady', async () => {
       // Recently deleted and household search (platform services, which may be missing in a bare test app).
       platform.register();
+      app.services.members?.onRoleChanged?.((memberId, { from, to }) => {
+        store.roleChanged(memberId, from, to);
+        app.bus.publish('medicines');
+      });
       // Someone left the family: their medicines and logs go with them (ON DELETE CASCADE), and they come off
       // every carer list. A log they made for someone else keeps their id and reads as a former member.
       app.services.members?.onRemoved((memberId) => {

@@ -5,6 +5,7 @@ import { isHeld, outbox, type Change } from '../../lib/outbox';
 import { useMemberMap } from '../../lib/hooks';
 import { toast, toastError } from '../../ui';
 import { lostRace } from './util';
+import { pathId } from '../../lib/apiPath';
 
 export { lostRace };
 
@@ -46,7 +47,7 @@ export interface ToggleVars {
  * has one tick each); `memberId` is who did it, when ticking on someone else's behalf.
  */
 export function choreTickChange(occ: ChoreOccurrence, done: boolean, opts: { memberId?: ID | null; doneBy: ID | null }): Change {
-  const base = `/api/chores/${encodeURIComponent(occ.choreId)}/complete`;
+  const base = `/api/chores/${pathId(occ.choreId)}/complete`;
   const assigneeId = occ.assigneeId ?? undefined;
   return {
     method: done ? 'POST' : 'DELETE',
@@ -102,7 +103,7 @@ export function useCreateChore() {
 export function useUpdateChore() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: ID; patch: Partial<ChoreInput> }) => api.patch<Chore>(`/api/chores/${encodeURIComponent(id)}`, patch),
+    mutationFn: ({ id, patch }: { id: ID; patch: Partial<ChoreInput> }) => api.patch<Chore>(`/api/chores/${pathId(id)}`, patch),
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: LIST });
       const previous = qc.getQueryData<Chore[]>(LIST);
@@ -119,7 +120,7 @@ export function useUpdateChore() {
 export function useDeleteChore() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/chores/${encodeURIComponent(id)}`),
+    mutationFn: (id: ID) => api.delete(`/api/chores/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: LIST });
       const previous = qc.getQueryData<Chore[]>(LIST);

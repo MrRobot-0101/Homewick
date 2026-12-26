@@ -23,6 +23,14 @@ export const LEGACY_REQUEST_ID_HEADER = 'X-Hearth-Request-Id';
 export const REPLAYED_HEADER = 'X-Homewick-Replayed';
 /** What a request id must look like. */
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+/**
+ * Request header: whose change this is (a member id, or `display:<id>`). A change kept on a device, or a file waiting
+ * to upload, carries it, so the server never applies it as somebody who has signed in there since: that request is
+ * answered `401 signed_in_changed` and the change keeps waiting for its own person.
+ */
+export const CHANGE_OWNER_HEADER = 'X-Homewick-Change-Owner';
+/** The error code of that answer. */
+export const SIGNED_IN_CHANGED = 'signed_in_changed';
 /** How long the server remembers a request id (the outbox may hold a change for a while). */
 export const REQUEST_ID_KEEP_DAYS = 14;
 

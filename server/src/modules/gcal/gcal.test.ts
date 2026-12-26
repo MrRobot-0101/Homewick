@@ -493,11 +493,14 @@ describe('connecting a Google account', () => {
     expect(wrong.headers.location).toBe('/settings/calendars?google=error&reason=expired');
     expect(store().accountOf(t.admin.id)).toBeNull();
 
-    // The phone app finishes in the system browser, which holds no cookie: it keeps working on the state alone.
-    const app = await startConnect(t.api, { returnTo: 'app' });
-    const done = await callback(`state=${app.state}&code=fake-code`, { cookie: null });
-    expect(done.statusCode).toBe(200);
-    expect(store().accountOf(t.admin.id)).not.toBeNull();
+    // Asking the way the old phone app did changes nothing: the same browser is still needed.
+    const app = await t.app.inject({ method: 'POST', url: '/api/gcal/connect', headers: { cookie: t.cookie }, payload: { returnTo: 'app' } });
+    expect(app.cookies.find((c) => c.name === 'homewick_gcal_connect')).toBeDefined();
+    const appState = new URL(app.json().url).searchParams.get('state')!;
+    const done = await callback(`state=${appState}&code=fake-code`, { cookie: null });
+    expect(done.headers.location).toBe('/settings/calendars?google=error&reason=expired');
+    expect(g.calls).toHaveLength(0);
+    expect(store().accountOf(t.admin.id)).toBeNull();
   });
 
   it('rejects a state it never issued, without talking to Google', async () => {
@@ -581,24 +584,12 @@ describe('connecting a Google account', () => {
     expect(store().accountOf(t.admin.id)).toBeNull();
   });
 
-  it('hands back to the Android app with a page instead of a redirect', async () => {
+  it('comes back to the setup guide when the connect started there', async () => {
     await configure();
-    const { state } = await startConnect(t.api, { returnTo: 'app' });
-    const res = await callback(`state=${state}&code=fake-code`);
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['content-type']).toContain('text/html');
-    expect(res.body).toContain(`homewick://open?path=${encodeURIComponent('/settings/calendars?google=connected')}`);
-    expect(res.body).not.toMatch(/fake-(refresh|access)-/);
-    expect(store().accountOf(t.admin.id)).not.toBeNull();
-  });
-
-  it('comes back to the setup guide when the connect started there, on the web and in the app', async () => {
-    await configure();
-    const web = await startConnect(t.api, { page: 'setup' });
-    expect((await callback(`state=${web.state}&code=fake-code`)).headers.location).toBe('/settings/setup?google=connected');
-    const app = await startConnect(t.api, { returnTo: 'app', page: 'setup' });
-    const res = await callback(`state=${app.state}&error=access_denied`);
-    expect(res.body).toContain(`homewick://open?path=${encodeURIComponent('/settings/setup?google=error&reason=denied')}`);
+    const first = await startConnect(t.api, { page: 'setup' });
+    expect((await callback(`state=${first.state}&code=fake-code`)).headers.location).toBe('/settings/setup?google=connected');
+    const second = await startConnect(t.api, { returnTo: 'app', page: 'setup' });
+    expect((await callback(`state=${second.state}&error=access_denied`)).headers.location).toBe('/settings/setup?google=error&reason=denied');
   });
 });
 
@@ -1044,7 +1035,8 @@ describe('pulling from Google', () => {
     expect(g.event(CAL, 'g1')!.summary).toBe('Dentist (Alex)');
   });
 
-  it('adopts an event already imported from a file instead of duplicating it', async () => {
+  /** A local event as an earlier file import left it, carrying the calendar's UID for `g1`. */
+  function importedDentist(): void {
     const cal = calendarHooks(t.app).store;
     const now = new Date().toISOString();
     const imported: EventRecord = {
@@ -1072,12 +1064,29 @@ describe('pulling from Google', () => {
       seriesStart: null,
     };
     cal.saveEvent(imported, 'Europe/London');
-    g.put(CAL, timed('g1', 'Dentist check-up', '2026-07-01T10:00:00+01:00', '2026-07-01T10:45:00+01:00'));
+  }
+
+  it('adopts an event already imported from a file instead of duplicating it', async () => {
+    importedDentist();
+    g.put(CAL, timed('g1', 'Dentist', '2026-07-01T10:00:00+01:00', '2026-07-01T10:30:00+01:00', { location: 'High Street' }));
     await ready();
     const list = await all();
     expect(list).toHaveLength(1);
     // Same Homewick event, brought up to date; what Homewick alone knows is kept.
-    expect(list[0]).toMatchObject({ id: 'imported-1', title: 'Dentist check-up', end: '2026-07-01T09:45:00.000Z', categoryId: 'cat-health', reminders: [30] });
+    expect(list[0]).toMatchObject({ id: 'imported-1', location: 'High Street', categoryId: 'cat-health', reminders: [30] });
+  });
+
+  it('brings in a new event when only the calendar UID matches', async () => {
+    importedDentist();
+    g.put(CAL, timed('g1', 'Dentist check-up', '2026-07-01T10:00:00+01:00', '2026-07-01T10:45:00+01:00'));
+    await ready();
+    const list = await all();
+    expect(list.map((o) => o.title).sort()).toEqual(['Dentist', 'Dentist check-up']);
+    expect(list.find((o) => o.id === 'imported-1')).toMatchObject({ title: 'Dentist', end: '2026-07-01T09:30:00.000Z' });
+    // Deleting the Google event removes only what it brought.
+    g.remove(CAL, 'g1');
+    await sync();
+    expect((await all()).map((o) => o.id)).toEqual(['imported-1']);
   });
 
   it('records why a calendar could not be synced, and recovers', async () => {
@@ -1153,7 +1162,8 @@ describe('pushing to Google', () => {
     expect(patch.method).toBe('PATCH');
     expect(patch.path).toContain(`/events/${copy.id}`);
     expect(patch.headers['if-match']).toBe(copy.etag);
-    expect(patch.json).toEqual({ summary: 'Dentist (check-up)' });
+    // What changed, and the mark that says the copy is Homewick's (whoever signed it first).
+    expect(patch.json).toEqual({ summary: 'Dentist (check-up)', extendedProperties: { private: { homewickId: expect.any(String), homewickSig: expect.any(String) } } });
     expect(g.event(CAL, copy.id)!.summary).toBe('Dentist (check-up)');
 
     // Category, reminders: Google never hears about them.
@@ -1717,6 +1727,154 @@ describe('disconnecting', () => {
     expect(g.live(CAL)).toHaveLength(2);
   });
 
+  /** Disconnect, let something happen at Google, then connect the same account again. */
+  async function reconnectAfter(change: () => void): Promise<void> {
+    await t.api('DELETE', '/api/gcal/connection');
+    change();
+    await connect();
+    await sendOn();
+    await setLinks([{ googleCalendarId: CAL, pushTarget: true }]);
+  }
+  const sentCopy = () => g.live(CAL).find((e) => e.summary === 'Made in Homewick')!;
+
+  it('takes back a kept event by its UID after a change, but only on the calendar it was tied to', async () => {
+    await seeded();
+    const before = (await all()).find((o) => o.title === 'From Google')!;
+    await t.api('DELETE', '/api/gcal/connection');
+    // Another calendar holds an event with the same UID.
+    g.share('alex@example.test', 'club@example.test', 'writer');
+    g.put('club@example.test', timed('copy', 'Something else', '2026-07-03T10:00:00+01:00', '2026-07-03T11:00:00+01:00', { iCalUID: 'g1@google.example' }));
+    await connect();
+    await setLinks([{ googleCalendarId: 'club@example.test' }]);
+    let list = await all();
+    expect(list.find((o) => o.id === before.id)).toMatchObject({ title: 'From Google' });
+    expect(list.map((o) => o.title)).toContain('Something else');
+
+    // The calendar it came from, where it was renamed in the meantime.
+    g.put(CAL, { id: 'g1', summary: 'Renamed meanwhile' }, Date.now() + HOUR);
+    await setLinks([{ googleCalendarId: 'club@example.test' }, { googleCalendarId: CAL }]);
+    list = await all();
+    expect(list.find((o) => o.id === before.id)).toMatchObject({ title: 'Renamed meanwhile' });
+    expect(list.map((o) => o.title)).not.toContain('From Google');
+  });
+
+  it('signs a copy sent before signing with its next update, so it is known again after a change', async () => {
+    const { made } = await seeded();
+    sentCopy().extendedProperties = { private: { homewickId: made.id } };
+    await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Homewick, moved' });
+    await settle();
+    const copy = g.live(CAL).find((e) => e.summary === 'Made in Homewick, moved')!;
+    expect(copy.extendedProperties?.private).toMatchObject({ homewickId: made.id, homewickSig: expect.stringMatching(/^[\w-]{43}$/) });
+
+    await reconnectAfter(() => g.put(CAL, { id: copy.id, summary: 'Renamed at Google' }, Date.now() + HOUR));
+    const list = await all();
+    expect(list.filter((o) => o.id === made.id).map((o) => o.title)).toEqual(['Renamed at Google']);
+    expect(list).toHaveLength(3);
+    expect(g.live(CAL)).toHaveLength(2);
+  });
+
+  it('signs what it sends, and takes a signed copy back even after its title changed at Google', async () => {
+    const { made } = await seeded();
+    expect(sentCopy().extendedProperties?.private).toMatchObject({ homewickId: made.id, homewickSig: expect.stringMatching(/^[\w-]{43}$/) });
+    await reconnectAfter(() => g.put(CAL, { id: sentCopy().id, summary: 'Renamed at Google' }, Date.now() + HOUR));
+    const list = await all();
+    expect(list.find((o) => o.id === made.id)?.title).toBe('Renamed at Google');
+    expect(list).toHaveLength(3);
+  });
+
+  it('keeps a Homewick event as it is when some other Google event names its id', async () => {
+    const { made } = await seeded();
+    const signature = sentCopy().extendedProperties!.private!.homewickSig!;
+    await t.api('DELETE', '/api/gcal/connection');
+    // Events on a shared calendar that name the Homewick event but are not its copy.
+    g.share('alex@example.test', 'club@example.test', 'writer');
+    g.put('club@example.test', timed('other-1', 'Something else', '2026-07-05T10:00:00+01:00', '2026-07-05T11:00:00+01:00', { extendedProperties: { private: { homewickId: made.id } } }), TODAY + 2 * HOUR);
+    g.put('club@example.test', timed('other-2', 'And another', '2026-07-06T10:00:00+01:00', '2026-07-06T11:00:00+01:00', { extendedProperties: { private: { homewickId: made.id, homewickSig: signature } } }), TODAY + 2 * HOUR);
+    await connect();
+    await setLinks([{ googleCalendarId: 'club@example.test' }]);
+    const list = await all();
+    expect(list.find((o) => o.id === made.id)).toMatchObject({ title: 'Made in Homewick' });
+    expect(list.map((o) => o.title)).toEqual(expect.arrayContaining(['Made in Homewick', 'Something else', 'And another']));
+    // Deleting it at Google removes only what came from there.
+    g.remove('club@example.test', 'other-1');
+    g.remove('club@example.test', 'other-2');
+    await sync();
+    expect((await all()).find((o) => o.id === made.id)).toBeDefined();
+  });
+
+  it('takes back an unsigned copy from before only when it still matches, on a calendar synced both ways', async () => {
+    const { made } = await seeded();
+    const unsign = (extra: Partial<GoogleEvent> = {}) => {
+      const copy = sentCopy();
+      copy.extendedProperties = { private: { homewickId: made.id } };
+      Object.assign(copy, { created: new Date(TODAY - HOUR).toISOString() }, extra);
+    };
+    await reconnectAfter(() => unsign());
+    expect((await all()).filter((o) => o.title === 'Made in Homewick').map((o) => o.id)).toEqual([made.id]);
+
+    // Changed at Google, so no longer a match: it comes in as an event of its own.
+    await reconnectAfter(() => unsign({ summary: 'Something else' }));
+    let list = await all();
+    expect(list.find((o) => o.id === made.id)?.title).toBe('Made in Homewick');
+    expect(list.find((o) => o.title === 'Something else')!.id).not.toBe(made.id);
+  });
+
+  it('does not take back an unsigned copy made after signing began, or on a calendar it only reads', async () => {
+    const { made } = await seeded();
+    const copyOf = (id: string, created: number) =>
+      timed(id, 'Made in Homewick', made.start, made.end, { extendedProperties: { private: { homewickId: made.id } }, created: new Date(created).toISOString() });
+    await t.api('DELETE', '/api/gcal/connection');
+    g.share('alex@example.test', 'new@example.test', 'owner');
+    g.share('alex@example.test', 'read@example.test', 'reader');
+    g.put('new@example.test', copyOf('later', TODAY + 3 * 24 * HOUR));
+    g.put('read@example.test', copyOf('readonly', TODAY - HOUR));
+    await connect();
+    await setLinks([{ googleCalendarId: 'new@example.test' }, { googleCalendarId: 'read@example.test' }]);
+    const same = (await all()).filter((o) => o.title === 'Made in Homewick');
+    expect(same).toHaveLength(3);
+    expect(same.filter((o) => o.id === made.id)).toHaveLength(1);
+  });
+
+  it('keeps what was there when a calendar’s repeats would take too long to work through', async () => {
+    await ready();
+    g.put(CAL, timed('g1', 'Dentist', '2026-07-01T10:00:00+01:00', '2026-07-01T10:30:00+01:00'));
+    await sync();
+    for (let i = 0; i < 40; i++) {
+      g.put(CAL, timed(`r${i}`, `Again ${i}`, `1900-01-01T10:${String(i).padStart(2, '0')}:00Z`, `1900-01-01T11:00:00Z`, { recurrence: ['RRULE:FREQ=DAILY;COUNT=99999'] }));
+    }
+    const status = await sync();
+    expect(status.links[0].lastError).toMatch(/more repeating events than Homewick can work through/);
+    expect((await all()).map((o) => o.title)).toEqual(['Dentist']);
+  }, 30_000);
+
+  it('leaves such a calendar for a day, unless someone presses Sync now', async () => {
+    await ready();
+    for (let i = 0; i < 40; i++) {
+      g.put(CAL, timed(`r${i}`, `Again ${i}`, `1900-01-01T10:${String(i).padStart(2, '0')}:00Z`, `1900-01-01T11:00:00Z`, { recurrence: ['RRULE:FREQ=DAILY;COUNT=99999'] }));
+    }
+    const listings = () => g.callsTo('GET', /\/events$/).length;
+    await engine().syncAll();
+    expect(listings()).toBe(1);
+    expect(store().links()[0].lastError).toMatch(/more repeating events than Homewick can work through/);
+    for (let hour = 1; hour <= 3; hour++) {
+      vi.setSystemTime(TODAY + hour * HOUR);
+      await engine().syncAll();
+    }
+    expect(listings()).toBe(1);
+    await sync();
+    expect(listings()).toBe(2);
+    vi.setSystemTime(TODAY + 28 * HOUR);
+    await engine().syncAll();
+    expect(listings()).toBe(3);
+
+    // Once it can be worked through again, it is synced as often as any other.
+    for (let i = 0; i < 40; i++) g.remove(CAL, `r${i}`);
+    await sync();
+    await engine().syncAll();
+    await engine().syncAll();
+    expect(listings()).toBe(6);
+  }, 60_000);
+
   it('removes a calendar’s events when it is unticked, leaving Google alone', async () => {
     await seeded();
     const status = await setLinks([{ googleCalendarId: CAL }]);
@@ -1758,6 +1916,90 @@ describe('disconnecting', () => {
   });
 });
 
+/* ─────────────────────── A grown-up who is made a child ─────────────────────── */
+
+describe('a grown-up made a child', () => {
+  const HOME = 'sam@example.test';
+  let sam: { member: { id: string }; cookie: string };
+
+  async function connected(): Promise<void> {
+    await configure();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    g.share(HOME, HOME, 'owner', true);
+    g.put(HOME, timed('s1', 'Sam at the dentist', '2026-07-01T10:00:00+01:00', '2026-07-01T10:30:00+01:00'));
+    await connect(as(sam.cookie), HOME);
+    await sendOn(as(sam.cookie));
+    await setLinks([{ googleCalendarId: HOME, pushTarget: true, pushFamilyEvents: true }], as(sam.cookie));
+    await create({ title: 'Family picnic', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [] });
+    expect(g.live(HOME).map((e) => e.summary).sort()).toEqual(['Family picnic', 'Sam at the dentist']);
+    g.calls.length = 0;
+  }
+  const makeChild = async () => {
+    const res = await t.api('PATCH', `/api/members/${sam.member.id}`, { role: 'child', parentPin: TEST_PIN });
+    expect(res.status).toBe(200);
+    await settle();
+  };
+  const rows = () => ['gcal_accounts', 'gcal_links', 'gcal_event_links', 'gcal_oauth_states'].map((table) => (t.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+  const notices = () => t.app.db.prepare("SELECT member_id AS member, body FROM notifications WHERE title = 'Google Calendar disconnected'").all() as { member: string; body: string }[];
+
+  it('has their connection ended at once, keeps the events, and they and the admins are told', async () => {
+    await connected();
+    const refreshToken = store().accountOf(sam.member.id)!.refreshToken;
+    await makeChild();
+    expect(rows()).toEqual([0, 0, 0, 0]);
+    expect(g.callsTo('POST', /oauth2\.googleapis\.com\/revoke$/).map((c) => c.form!.get('token'))).toEqual([refreshToken]);
+    expect((await all()).map((o) => [o.title, o.source])).toEqual([
+      ['Sam at the dentist', 'local'],
+      ['Family picnic', 'local'],
+    ]);
+
+    // Neither direction: a change at Google is not brought in, and a change here is not sent.
+    g.calls.length = 0;
+    g.put(HOME, { id: 's1', summary: 'Changed at Google' });
+    const [dentist] = await all();
+    expect((await t.api('PATCH', `/api/events/${dentist!.id}`, { title: 'Changed here' })).status).toBe(200);
+    await settle();
+    await engine().syncAll();
+    expect(g.calls).toHaveLength(0);
+    expect((await all()).map((o) => o.title)).toEqual(['Changed here', 'Family picnic']);
+    expect(g.live(HOME)).toHaveLength(2);
+
+    const told = notices();
+    expect(told.map((n) => n.member).sort()).toEqual([sam.member.id, t.admin.id].sort());
+    expect(told[0]!.body).toBe('Sam is now a child, so their Google Calendar was disconnected. Events already copied stay.');
+  });
+
+  it('ends a connection still held for a child at the next sync, before anything is sent or read', async () => {
+    await connected();
+    t.app.db.prepare("UPDATE members SET role = 'child' WHERE id = ?").run(sam.member.id);
+    // Any change to the family makes the list be read again.
+    await t.addMember({ name: 'Jo', role: 'adult' });
+    g.calls.length = 0;
+    await expect(engine().accessToken(store().accountOf(sam.member.id)!.id)).rejects.toThrow();
+    await engine().syncAll();
+    await settle();
+    expect(rows()).toEqual([0, 0, 0, 0]);
+    expect(g.calls.map((c) => c.path)).toEqual(['oauth2.googleapis.com/revoke']);
+  });
+
+  it('cannot finish a connection when the change lands while Google is answering', async () => {
+    await configure();
+    sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const { state } = await startConnect(as(sam.cookie));
+    g.once(
+      (c) => c.path === 'oauth2.googleapis.com/token',
+      async () => {
+        await makeChild();
+        return json(200, { access_token: 'fake-access-late', expires_in: 3600, refresh_token: 'fake-refresh-late', scope: g.nextScope, id_token: idToken(HOME) });
+      },
+    );
+    const res = await callback(`state=${state}&code=fake-code`);
+    expect(res.headers.location).toContain('google=error');
+    expect(store().accounts()).toEqual([]);
+    expect(g.callsTo('POST', /oauth2\.googleapis\.com\/revoke$/).map((c) => c.form!.get('token'))).toEqual(['fake-refresh-late']);
+  });
+});
+
 /* ───────────────────────────── Mapping, on its own ───────────────────────────── */
 
 describe('mapping', () => {
@@ -1767,6 +2009,18 @@ describe('mapping', () => {
     expect(plainText('Bring <b>boots</b><br>and a coat &amp; hat')).toBe('Bring boots\nand a coat & hat');
     expect(plainText('<ul><li>One</li><li>Two</li></ul>')).toBe('• One\n• Two\n');
     expect(plainText('Plain 2 < 3')).toBe('Plain 2 < 3');
+  });
+
+  it('reads very long, untidy descriptions quickly', () => {
+    const began = performance.now();
+    expect(plainText(`&amp;${'<'.repeat(100_000)}`)).toBe(`&${'<'.repeat(100_000)}`);
+    expect(plainText(`&amp;${'<a'.repeat(50_000)}`)).toBe(`&${'<a'.repeat(50_000)}`);
+    expect(plainText(`&amp;${' '.repeat(100_000)}x`)).toHaveLength(100_002);
+    for (let i = 0; i < 200; i++) {
+      const draft = fromGoogle({ id: `x${i}`, start: { date: '2026-07-01' }, description: `&amp;${'<'.repeat(8000)}${'long '.repeat(20_000)}` }, tz)!;
+      expect(draft.description).toHaveLength(5000);
+    }
+    expect(performance.now() - began).toBeLessThan(3000);
   });
 
   it('skips events it cannot place', () => {
@@ -1791,6 +2045,82 @@ describe('mapping', () => {
     const draft = fromGoogle({ ...timed('x', 'Club', '2026-06-02T09:00:00+01:00', '2026-06-02T10:00:00+01:00'), recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20260728T080000Z'] }, tz)!;
     expect(draft.rrule).toBe('FREQ=WEEKLY;UNTIL=20260728T090000Z');
     expect(toGoogle(draft, tz).recurrence).toEqual(['RRULE:FREQ=WEEKLY;UNTIL=20260728T080000Z']);
+  });
+});
+
+describe('many changed dates of one repeating event', () => {
+  it('saves the series once for all of them', async () => {
+    await ready();
+    g.put(CAL, timed('s', 'Practice', '2026-06-01T17:00:00+01:00', '2026-06-01T18:00:00+01:00', { recurrence: ['RRULE:FREQ=DAILY'] }));
+    await sync();
+    const [master] = await occurrences('2026-06-01', '2026-06-01');
+    t.app.db.exec(`CREATE TEMP TABLE saves (id TEXT); CREATE TEMP TRIGGER count_saves AFTER UPDATE ON calendar_events BEGIN INSERT INTO saves VALUES (new.id); END`);
+    for (let i = 0; i < 60; i++) {
+      const day = new Date(Date.UTC(2026, 5, 2 + i)).toISOString().slice(0, 10);
+      g.put(CAL, { id: `s_${i}`, status: 'cancelled', recurringEventId: 's', originalStartTime: { dateTime: `${day}T17:00:00+01:00` } });
+    }
+    await sync();
+    expect((t.app.db.prepare('SELECT COUNT(*) AS n FROM saves WHERE id = ?').get(master!.id) as { n: number }).n).toBe(1);
+    expect(await occurrences('2026-06-01', '2026-08-01')).toHaveLength(2);
+  });
+});
+
+describe('the same invitation on two linked calendars', () => {
+  const KIT = 'kit@example.test';
+  const invite = (id: string) => timed(id, 'School play', '2026-07-01T18:00:00+01:00', '2026-07-01T20:00:00+01:00', { iCalUID: 'play@example.test' });
+  let kit: Api;
+  let kitId: string;
+
+  beforeEach(async () => {
+    const child = await t.addMember({ name: 'Kit', role: 'child' });
+    kit = as(child.cookie);
+    kitId = child.member.id;
+    g.share('alex@example.test', KIT, 'owner');
+    await ready();
+    await setLinks([
+      { googleCalendarId: CAL, pushTarget: true, memberIds: [t.admin.id] },
+      { googleCalendarId: KIT, memberIds: [kitId] },
+    ]);
+  });
+
+  it('shows the child on the event without letting them change or delete it', async () => {
+    g.put(CAL, invite('mine'));
+    await sync();
+    g.put(KIT, invite('theirs'));
+    await sync();
+
+    const [event] = await all();
+    expect(event).toMatchObject({ source: 'local', memberIds: [t.admin.id, kitId], seeOnlyIds: [kitId] });
+    expect((await kit('PATCH', `/api/events/${event!.id}`, { title: 'Cancelled' })).status).toBe(403);
+    expect((await kit('DELETE', `/api/events/${event!.id}`)).status).toBe(403);
+
+    // A grown-up saving the event as it is changes nothing about that…
+    expect((await t.api('PATCH', `/api/events/${event!.id}`, { memberIds: [t.admin.id, kitId] })).status).toBe(200);
+    expect((await kit('DELETE', `/api/events/${event!.id}`)).status).toBe(403);
+    // …but one who takes the child off and adds them again has chosen to.
+    await t.api('PATCH', `/api/events/${event!.id}`, { memberIds: [t.admin.id] });
+    await t.api('PATCH', `/api/events/${event!.id}`, { memberIds: [t.admin.id, kitId] });
+    expect((await kit('PATCH', `/api/events/${event!.id}`, { title: 'School play (Kit)' })).status).toBe(200);
+    await settle();
+  });
+
+  it('does the same for an event made in Homewick and sent to Google', async () => {
+    const made = await create({ title: 'Family meal', start: '2026-07-02T18:00:00.000Z', end: '2026-07-02T19:00:00.000Z', memberIds: [t.admin.id] });
+    const [sent] = g.live(CAL);
+    g.put(KIT, { ...invite('copy'), iCalUID: sent!.iCalUID });
+    await sync();
+    expect((await all()).find((o) => o.id === made.id)).toMatchObject({ memberIds: [t.admin.id, kitId], seeOnlyIds: [kitId] });
+    expect((await kit('DELETE', `/api/events/${made.id}`)).status).toBe(403);
+  });
+
+  it('leaves a child who was already named able to change it', async () => {
+    g.put(KIT, invite('theirs'));
+    await sync();
+    g.put(CAL, invite('mine'));
+    await sync();
+    const [event] = await all();
+    expect(event!.memberIds).toEqual([kitId, t.admin.id]);
+    expect(event!.seeOnlyIds).toEqual([t.admin.id]);
   });
 });
 

@@ -37,7 +37,7 @@ import type {
   OfferPrefs,
   OfferPriceCheck,
 } from '@homewick/shared';
-import { addDays, badRequest, forbidden, isIsoDate, localDate, newId, notFound, nowIso, parse } from '../../../core/util.js';
+import { addDays, badRequest, forbidden, isRealDay, localDate, newId, notFound, nowIso, parse } from '../../../core/util.js';
 import { safeRequest, UnsafeUrlError, parsePublicUrl } from '../safeFetch.js';
 import { hash, normaliseKey, truncate } from '../text.js';
 import type { SourceRunner } from '../sources/runner.js';
@@ -61,7 +61,7 @@ const OFFER_KINDS = [
 const MEMBERSHIP_TYPES = ['discount-card', 'attraction-pass', 'loyalty', 'subscription', 'other'] as const;
 
 const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
-const isoDate = z.string().refine(isIsoDate, 'Must be a date (YYYY-MM-DD)');
+const isoDate = z.string().refine(isRealDay, 'Must be a date (YYYY-MM-DD)');
 const optDate = z.preprocess((v) => (v === '' ? null : v), isoDate.nullable().optional());
 const money = z.number().min(0).max(100_000).nullable().optional();
 
@@ -312,8 +312,8 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   app.get('/api/discover/offers/calendar', async (req): Promise<OfferCalendarItem[]> => {
     const q = req.query as { from?: string; to?: string; layers?: string };
     if (forChild(viewerOf(req))) return [];
-    const from = q.from && isIsoDate(q.from) ? q.from : today();
-    const to = q.to && isIsoDate(q.to) ? q.to : addDays(from, 60);
+    const from = q.from && isRealDay(q.from) ? q.from : today();
+    const to = q.to && isRealDay(q.to) ? q.to : addDays(from, 60);
     if (to < from || to > addDays(from, 400)) throw badRequest('from and to must be dates, at most about a year apart');
     const asked = (q.layers ?? '').split(',').filter(Boolean);
     const layers = asked.length
