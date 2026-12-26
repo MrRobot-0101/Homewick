@@ -191,6 +191,14 @@ class Household {
       'sh', '-c', `node --import tsx src/cli.ts restore /backups/${name} && chown -R node:node /data`,
     ]);
     await this.start(image);
+    await this.signInAgain();
+  }
+
+  /** A restore signs everyone out, on devices that are still trusted: check that, then sign in again with the PIN. */
+  async signInAgain() {
+    const { members, session } = await this.api('GET', '/api/auth/status');
+    if (session) throw new Error('The restore did not sign everyone out');
+    await this.api('POST', '/api/auth/login', { memberId: members[0].id, pin: PIN });
   }
 
   /** Put a backup back from Settings: Homewick stops, Docker starts it again as compose.yaml says, and it restores as it starts. */
@@ -199,9 +207,7 @@ class Household {
     await this.api('POST', '/api/admin/backups/restore', { name, parentPin: PIN });
     await until('Docker to start Homewick again', async () => docker(['inspect', '--format', '{{.RestartCount}}', this.id]) !== '0');
     await this.ready(image);
-    // Everyone is signed out, on devices that are still trusted.
-    const { members } = await this.api('GET', '/api/auth/status');
-    await this.api('POST', '/api/auth/login', { memberId: members[0].id, pin: PIN });
+    await this.signInAgain();
     const { homeRestore } = await this.api('GET', '/api/admin/backups');
     if (homeRestore.lastRestore?.state !== 'restored') throw new Error(`The restore from Settings did not work: ${homeRestore.lastRestore?.message}`);
     if ((await this.api('GET', '/api/lists')).some((l) => l.id === id)) throw new Error('A list made after the backup is still there');
