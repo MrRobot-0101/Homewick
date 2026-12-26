@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { draftFromEmail } from './offers/email.js';
+import { draftFromEmail, linksFromText, providerFrom, restrictionsIn } from './offers/email.js';
 import { draftFromPage } from './offers/link.js';
 import { pageText } from './offers/prices.js';
 import { jsonLdObjects, metaContent } from './sources/events/jsonld.js';
-import { firstImageSrc, htmlToText, scriptBodies, unwrapCdata } from './text.js';
+import { firstImageSrc, htmlToText, scriptBodies, truncate, unwrapCdata } from './text.js';
 
 /**
  * Text from feeds, pages and pasted emails is cleaned with patterns that must take time in proportion to
@@ -60,6 +60,29 @@ describe('cleaning remote text takes time in proportion to its size', () => {
     }
   });
 
+  it('finds addresses in plain text quickly, however long the runs of spaces or dots', () => {
+    for (const gap of [' ', '\n', ':', ' \n']) {
+      expect(timed(() => linksFromText(`Book here${gap.repeat(30_000)}x`))).toBeLessThan(LIMIT_MS);
+      expect(timed(() => linksFromText(`Book here${gap.repeat(30_000)}https://example.org/x`))).toBeLessThan(LIMIT_MS);
+    }
+    expect(timed(() => linksFromText(`https://a${'.'.repeat(100_000)}x`))).toBeLessThan(LIMIT_MS);
+    const email = `Offer${' '.repeat(200_000)}https://example.org/book`;
+    expect(timed(() => draftFromEmail(email, { timezone: 'Europe/London', today: '2026-06-01' }))).toBeLessThan(LIMIT_MS);
+  });
+
+  it('reads the sender, the conditions and a shortened line quickly', () => {
+    expect(timed(() => providerFrom(`a${' '.repeat(100_000)}b`))).toBeLessThan(LIMIT_MS);
+    const conditions = Array.from({ length: 100_000 }, (_, i) => `Excludes day ${i}.`).join(' ');
+    expect(timed(() => restrictionsIn(conditions))).toBeLessThan(LIMIT_MS);
+    expect(timed(() => truncate(`${'.'.repeat(80_000)}ab`, 80_001))).toBeLessThan(LIMIT_MS);
+  });
+
+  it('does not split an email on a part divider far longer than the mail standard allows', () => {
+    const divider = `${'-'.repeat(10_000)}x${'-'.repeat(10_000)}`;
+    const email = `Subject: Offer\nContent-Type: multipart/mixed; boundary="${divider}"\n\n${'-'.repeat(2_000_000)}`;
+    expect(timed(() => draftFromEmail(email, { timezone: 'Europe/London', today: '2026-06-01' }))).toBeLessThan(LIMIT_MS);
+  });
+
   it('cuts a field before cleaning it', () => {
     const text = htmlToText(`${'a '.repeat(150_000)}END`);
     expect(text.endsWith('END')).toBe(false);
@@ -73,6 +96,31 @@ describe('what the cleaning leaves is unchanged', () => {
     expect(htmlToText('&lt;p&gt;Escaped &lt;b&gt;markup&lt;/b&gt;&lt;/p&gt;')).toBe('Escaped markup');
     expect(htmlToText('Plain<br/>text<style>p{color:red}</style> here')).toBe('Plain text here');
     expect(htmlToText('<SCRIPT type="x">bad()</SCRIPT>ok')).toBe('ok');
+  });
+
+  it('labels each address with the words just before it, across line breaks and spacing', () => {
+    expect(linksFromText('Book now: https://example.org/book.\nOr <https://example.org/more>, today')).toEqual([
+      { url: 'https://example.org/book', text: 'Book now:' },
+      { url: 'https://example.org/more', text: 'Or' },
+    ]);
+    expect(linksFromText(`Claim your place:\n\n${' '.repeat(120)}https://example.org/claim;`)).toEqual([{ url: 'https://example.org/claim', text: 'Claim your place:' }]);
+    expect(linksFromText(`Hello there${'\n'.repeat(3)}Unsubscribe https://example.org/stop`)).toEqual([{ url: 'https://example.org/stop', text: 'Unsubscribe' }]);
+    expect(linksFromText('no address here: http:// nothing')).toEqual([]);
+  });
+
+  it('takes the sender name from before the address, else the domain', () => {
+    expect(providerFrom('"Example Club" <news@club.example>')).toBe('Example Club');
+    expect(providerFrom('Example Club<news@club.example>')).toBe('Example Club');
+    expect(providerFrom('<news@club.example>')).toBe('club.example');
+    expect(providerFrom('news@mail.club.example')).toBe('club.example');
+  });
+
+  it('keeps each condition once, in order, up to the length limit', () => {
+    expect(restrictionsIn('Terms apply to all. Excludes Sundays. Terms apply to all.')).toBe('Terms apply to all. Excludes Sundays.');
+    const many = restrictionsIn(Array.from({ length: 200 }, (_, i) => `Excludes day ${i}.`).join(' '));
+    expect(many.length).toBeLessThanOrEqual(600);
+    expect(many.startsWith('Excludes day 0. Excludes day 1.')).toBe(true);
+    expect(many.endsWith('…')).toBe(true);
   });
 
   it('leaves text after an unclosed block alone', () => {

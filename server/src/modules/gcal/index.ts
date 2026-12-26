@@ -56,6 +56,11 @@ const mod: HomewickModule = {
     calendar.onLocalChange((changes) => state.engine.noteLocalChanges(changes));
     registerRoutes(app, state, calendar.store);
 
+    // A grown-up made a child: their connection stops at once, in both directions.
+    app.services.members?.onRoleChanged?.((memberId, { to }) => {
+      if (to === 'child') state.engine.endForChild(memberId);
+    });
+
     // A member about to be removed: tell Google to forget their token while it can still be read (the row and the
     // tokens go with the member). Best effort, never waited for: removing someone never depends on Google.
     app.services.members?.beforeRemoved?.((memberId) => {

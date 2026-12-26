@@ -5,6 +5,7 @@ import { format, isSameDay, isToday, isYesterday } from 'date-fns';
 import { BellRing, CalendarDays, Check, ChevronRight, CircleAlert, ExternalLink, ListChecks, RotateCcw, ShieldCheck, Sparkles, SprayCan, X, type LucideIcon } from 'lucide-react';
 import type { AssistantAction, ChatMessage } from '@homewick/shared';
 import { Button } from '../../ui';
+import { safeHref } from '../../lib/safeLink';
 import { Ember } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
 import { PickCard } from './PickCard';
@@ -27,7 +28,7 @@ function ActionChip({ action }: { action: AssistantAction }) {
   const external = /^https?:\/\//i.test(url);
   // A link into an area that has since been switched off would only lead to "not available": show it as plain text.
   const target = url.startsWith('/') ? moduleOfPath(url) : null;
-  const internal = !external && url.startsWith('/') && !url.startsWith('//') && !(target && !enabled(target));
+  const internal = !external && url.startsWith('/') && safeHref(url, '') === url && !(target && !enabled(target));
   const body = (
     <>
       <span className="ember-action__icon">

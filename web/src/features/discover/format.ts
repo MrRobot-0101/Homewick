@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, getDay, isValid, parseISO } from 'date-fns';
 import type { DealKind, IsoDate, NearbyEventCategory, SuggestionAudience, SuggestionKind } from '@homewick/shared';
+import { formatStored } from '../../lib/storedDate';
 
 /* ───────── Dates ───────── */
 
@@ -14,7 +15,7 @@ export function shortDay(date: IsoDate, today: IsoDate = toIso(new Date())): str
   const diff = differenceInCalendarDays(parseISO(date), parseISO(today));
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Tomorrow';
-  return format(parseISO(date), 'EEE d MMM');
+  return formatStored(date, 'EEE d MMM');
 }
 
 export type RangeKey = 'weekend' | 'week' | 'month' | 'custom';

@@ -13,7 +13,7 @@ import type { Actor } from '../../core/types.js';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { dateInYear, daysBetween, isRealDate, nextYearly, possessive, tidyReminders, yearOf, yearsOn } from './dates.js';
 import type { BudgetRow } from './gifts.js';
-import { nameOf, type NoteRow, type NoteStore } from './notes.js';
+import { nameOf, writtenWhileOn, type NoteRow, type NoteStore } from './notes.js';
 import { activity, occasionLink, occasionRef, toTrash, type TrashRegistration } from './platform.js';
 import { jsonNumbers, jsonStrings, todayFor, viewerOf } from './state.js';
 
@@ -309,6 +309,11 @@ export interface OccasionRouteDeps {
   notes: NoteStore;
   snapshotLinks(occasionId: ID): { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] };
   restoreLinks(occasionId: ID, links: { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] }): void;
+  keepBudgetFrom(occasionId: ID, ids: ID[]): void;
+  /** Whether there is an overall budget, set while this person was on the occasion, that is kept from them. */
+  budgetKeptFor(occasionId: ID, memberId: ID): boolean;
+  /** People are about to be put on the occasion: record who was on it on overall budgets that do not say yet. */
+  noteBudgetPeople(occasionId: ID, on: ID[]): void;
 }
 
 interface OccasionSnapshot {
@@ -466,13 +471,19 @@ export function registerOccasionRoutes(app: FastifyInstance, deps: OccasionRoute
     return deps.view(made, req);
   });
 
+  /** A note somebody else wrote, or an overall budget, from while this person was on the occasion. */
+  const somethingKept = (id: ID, me: ID): boolean =>
+    notes.rowsFor(id).some((n) => n.created_by !== me && writtenWhileOn(n, me) && !(n.visibility === 'adults-except' && jsonStrings(n.about_ids).includes(me))) ||
+    deps.budgetKeptFor(id, me);
+
   app.patch('/api/occasions/:id', { config: { adult: true } }, async (req): Promise<OccasionView> => {
     const id = (req.params as { id: string }).id;
     const current = store.require(id);
     const patch = parse(occasionPatch, req.body);
     // The notes are kept from whoever the occasion is about: they never see them, so they cannot change them either.
     const me = req.auth?.memberId ?? null;
-    if (me && !current.forEveryone && current.memberIds.includes(me)) delete patch.notes;
+    const aboutMe = !!me && !current.forEveryone && current.memberIds.includes(me);
+    if (aboutMe) delete patch.notes;
 
     if (current.builtIn) {
       const blocked = (['title', 'date', 'yearKnown', 'dateRule', 'repeat', 'icon', 'memberIds', 'personIds'] as const).filter((k) => patch[k] !== undefined);
@@ -505,6 +516,9 @@ export function registerOccasionRoutes(app: FastifyInstance, deps: OccasionRoute
     // Who it is about: only a change to the people decides afresh whether it is about everyone.
     const memberIds = patch.memberIds === undefined ? current.memberIds : checkMembers(patch.memberIds);
     const personIds = patch.personIds === undefined ? current.personIds : checkPeople(patch.personIds);
+    // (Taking yourself off is also the only way to make it about everyone while you are on it.) You may, when nothing
+    // is kept from you by being on it.
+    if (aboutMe && !memberIds.includes(me) && somethingKept(id, me)) throw badRequest('This one is about you, so someone else has to take you off it');
     const same = (a: ID[], b: ID[]) => a.length === b.length && a.every((id) => b.includes(id));
     const peopleChanged = !same(memberIds, current.memberIds) || !same(personIds, current.personIds);
     q.updateItem.run({
@@ -521,8 +535,20 @@ export function registerOccasionRoutes(app: FastifyInstance, deps: OccasionRoute
       remind_days_before: patch.remindDaysBefore === undefined ? row.remind_days_before : JSON.stringify(tidyReminders(patch.remindDaysBefore)),
       notes: row.notes,
     });
-    if (patch.notes !== undefined) notes.setMain(current, patch.notes, viewerOf(req));
     const after = store.require(id);
+    // What was written before anyone new is put on was not written while they were on it.
+    if (!after.forEveryone && after.memberIds.some((m) => current.forEveryone || !current.memberIds.includes(m))) {
+      const were = current.forEveryone ? [] : current.memberIds;
+      notes.noteWhoWasOn(id, were);
+      deps.noteBudgetPeople(id, were);
+    }
+    if (patch.notes !== undefined) notes.setMain(current, patch.notes, viewerOf(req), after.forEveryone ? [] : after.memberIds);
+    // Whoever it is no longer about still does not get the notes or the overall budget written while they were on it.
+    if (!current.forEveryone) {
+      const takenOff = current.memberIds.filter((m) => after.forEveryone || !after.memberIds.includes(m));
+      notes.keepFrom(id, takenOff);
+      deps.keepBudgetFrom(id, takenOff);
+    }
     const changes: { field: string; from: string | null; to: string | null }[] = [];
     if (after.title !== current.title) changes.push({ field: 'Name', from: current.title, to: after.title });
     if (after.date !== current.date || after.dateRule !== current.dateRule) changes.push({ field: 'Date', from: current.nextDate, to: after.nextDate });

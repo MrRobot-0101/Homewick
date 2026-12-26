@@ -778,7 +778,8 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
         const kinds = [...new Set(all.map((m) => METER_LABEL[m.kind].toLowerCase()))];
         // Nothing to read before the first meter was added here.
         const since = all.map((m) => m.createdAt.slice(0, 10)).sort()[0];
-        for (let month = from.slice(0, 7); month <= to.slice(0, 7); month = nextMonth(month)) {
+        // At most MAX_AGENDA_MONTHS months are walked.
+        for (let month = from.slice(0, 7), walked = 0; month <= to.slice(0, 7) && walked < MAX_AGENDA_MONTHS; month = nextMonth(month), walked++) {
           const date = meterReminderDate(month, s.meterReminderDay);
           if (!inRange(date, from, to) || date < since) continue;
           if (!meterReadingsWanted(all.map((m) => m.readings.map((r) => r.date)), date)) continue;
@@ -825,6 +826,9 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
 
   return { utilities, meters, agenda, costs };
 }
+
+/** More months than the longest stretch of agenda anyone can ask for (800 days). */
+const MAX_AGENDA_MONTHS = 36;
 
 /** How close to the reminder a reading still counts as "just done". */
 export const METER_RECENT_DAYS = 10;

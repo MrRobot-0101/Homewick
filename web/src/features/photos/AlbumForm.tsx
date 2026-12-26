@@ -6,6 +6,7 @@ import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, Field, Modal, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCreateAlbum, useUpdateAlbum } from './data';
+import { pathId } from '../../lib/apiPath';
 
 interface EventOption {
   id: ID;
@@ -56,6 +57,16 @@ function useLinkableEvents(enabled: boolean) {
   }, [q.data, q.isError, now]);
 }
 
+/** What the form changed, compared with the album as it was when the form opened. */
+function changedSince(opened: Album, input: AlbumInput): Partial<AlbumInput> {
+  const patch: Partial<AlbumInput> = { ...input };
+  if (patch.title === opened.title.trim()) delete patch.title;
+  if (patch.description === opened.description.trim()) delete patch.description;
+  if (patch.date === opened.date) delete patch.date;
+  if (patch.eventId === opened.eventId) delete patch.eventId;
+  return patch;
+}
+
 /** Create a new album, or edit an existing one when `album` is given. */
 export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; onClose: () => void; album?: Album; onSaved?: (album: Album) => void }) {
   const editing = Boolean(album);
@@ -68,6 +79,8 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
   const [showError, setShowError] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
   const [keepLocation, setKeepLocation] = useState(false);
+  /** The album as the form opened it: it may be changed somewhere else while the form is open. */
+  const [opened, setOpened] = useState(album);
   const { me, isAdult, isAdmin } = useAuth();
   // Privacy is the owner's choice: whoever is making it, or the grown-up who made it (an admin once they
   // have left). A private album is only ever seen by its owner, so seeing one means owning it.
@@ -81,6 +94,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
   // Reset the form each time it opens.
   useEffect(() => {
     if (!open) return;
+    setOpened(album);
     setTitle(album?.title ?? '');
     setDate(album ? (album.date ?? '') : today());
     setDescription(album?.description ?? '');
@@ -99,7 +113,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
   const linkedOutside = Boolean(album?.eventId) && !known.some((e) => e.id === album?.eventId);
   const linked = useQuery({
     queryKey: ['events', 'one', album?.eventId],
-    queryFn: () => api.get<CalendarEvent>(`/api/events/${album?.eventId}`),
+    queryFn: () => api.get<CalendarEvent>(`/api/events/${pathId(album?.eventId)}`),
     enabled: open && linkedOutside,
     retry: false,
   });
@@ -120,12 +134,12 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
       return;
     }
     const input: AlbumInput = { title: cleanTitle, description: description.trim(), date: date || null, eventId: eventId || null };
-    // Only send the privacy settings when they change, so editing someone else's album never touches them.
-    if (owner && isPrivate !== Boolean(album?.private)) input.private = isPrivate;
-    if (owner && isPrivate && keepLocation !== Boolean(album?.keepLocation)) input.keepLocation = keepLocation;
+    // Only send the privacy settings when they are changed here, so saving something else never touches them.
+    if (owner && isPrivate !== Boolean(opened?.private)) input.private = isPrivate;
+    if (owner && isPrivate && keepLocation !== Boolean(opened?.keepLocation)) input.keepLocation = keepLocation;
     try {
       if (album) {
-        const saved = await update.mutateAsync({ album, patch: input });
+        const saved = await update.mutateAsync({ album, patch: changedSince(opened ?? album, input) });
         toast('Album updated', 'success');
         onSaved?.(saved);
       } else {
@@ -227,7 +241,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
                 checked={keepLocation}
                 onChange={setKeepLocation}
                 label="Keep where photos were taken"
-                description="Downloaded originals keep their location. Shared albums never do."
+                description="Originals of photos you added keep their location when you download them. Shared albums never do."
               />
             )}
           </details>

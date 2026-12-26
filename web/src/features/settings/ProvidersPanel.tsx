@@ -6,6 +6,7 @@ import { LoadingBlock, Switch, confirmDialog, toast, toastError } from '../../ui
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
 import { safeHref } from '../../lib/safeLink';
+import { pathId } from '../../lib/apiPath';
 
 export const providersQueryKey = ['settings', 'providers'] as const;
 
@@ -61,7 +62,7 @@ export function ProvidersPanel() {
   const q = useProviders();
   const qc = useQueryClient();
   const toggle = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch<ProviderInfo>(`/api/admin/providers/${encodeURIComponent(id)}`, { enabled }),
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch<ProviderInfo>(`/api/admin/providers/${pathId(id)}`, { enabled }),
     onSuccess: (p) => {
       qc.setQueryData<ProvidersOverview>(providersQueryKey, (old) => (old ? { ...old, providers: old.providers.map((x) => (x.id === p.id ? p : x)) } : old));
       qc.invalidateQueries({ queryKey: ['settings', 'integrations-health'] });

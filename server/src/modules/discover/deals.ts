@@ -2,7 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { Deal, DealKind, IsoDateTime } from '@homewick/shared';
 import { zonedToUtc } from '../../core/util.js';
 import { safeFetchText } from './safeFetch.js';
-import { decodeEntities, firstImageSrc, hash, htmlToText, truncate } from './text.js';
+import { decodeEntities, firstImageSrc, hash, htmlToText, MAX_URL_LENGTH, truncate } from './text.js';
 
 /* ───────────────────────────── Price parsing ───────────────────────────── */
 
@@ -34,7 +34,8 @@ const SAVING_AFTER = /^\s*(?:off\b|discount\b|saving\b|voucher\b|credit\b|deposi
  */
 export function parsePrice(text: string, defaultCurrency = 'GBP'): ParsedPrice {
   const mentions: Mention[] = [];
-  const re = /(?:([£€$])\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?|\b(GBP|EUR|USD)\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?|\b(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s?(GBP|EUR|USD)\b)(?![\d%])/g;
+  // The number of ",000" groups is limited so that a very long run of them is still read in one pass.
+  const re = /(?:([£€$])\s?(\d{1,3}(?:,\d{3}){1,6}|\d+)(\.\d{1,2})?|\b(GBP|EUR|USD)\s?(\d{1,3}(?:,\d{3}){1,6}|\d+)(\.\d{1,2})?|\b(\d{1,3}(?:,\d{3}){1,6}|\d+)(\.\d{1,2})?\s?(GBP|EUR|USD)\b)(?![\d%])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const symbol = m[1];
@@ -216,7 +217,8 @@ function absoluteHttpUrl(candidate: string, base: string): string | null {
   if (!value) return null;
   try {
     const url = new URL(value, base || undefined);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+    const out = url.toString();
+    return (url.protocol === 'http:' || url.protocol === 'https:') && out.length <= MAX_URL_LENGTH ? out : null;
   } catch {
     return null;
   }
@@ -293,8 +295,12 @@ function expiryFromText(text: string, timezone: string, published: Date | null):
 const NOT_A_PLACE =
   /^(?:the\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|spring|summer|autumn|winter|christmas|easter|half[- ]term|style|time|store|stock|advance|person|total|full|uk)\b/i;
 
+/** Titles are cut to this length before a place is looked for. Real titles are far shorter. */
+const PLACE_TITLE_CHARS = 500;
+
 /** A place name from "… in Bath", "… at The Ivy, Bristol" style titles. Empty when nothing convincing is found. */
-export function locationFromTitle(title: string): string {
+export function locationFromTitle(fullTitle: string): string {
+  const title = fullTitle.slice(0, PLACE_TITLE_CHARS);
   const m = /\b(?:in|at|near)\s+((?:(?:the|The)\s+)?[A-Z][\w'’&.-]*(?:(?:\s+|,\s+)(?:[A-Z][\w'’&.-]*|upon|on|under|in|le|de|of|the|by|and))*)/.exec(title);
   if (!m) return '';
   const place = m[1]

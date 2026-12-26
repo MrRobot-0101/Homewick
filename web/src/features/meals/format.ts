@@ -1,5 +1,6 @@
 import { addDays, format, isSameMonth, parseISO, startOfWeek } from 'date-fns';
 import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, RecipeIngredient, ShopSection, StorePlace } from '@homewick/shared';
+import { formatStored } from '../../lib/storedDate';
 
 /* ───────── Dates ───────── */
 
@@ -15,12 +16,12 @@ export function weekLabel(weekStart: IsoDate): string {
   const to = addDays(from, 6);
   return isSameMonth(from, to) ? `${format(from, 'd')} – ${format(to, 'd MMMM')}` : `${format(from, 'd MMM')} – ${format(to, 'd MMM')}`;
 }
-export const dayName = (day: IsoDate): string => format(parseISO(day), 'EEEE');
-export const shortDay = (day: IsoDate): string => format(parseISO(day), 'EEE d');
-export const niceDate = (day: IsoDate): string => format(parseISO(day), 'EEE d MMM');
-export const longDate = (day: IsoDate): string => format(parseISO(day), 'd MMMM yyyy');
+export const dayName = (day: IsoDate): string => formatStored(day, 'EEEE');
+export const shortDay = (day: IsoDate): string => formatStored(day, 'EEE d');
+export const niceDate = (day: IsoDate): string => formatStored(day, 'EEE d MMM');
+export const longDate = (day: IsoDate): string => formatStored(day, 'd MMMM yyyy');
 /** "Saturday 19 December". */
-export const dayAndDate = (day: IsoDate): string => format(parseISO(day), 'EEEE d MMMM');
+export const dayAndDate = (day: IsoDate): string => formatStored(day, 'EEEE d MMMM');
 /** "Saturday 19 to Friday 25 December" / "Saturday 26 December to Friday 1 January". */
 export function daysText(from: IsoDate, to: IsoDate): string {
   const a = parseISO(from);

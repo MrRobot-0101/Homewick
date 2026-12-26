@@ -272,6 +272,36 @@ describe('local events routes', () => {
     expect((await get(url)).statusCode).toBe(404);
   });
 
+  it('replaces the household links when an admin is removed or stops being one, and tells the others', async () => {
+    const kim = await t.addMember({ name: 'Kim', role: 'admin' });
+    const lee = await t.addMember({ name: 'Lee', role: 'admin' });
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const path = async () => ((await t.api('GET', '/api/discover/feeds')).body.household[0].url as string).replace(/^https?:\/\/[^/]+/, '');
+    const theirs = 'K'.repeat(32);
+    t.app.db.prepare(`INSERT INTO discover_feed_tokens (token, kind, member_id, created_at) VALUES (?, 'member', ?, ?)`).run(theirs, kim.member.id, new Date().toISOString());
+
+    const first = await path();
+    // A grown-up who was never an admin changes nothing.
+    expect((await t.api('DELETE', `/api/members/${jo.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(await path()).toBe(first);
+
+    expect((await t.api('DELETE', `/api/members/${kim.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await get(first)).statusCode).toBe(404);
+    expect((await get(`/ical/discover/${theirs}/me.ics`)).statusCode).toBe(404);
+    const second = await path();
+    expect((await get(second)).statusCode).toBe(200);
+
+    expect((await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'adult', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await get(second)).statusCode).toBe(404);
+    await vi.waitFor(async () => expect(JSON.stringify((await t.api('GET', '/api/notifications')).body)).toContain('Discover calendar links changed'));
+
+    // Switched off stays off.
+    await t.api('DELETE', '/api/discover/feeds/household', { parentPin: TEST_PIN });
+    await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'admin', parentPin: TEST_PIN });
+    await t.api('PATCH', `/api/members/${lee.member.id}`, { role: 'adult', parentPin: TEST_PIN });
+    expect((await t.api('GET', '/api/discover/feeds')).body.householdOff).toBe(true);
+  });
+
   it('only admins see or change feed links; an admin can switch off anyone’s personal link', async () => {
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const asJo = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => t.app.inject({ method, url, headers: { cookie: jo.cookie }, ...(payload ? { payload } : {}) });

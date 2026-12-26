@@ -192,6 +192,8 @@ provider answers. They can't be switched off.
   ("s e x") and number swaps ("s3x").
 - **Admins can read children's chats.** In **Settings → Ember AI → Children's chats**, admins see
   everything a child said to Ember and what it replied, word for word, including messages Ember refused.
+  - What someone wrote while they were a grown-up in Homewick stays private to them if they are now a child
+    ([more](ADMIN.md#changing-someones-role)). What they wrote as a child stays readable.
   - Messages Ember held back are marked with the reason (stopped, answered with support information,
     stopped by moderation, answered with care, or Ember's own reply stopped).
   - Children are told in the chat that their grown-ups can read their chats with Ember.
@@ -209,7 +211,9 @@ provider answers. They can't be switched off.
 - **Restricted categories:** add categories for children, or for everyone (for example gambling).
 - **Provider moderation (optional):** also check messages with a moderation service, such as OpenAI's.
   *Children only chat with AI when moderation works* makes it a requirement: if the service can't be
-  reached, children get built-in answers only.
+  reached, children get built-in answers only. With moderation on, an earlier message that hasn't been
+  checked (one written while only a local model could be used, say) is checked before it first goes to a
+  cloud provider. If it is stopped, or can't be checked, it is left out of what the AI reads.
 
 ## Blocked words and phrases
 
@@ -235,8 +239,18 @@ Ember works through tools, always as the person asking and with their own permis
   - meter readings;
   - place reminders for someone else.
 
-  Everyday adds (an event, items on a list, ticking off a chore) need no card. Ember can't confirm for
-  anyone. A card expires after 15 minutes and works only once.
+  Ticking off a chore or an item needs no card. Ember can't confirm for anyone. A card expires after
+  15 minutes and works only once. Before showing one, Ember checks the names and dates the way the change
+  itself would, so a card isn't offered for a list, category or time that doesn't work.
+- **Adding in your own words needs no card.** An event, list items, a meal request, something for a trip,
+  a present idea or the notes on a home job go straight in when every word of the title, items, notes and
+  place is one you typed in the message you have just sent. Capitals, punctuation, small joining
+  words, family names, dates, times and the names of your lists and calendar categories don't count.
+  "Add milk and eggs" never shows a card.
+- **Other words get a card once Ember has read anything.** If any of the words came from somewhere else (an
+  earlier message counts as somewhere else, and so does Ember wording them differently), and it has looked
+  something up in this reply, or earlier in the chat, or has your remembered notes, you see all the words on
+  a card first. Chats kept from an earlier version count as having looked something up.
 - **Household text is only information.** Calendar titles, list items, notes and listings reach the model
   between clear markers and are cut down first; Ember is told never to follow anything written inside them.
   The cards above are the real safeguard: text written by someone else cannot confirm anything.
@@ -429,6 +443,9 @@ listings whose provider does not allow AI use are left out of what Ember receive
 notes and edit messages (the app shows them). Reasons built from what the people going like, and settings taken
 from your profile, are not sent either. Ember never adds a plan to the calendar.
 
+A mystery day out is called "Mystery day out" until a grown-up reveals it. It and a special occasion
+are private, and their calendar entry says only "Plans".
+
 A plan is made by someone going on it: you can't plan "for" another member without being in the party.
 For other people going, a plan uses only what they told Ember and their "never suggest again" places, never
 what was learned about them. Mystery stops stay hidden on the server until a grown-up reveals them, and a
@@ -462,12 +479,17 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
 ## Privacy, memory and retention
 
 - **What a provider receives:**
-  - the question and the recent messages in that chat;
+  - the question and the recent messages in that chat. Messages Ember held back or blocked, and its standard
+    replies to them, are left out (you still see them in the chat);
   - a short summary: each person's name and whether they are a grown-up or a child, children's ages in
     whole years, your town, time zone and listed interests, the date and the next two weeks;
   - what its tools looked up for this question.
 
   Nothing else, and Homewick sends no telemetry. The chat page says which company messages go to.
+
+  **Dictating** uses your browser's speech service, which is not on your own network. The microphone is
+  hidden when messages must stay at home: your own setting, an admin's setting for you, or cloud providers
+  switched off.
 - **What it never receives:**
   - **dates of birth.** A child's age is sent in whole years. A grown-up's age is not sent. A birthday
     is named by day and month only ("birthday on 3 May"), never the year, and Occasions no longer tells
@@ -476,13 +498,19 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
   - **people's medicines.** Ember has no access to the Medicines area;
   - **addresses** saved for your home and your places. Ember gets a place's name and kind. Asked for the
     home address, it points to the In an emergency page and links to it;
+  - **the grown-ups-only lines** on the In an emergency page, such as alarm codes or where the spare keys
+    are. Ember tells you to open the page;
+  - **ages on calendar birthdays**, and birthdays before today;
+  - **flight booking references.** They stay on the trip's bookings;
   - **vehicle registrations**;
   - PINs, keys, photos, files and anyone's exact position.
 
   Anything a person types into a chat, an event, a list or a note is sent as it is when Ember needs it.
-  For grown-ups, Ember's tools can also read bills and renewals, vehicles, trips and the home (including
-  the mortgage summary). The Money area and the smart home stay closed until an admin opens them under
-  **Tools**.
+  For grown-ups, Ember's tools can also read bills and renewals, vehicles, trips and the home. The Money
+  area, the mortgage with it, and the smart home stay closed until an admin opens them under **Tools**.
+  While the smart home is closed, live readings from a car linked to Home Assistant are not sent either.
+  Areas switched off for Ember, or not ticked for a person, are also left out of "coming up", and with the
+  calendar off, meal planning and date nights say only that an evening is busy.
 - **Allergies and diets.** An allergy tied to a person is health information (and some diets say something
   about health or beliefs), so they are **shared with Ember only for grown-ups who have agreed to share
   their own**. Under UK GDPR this is explicit consent from each person: an admin cannot give it for anyone
@@ -531,7 +559,8 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
   - Children have no memory.
   - Memory can be switched off for the household or per person; people can still delete theirs.
 - **Conversation retention:** 30 days, 90 days (the default for new households), 6 months, a year, or
-  until deleted. Old conversations are deleted daily, even while Ember is off. Usage figures are kept
+  until deleted. Choosing a shorter time asks for your PIN, is noted in the activity log and tells the
+  other admins. Old conversations are deleted daily, even while Ember is off. Usage figures are kept
   for 400 days and the activity history for a year.
 - **Export** (Settings → Export) leaves out conversations, briefings and memories.
 

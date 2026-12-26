@@ -73,4 +73,14 @@ export const medicineMigrations: Migration[] = [
       CREATE INDEX medicines_doses_by_date ON medicines_doses (date);
     `,
   },
+  {
+    // Someone who had medicines as a grown-up and has been made a child: those stay as private as before.
+    id: 'medicines-002-kept-private',
+    sql: `ALTER TABLE medicines_people ADD COLUMN kept_private INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    // A column only: when the person last let every grown-up see what had been private to them.
+    id: 'medicines-003-released',
+    sql: `ALTER TABLE medicines_people ADD COLUMN released_at TEXT;`,
+  },
 ];

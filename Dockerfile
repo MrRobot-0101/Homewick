@@ -79,9 +79,11 @@ RUN npm run build -w web
 # ── server-packages: what the server needs, downloaded for the platform the image is for ──
 # This only downloads and unpacks files, so it too runs on the build machine's own platform: emulating a Raspberry
 # Pi for it takes many times longer. (Docker says amd64 where npm says x64; the other names are the same.)
-# better-sqlite3 and sharp ship prebuilt binaries for amd64 and arm64. sharp's comes with npm ci, better-sqlite3's
-# own is fetched after it, with a few tries: if it cannot be had, the next stage compiles it, which is slow and
-# gives a slightly different file, so everybody would download the packages again.
+# better-sqlite3 and sharp ship prebuilt binaries for amd64 and arm64. sharp's comes with npm ci, which checks it
+# against package-lock.json. better-sqlite3's own is fetched after it, with a few tries, and used only when it has the
+# SHA-256 kept in server/better-sqlite3.sha256 (scripts/fetch-better-sqlite3.mjs): a file that differs stops the
+# build. If it cannot be had at all, the next stage compiles it, which is slow and gives a slightly different file,
+# so everybody would download the packages again.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS server-packages
 WORKDIR /image/app
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false \
@@ -89,13 +91,12 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false \
     NPM_CONFIG_AUDIT=false
 ARG TARGETARCH
 COPY --from=manifests /app ./
-RUN cpu="$(echo "${TARGETARCH}" | sed 's/^amd64$/x64/')" \
+RUN --mount=type=bind,source=scripts/fetch-better-sqlite3.mjs,target=/mnt/fetch-better-sqlite3.mjs \
+    --mount=type=bind,source=server/better-sqlite3.sha256,target=/mnt/better-sqlite3.sha256 \
+    cpu="$(echo "${TARGETARCH}" | sed 's/^amd64$/x64/')" \
  && npm ci --omit=dev --workspace server --ignore-scripts --os=linux --cpu="${cpu}" \
  && cd node_modules/better-sqlite3 \
- && for pause in 5 15 30 0; do \
-      ../.bin/prebuild-install --platform=linux --arch="${cpu}" && exit 0; \
-      echo "Could not fetch the prebuilt better-sqlite3 for ${cpu}"; sleep "${pause}"; \
-    done
+ && NODE_USE_ENV_PROXY=1 node /mnt/fetch-better-sqlite3.mjs /mnt/better-sqlite3.sha256 "${cpu}"
 
 # ── prod-deps: only what the server needs at run time ────────────────────────
 # On the image's own platform. If a prebuilt binary is ever missing for the platform being

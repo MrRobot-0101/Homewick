@@ -1,6 +1,7 @@
 import { CalendarClock, ExternalLink, Landmark, TriangleAlert } from 'lucide-react';
 import clsx from 'clsx';
 import type { CollectionNote } from '@homewick/shared';
+import { safeHref } from '../../lib/safeLink';
 import './collection-notes.css';
 
 const LINK_LABEL: Record<CollectionNote['kind'], string> = {
@@ -26,10 +27,10 @@ export function CollectionNotes({ notes, links = true, className }: { notes: Col
           <span className="coll-note__body">
             {n.kind !== 'bank_holiday' && n.binNames?.length ? <strong>{n.binNames.join(', ')}: </strong> : null}
             <span>{n.text}</span>
-            {links && n.url && (
+            {links && n.url && safeHref(n.url, '') !== '' && (
               <>
                 {' '}
-                <a href={n.url} target="_blank" rel="noopener noreferrer" className="coll-note__link">
+                <a href={safeHref(n.url)} target="_blank" rel="noopener noreferrer" className="coll-note__link">
                   {LINK_LABEL[n.kind]} <ExternalLink size={12} aria-hidden />
                 </a>
               </>

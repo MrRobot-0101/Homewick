@@ -28,7 +28,7 @@ import type { ID, SmartCommandResult, SmartCommandStatus, SmartHomeCan } from '@
 import type { AuthContext } from '../../core/types.js';
 import { requireStepUp } from '../../core/auth.js';
 import { badRequest, forbidden, httpError, notFound, parse } from '../../core/util.js';
-import { heatingRange } from './access.js';
+import { boostBlocked, heatingRange } from './access.js';
 import type { Expectation } from './commands.js';
 import type { HaState } from './ha.js';
 import { whoOf, type Log, type Who } from './log.js';
@@ -295,6 +295,8 @@ export function registerControl(app: FastifyInstance, rt: Runtime, log: Log): vo
       if (!hvac) onOff = 'turn_off';
     }
     if (body.boost === true && !zone.boost.available) throw badRequest(`${thing.name} does not have a boost`);
+    // A boost heats past any temperature set here, so it is not for a child where the family has set a highest one.
+    if (body.boost === true && boostBlocked(rt, auth, thing)) throw forbidden(`Ask a grown-up to boost ${thing.name}. The family has set a highest temperature for it.`);
     // Turning it on with a target outside the safe range (set before the range was, or by Home
     // Assistant itself) brings the target inside it too.
     const turningOn = (hvac !== null && hvac !== 'off') || onOff === 'turn_on';

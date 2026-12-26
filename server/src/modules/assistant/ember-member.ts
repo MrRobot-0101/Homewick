@@ -38,7 +38,8 @@ export function registerEmberMember(app: FastifyInstance, state: AssistantState)
 
   app.put('/api/assistant/personal', async (req): Promise<EmberPersonal> => {
     const who = requireEmber(app, ember, req);
-    const input = parse(personalSchema, req.body ?? {});
+    // A page sends only what it changed; the rest stays as it is.
+    const input: EmberPersonal = { ...ember.personal(who.memberId), ...parse(personalSchema.partial(), req.body ?? {}) };
     if (checkInput(input.displayName, { child: who.access.child, safety: ember.safety(), rules: ember.rules() }).outcome !== 'allow') throw badRequest('Choose a different name.');
     // Children keep the name Ember and have no memory.
     const next: EmberPersonal = who.access.child ? { ...input, displayName: DEFAULT_PERSONAL.displayName, memory: false } : input;

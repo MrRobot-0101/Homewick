@@ -99,7 +99,10 @@ export const ticketmaster: SourceAdapter<SourcedEvent> = {
     for (let page = 0; page < MAX_PAGES; page++) {
       const res = await ctx.fetch(buildTmUrl(ctx, page), { accept: 'application/json' });
       const body = JSON.parse(res.text) as TmResponse;
-      for (const ev of body._embedded?.events ?? []) {
+      // No more than a page's worth from one answer. A longer one does not count as the complete listing.
+      const events = body._embedded?.events ?? [];
+      if (events.length > PAGE_SIZE) complete = false;
+      for (const ev of events.slice(0, PAGE_SIZE)) {
         const mapped = mapTmEvent(ev);
         if (mapped) items.push(mapped);
       }

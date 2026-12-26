@@ -6,14 +6,14 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CatalogueEventsStatus, ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
-import { badRequest, forbidden, notFound, parse } from '../../../core/util.js';
+import { badRequest, forbidden, isRealDay, notFound, parse } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
 import type { ideaHistory } from '../preferences.js';
 import type { SourceRunner } from '../sources/runner.js';
 import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
 import { catalogueEvents } from './catalogue-events.js';
 import { challengeService } from './challenges.js';
-import { MODE_KEYS, MODES } from './modes.js';
+import { isPrivateKind, MODE_KEYS, MODES } from './modes.js';
 import { proactiveService } from './proactive.js';
 import { placeCache } from './regional.js';
 import { createPlanner, type Viewer } from './service.js';
@@ -21,7 +21,7 @@ import { NEEDS, PURPOSES } from './things.js';
 import { reachKm } from './travel.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Not an id');
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected a date like 2026-12-19');
+const date = z.string().refine((s) => isRealDay(s), 'expected a date like 2026-12-19');
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected a time like 17:00');
 const travel = z.enum(['car', 'public-transport', 'walk', 'cycle']);
 const origin = z.object({ kind: z.enum(['home', 'area', 'trip']), label: z.string().trim().min(1).max(80), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), tripId: id.nullable().optional() });
@@ -239,7 +239,7 @@ export function registerPlanner(
       const children = members.filter((m) => m.role === 'child').length + r.guests.children;
       const outcomes = (planner.store.q.allFeedback.all(row.id) as { member_id: string; outcome: string }[]).map((f) => ({ memberId: f.member_id, went: f.outcome === 'went' }));
       const adultsOnly = r.modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly);
-      challenges.countOuting({ id: row.id, request: r, date: row.plan_date, ownerId: row.owner_id, sharedWith: planner.store.json<string[]>(row.shared_with, []), private: row.private === 1, adultsOnly }, option, outcomes, members.length - members.filter((m) => m.role === 'child').length + r.guests.adults, children);
+      challenges.countOuting({ id: row.id, request: r, date: row.plan_date, ownerId: row.owner_id, sharedWith: planner.store.json<string[]>(row.shared_with, []), private: row.private === 1 || isPrivateKind(r.modes), adultsOnly }, option, outcomes, members.length - members.filter((m) => m.role === 'child').length + r.guests.adults, children);
     });
   });
   app.get('/api/discover/memories', async (req) => {

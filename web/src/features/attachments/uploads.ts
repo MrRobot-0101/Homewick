@@ -5,11 +5,14 @@
  *
  * Files go one per request, one at a time: each gets its own progress and, if the
  * server will not take it, its own explanation.
+ *
+ * A file belongs to whoever picked it: only they see it in the queue, and it is only sent while they are signed in.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ApiError, Attachment, ID } from '@homewick/shared';
+import { CHANGE_OWNER_HEADER, SIGNED_IN_CHANGED, type ApiError, type Attachment, type ID } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
+import { onDropUnsent, onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { addToCache, keys } from './api';
 import { MAX_FILE_BYTES } from './format';
 
@@ -30,6 +33,7 @@ export interface UploadItem {
 }
 
 interface Job extends UploadItem {
+  owner: string | null;
   file: File;
   label: string | null;
   xhr: XMLHttpRequest | null;
@@ -42,7 +46,7 @@ let running = false;
 const listeners = new Set<() => void>();
 
 function publish(): void {
-  snapshot = jobs.map(({ id, ownerType, ownerId, name, size, status, progress, error, retryable }) => ({ id, ownerType, ownerId, name, size, status, progress, error, retryable }));
+  snapshot = jobs.filter((j) => j.owner === sessionOwner()).map(({ id, ownerType, ownerId, name, size, status, progress, error, retryable }) => ({ id, ownerType, ownerId, name, size, status, progress, error, retryable }));
   syncUnloadGuard();
   listeners.forEach((l) => l());
 }
@@ -82,6 +86,7 @@ function send(job: Job, onProgress: (fraction: number) => void): Promise<Attachm
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/attachments');
+    if (job.owner) xhr.setRequestHeader(CHANGE_OWNER_HEADER, job.owner);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
     };
@@ -129,14 +134,15 @@ async function pump(): Promise<void> {
   running = true;
   try {
     for (;;) {
-      const job = jobs.find((j) => j.status === 'queued');
+      const job = jobs.find((j) => j.status === 'queued' && j.owner === sessionOwner());
       if (!job) break;
       update(job.id, { status: 'uploading', progress: 0, error: null });
       try {
         const added = await send(job, (progress) => update(job.id, { progress }));
         // Stop any in-flight refetch from overwriting the cache with a list that predates this file.
         await queryClient.cancelQueries({ queryKey: keys.list(job.ownerType, job.ownerId) });
-        addToCache(queryClient, added);
+        // Somebody else may have signed in while it was going up: the answer was for the person who sent it.
+        if (job.owner === sessionOwner()) addToCache(queryClient, added);
         jobs = jobs.filter((j) => j.id !== job.id);
         publish();
         void queryClient.invalidateQueries({ queryKey: keys.all });
@@ -145,6 +151,7 @@ async function pump(): Promise<void> {
           jobs = jobs.filter((j) => j.id !== job.id);
           publish();
         } else {
+          if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
           // A refusal (wrong kind of file, too big, not allowed) will be refused again; only offer to retry the rest.
           const refused = err instanceof ApiRequestError && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 408;
           update(job.id, { status: 'error', error: messageFor(err, job), xhr: null, retryable: !refused });
@@ -167,6 +174,7 @@ export function enqueueUploads(ownerType: string, ownerId: ID, files: { file: Fi
       const tooBig = file.size > MAX_FILE_BYTES;
       return {
         id: nextId++,
+        owner: sessionOwner(),
         ownerType,
         ownerId,
         name: name || file.name || 'File',
@@ -202,6 +210,25 @@ export function dismissUpload(id: number): void {
   }
   jobs = jobs.filter((j) => j.id !== id);
   publish();
+}
+
+onSessionOwner(() => {
+  publish();
+  void pump();
+});
+
+/* Signed out on purpose (or this browser stopped being trusted): their files go, one on its way included. */
+onDropUnsent((who) => {
+  const gone = jobs.filter((j) => who === null || j.owner === who);
+  if (!gone.length) return;
+  jobs = jobs.filter((j) => !gone.includes(j));
+  publish();
+  for (const j of gone) j.xhr?.abort();
+});
+
+/** The signed-in person's files that have not been added yet (the sign-out question mentions them). */
+export function useWaitingUploadCount(): number {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot).filter((i) => i.status !== 'error' || i.retryable).length;
 }
 
 const reported = new Set<number>();

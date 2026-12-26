@@ -87,11 +87,17 @@ export function heatingRange(rt: Runtime, thing: Thing, device: { min: number; m
   return { min, max, safe: { min, max } };
 }
 
+/** A child cannot start a boost in a zone where the family has set a highest safe temperature. */
+export function boostBlocked(rt: Runtime, auth: AuthContext, thing: Thing): boolean {
+  return auth.role === 'child' && (rt.store.heatingLimits()[thing.id]?.max ?? null) !== null;
+}
+
 /* ───────────── Routes (grown-ups) ───────────── */
 
 const ids = z.object({ thingIds: z.array(z.string().min(1).max(40)).max(500) }).strict();
 const limitInput = z.object({ min: z.number().finite().nullable(), max: z.number().finite().nullable() }).strict();
-const permissionsInput = z.object({ children: z.enum(['none', 'lights', 'lights_heating']), display: z.enum(['view', 'lights_scenes']) }).strict();
+// Only the one that was changed is sent: a page's copy of the other may be out of date.
+const permissionsInput = z.object({ children: z.enum(['none', 'lights', 'lights_heating']), display: z.enum(['view', 'lights_scenes']) }).strict().partial();
 
 const CHILD_WORDS: Record<SmartPermissions['children'], string> = { none: 'nothing', lights: 'lights and light-only scenes', lights_heating: 'lights, light-only scenes and heating' };
 const DISPLAY_WORDS: Record<SmartPermissions['display'], string> = { view: 'only show things', lights_scenes: 'control lights and light-only scenes' };
@@ -146,8 +152,8 @@ export function registerAccess(app: FastifyInstance, rt: Runtime, log: Log): voi
   // Any grown-up, like the rest of this screen (what each child and each display may use). The copy of this
   // choice in the first-time set-up is the admin's, with the rest of set-up.
   app.put('/api/smarthome/access/permissions', { config: { adult: true } }, async (req): Promise<SmartPermissions> => {
-    const body = parse(permissionsInput, req.body);
     const before = store.permissions();
+    const body = { ...before, ...parse(permissionsInput, req.body) };
     store.setKv('permissions', body);
     const changes = [
       ...(before.children !== body.children ? [{ field: 'Children can control', from: CHILD_WORDS[before.children], to: CHILD_WORDS[body.children] }] : []),

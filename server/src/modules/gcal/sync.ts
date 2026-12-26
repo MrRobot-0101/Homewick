@@ -40,9 +40,9 @@
  * account (same calendar id + event id, or the same iCalUID — an invitation
  * both parents hold) is attached to the existing Homewick event as a "mirror"
  * row: followed, never written to. Events Homewick created carry
- * `extendedProperties.private.homewickId` (`hearthId` before 0.8.7, still read), and events from Google keep their
- * iCalUID as the Homewick event's `uid`, so reconnecting an account re-attaches
- * instead of duplicating.
+ * `extendedProperties.private.homewickId` (`hearthId` before 0.8.7, still read) and a signature (mark.ts), and
+ * events from Google keep their iCalUID as the Homewick event's `uid`, so reconnecting an account re-attaches
+ * instead of duplicating. An id without a good signature is only believed when the rest of the event matches too.
  *
  * Conflicts: last writer wins. When an event was changed on both sides
  * between two syncs, Google's `updated` is compared with Homewick's `updatedAt`
@@ -77,7 +77,7 @@ import { handleSubject } from '../../core/notification-subjects.js';
 import { nowIso, newId, zonedToUtc, addDays } from '../../core/util.js';
 import type { LocalEventChange } from '../calendar/hooks.js';
 import { occurrencesOf, startFloatOf } from '../calendar/occurrences.js';
-import { lastOccurrence } from '../calendar/recurrence.js';
+import { TooMuchRepeating, lastOccurrence, rehearseRepeat, withRepeatBudget } from '../calendar/recurrence.js';
 import type { EventRecord, Store as CalendarStore } from '../calendar/store.js';
 import { DAY, parseRange, toIso } from '../calendar/time.js';
 import {
@@ -94,7 +94,9 @@ import {
   type EventPage,
   type GoogleEvent,
   type GoogleEventBody,
+  revokeToken,
 } from './google.js';
+import { createMarks } from './mark.js';
 import { changedFields, fingerprint, forInsert, fromGoogle, originalStartOf, sameContent, toGoogle, type Draft } from './mapping.js';
 import type { GcalState } from './state.js';
 import { DELETED_MEMORY_DAYS, IMPORT_FUTURE_DEFAULT, IMPORT_FUTURE_MAX, IMPORT_PAST_DEFAULT, IMPORT_PAST_MAX, type Account, type EventLink, type GcalStore, type Link } from './store.js';
@@ -209,6 +211,13 @@ export interface Engine {
   syncAll(): Promise<void>;
   /** Stop syncing a calendar. Returns how many Homewick events were removed. */
   unlink(link: Link, removeEvents: boolean): number;
+  /**
+   * Forget a member's Google connection: its calendars are unlinked and its tokens deleted. Google is not touched
+   * (the caller asks it to revoke the token). Returns how many Homewick events were removed.
+   */
+  disconnect(account: Account, removeEvents: boolean): number;
+  /** Someone who is now a child keeps no Google connection: it ends, and they and the admins are told. */
+  endForChild(memberId: ID): void;
   /** A link's settings changed: carry its category / people / direction over to the events that came from it. */
   relink(before: Link, after: Link): void;
   /** Stop background timers (app shutdown). */
@@ -240,6 +249,7 @@ const isStatus = (err: unknown, status: number): boolean => err instanceof Googl
 /** A sentence for the settings page about why a calendar could not be synced. */
 function friendly(err: unknown): string {
   if (err instanceof ReconnectNeeded) return RECONNECT_MESSAGE;
+  if (err instanceof TooMuchRepeating) return err.message;
   if (err instanceof NotConfigured) return 'Google Calendar sync is not set up on this Homewick any more.';
   if (err instanceof GoogleApiError) {
     if (err.status === 404) return 'Google says this calendar no longer exists.';
@@ -255,6 +265,8 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   const tz = (): string => app.settings.get().timezone;
   const now = (): number => state.now();
   const stamp = (): string => new Date(now()).toISOString();
+  const marks = createMarks(cal, now);
+  marks.prepare();
 
   function creds(): ClientCredentials {
     const { googleClientId, googleClientSecret } = app.settings.get().integrations;
@@ -303,6 +315,8 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   /* ─────────────────────────────── Health ─────────────────────────────── */
 
   const memberName = (memberId: ID): string => app.listMembers().find((m) => m.id === memberId)?.name ?? 'someone';
+  /** Google connections are a grown-up's: nothing is read from or sent to Google for a child. */
+  const isChild = (memberId: ID): boolean => app.listMembers().find((m) => m.id === memberId)?.role === 'child';
 
   /**
    * Tell the admin's Integrations page how Google Calendar is doing. `err` is null after a success.
@@ -416,7 +430,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   async function accessToken(accountId: ID, force = false): Promise<string> {
     const account = gs.account(accountId);
-    if (!account || account.needsReconnect) throw new ReconnectNeeded();
+    if (!account || account.needsReconnect || isChild(account.memberId)) throw new ReconnectNeeded();
     if (!force && account.accessToken && account.accessExpiresAt - EXPIRY_MARGIN_MS > now()) return account.accessToken;
     let running = refreshing.get(accountId);
     if (!running) {
@@ -756,17 +770,20 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     }
     const body = bodyFor(e, m);
     const calendarId = link.googleCalendarId;
+    // A copy Homewick made is signed whenever it is written, so one sent before copies were signed gains its mark
+    // with its next update.
+    const mark = m.origin === 'hearth' ? { extendedProperties: { private: marks.propertiesFor(e.id, calendarId, m.googleEventId) } } : {};
 
     if (m.etag === null) {
       let created: GoogleEvent;
       try {
         created = await withToken(account.id, (t) =>
-          insertEvent(state.fetch, t, calendarId, { id: m.googleEventId, ...forInsert(body), extendedProperties: { private: { homewickId: e.id } } }),
+          insertEvent(state.fetch, t, calendarId, { id: m.googleEventId, ...forInsert(body), extendedProperties: { private: marks.propertiesFor(e.id, calendarId, m.googleEventId) } }),
         );
       } catch (err) {
         if (!isStatus(err, 409)) throw err;
         // It is already there: an earlier attempt got through but its reply was lost.
-        created = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...body }));
+        created = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...body, ...mark }));
       }
       settle(m.id, link, account, created, body);
       return false;
@@ -780,7 +797,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       return false;
     }
     try {
-      const updated = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...changes }, m.etag));
+      const updated = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...changes, ...mark }, m.etag));
       settle(m.id, link, account, updated, body);
       return false;
     } catch (err) {
@@ -807,7 +824,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       });
     }
     if (clash) noteConflict(m.accountId, latest.id, latest.title, 'hearth', 'changed');
-    const forced = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...body }));
+    const forced = await withToken(account.id, (t) => patchEvent(state.fetch, t, calendarId, m.googleEventId, { ...body, ...mark }));
     settle(m.id, link, account, forced, body);
     return false;
   }
@@ -823,6 +840,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   /** Google's copy is gone. If the Homewick event was deleted (it may be put back), remember the tie; otherwise just drop it. */
   function forgetSent(m: EventLink): void {
+    if (!gs.link(m.linkId)) return; // disconnected while Google was answering
     if (cal.event(m.eventId)) gs.deleteEventLink(m.id);
     else gs.rememberDeleted(m, true, stamp());
   }
@@ -864,6 +882,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       // Edited at Google after it was deleted here: the newer change wins and the event comes back.
       if (clash) noteConflict(m.accountId, null, title, 'google', 'deleted');
       return gs.transaction(() => {
+        if (!gs.link(link.id)) return false; // disconnected while Google was answering
         gs.deleteEventLink(m.id);
         return applyItems(link, account, [remote]);
       });
@@ -1013,6 +1032,30 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return writeFromGoogle(link, m, e, g, draft);
   }
 
+  /** Same title, and the same start and end (to the second: Google does not keep fractions). */
+  function looksTheSame(e: EventRecord, draft: Draft): boolean {
+    const second = (value: string): number => Math.floor(Date.parse(value) / 1000);
+    const sameTime = (a: string, b: string): boolean => (e.allDay ? a === b : second(a) === second(b));
+    return e.title.trim().slice(0, 200) === draft.title && e.allDay === draft.allDay && Boolean(e.rrule) === Boolean(draft.rrule) && sameTime(e.start, draft.start) && sameTime(e.end, draft.end);
+  }
+
+  /**
+   * The Homewick event a Google event is Homewick's own copy of, if it is one: it carries the event's id and
+   * Homewick's signature (mark.ts). A copy without a signature is only taken back when it is older than signing, sits on a calendar this member syncs both ways (Homewick only ever
+   * sends to those) and still has the event's title and times. Anything else comes in as a new event.
+   */
+  function madeFrom(link: Link, g: GoogleEvent, draft: Draft): EventRecord | null {
+    const claimed = g.extendedProperties?.private?.homewickId ?? g.extendedProperties?.private?.hearthId;
+    // One date of a repeating event is never the event itself.
+    if (typeof claimed !== 'string' || !claimed || g.recurringEventId) return null;
+    const e = cal.event(claimed);
+    if (!e) return null;
+    if (marks.signed(g, link.googleCalendarId, e.id)) return e;
+    // Google sets `created` itself. A day's slack for clocks that disagree.
+    if (Date.parse(g.created ?? '') > marks.since() + DAY) return null;
+    return link.direction === 'two-way' && looksTheSame(e, draft) ? e : null;
+  }
+
   /** A Google event with no mapping on this calendar yet: tie it to an event Homewick already has, or make a new one. */
   function adoptOrCreate(link: Link, account: Account, g: GoogleEvent, draft: Draft, inst: Instance | null): boolean {
     const base = {
@@ -1034,6 +1077,21 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       return false;
     }
 
+    // A local event with this calendar UID that has no tie, and may be this Google event's.
+    const uid = g.iCalUID ? (inst ? `${g.iCalUID}#${inst.originalStart}` : g.iCalUID) : null;
+    const untied = uid ? cal.localsByUid(uid).filter((e) => gs.eventLinksOfEvent(e.id).length === 0) : [];
+    const takeUp = (known: EventRecord): boolean => {
+      const row = gs.insertEventLink({ ...base, eventId: known.id, origin: 'google' });
+      const linked: EventRecord = inst ? { ...known, seriesId: inst.master.id, seriesStart: inst.originalStart } : known;
+      const changed = writeFromGoogle(link, row, linked, g, draft);
+      if (!changed && inst && (known.seriesId !== linked.seriesId || known.seriesStart !== linked.seriesStart)) cal.saveEvent(linked, tz());
+      return changed;
+    };
+
+    // Last tied to this same calendar: it is this one's again, whatever has been changed since.
+    const tiedBefore = untied.find((e) => gs.wasTiedTo(e.id, link.googleCalendarId));
+    if (tiedBefore) return takeUp(tiedBefore);
+
     // 2. The same event on a different calendar — an invitation two family members both hold.
     if (g.iCalUID && !inst) {
       const twin = gs.eventLinksByUid(g.iCalUID).find((r) => r.linkId !== link.id && !r.recurringEventId && cal.event(r.eventId));
@@ -1042,14 +1100,15 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         const e = cal.event(twin.eventId)!;
         const memberIds = widen(e.memberIds, liveMembers(link.memberIds));
         if (JSON.stringify(memberIds) === JSON.stringify(e.memberIds)) return false;
-        cal.saveEvent({ ...e, memberIds }, tz());
+        // Holding the same invitation is enough to be shown on the event, not to change or delete it.
+        const seeOnlyIds = unique([...(e.seeOnlyIds ?? []), ...memberIds.filter((id) => !e.memberIds.includes(id))]);
+        cal.saveEvent({ ...e, memberIds, seeOnlyIds }, tz());
         return true;
       }
     }
 
     // 3. A Homewick event this Google event was made from, whose tie was lost (the account was disconnected and connected again).
-    const madeFrom = g.extendedProperties?.private?.homewickId ?? g.extendedProperties?.private?.hearthId;
-    const own = typeof madeFrom === 'string' && madeFrom ? cal.event(madeFrom) : null;
+    const own = madeFrom(link, g, draft);
     if (own && own.source === 'local' && !gs.eventLinksOfEvent(own.id).some((r) => r.accountId === account.id && !r.cancelled)) {
       const row = gs.insertEventLink({ ...base, eventId: own.id, origin: 'hearth', byRule: link.pushTarget });
       if (Date.parse(g.updated ?? '') > Date.parse(own.updatedAt)) return writeFromGoogle(link, row, own, g, draft);
@@ -1061,16 +1120,10 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       return false;
     }
 
-    // 4. A local event with the same calendar UID: imported from a file earlier, or kept when the account was disconnected.
-    const uid = g.iCalUID ? (inst ? `${g.iCalUID}#${inst.originalStart}` : g.iCalUID) : null;
-    const known = uid ? cal.localByUid(uid) : null;
-    if (known && gs.eventLinksOfEvent(known.id).length === 0) {
-      const row = gs.insertEventLink({ ...base, eventId: known.id, origin: 'google' });
-      const linked: EventRecord = inst ? { ...known, seriesId: inst.master.id, seriesStart: inst.originalStart } : known;
-      const changed = writeFromGoogle(link, row, linked, g, draft);
-      if (!changed && inst && (known.seriesId !== linked.seriesId || known.seriesStart !== linked.seriesStart)) cal.saveEvent(linked, tz());
-      return changed;
-    }
+    // 4. A local event with the same calendar UID and the same title and times: imported from a file earlier, or kept
+    // when the account was disconnected. A UID on its own does not make it the same event.
+    const alike = untied.find((e) => looksTheSame(e, draft));
+    if (alike) return takeUp(alike);
 
     // 5. New to Homewick.
     const created = stamp();
@@ -1079,6 +1132,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       ...draft,
       categoryId: inst ? inst.master.categoryId : link.categoryId,
       memberIds: inst ? inst.master.memberIds : liveMembers(link.memberIds),
+      seeOnlyIds: inst?.master.seeOnlyIds,
       // The phone's own calendar app already reminds about these; Homewick stays quiet unless someone adds a reminder here.
       reminders: [],
       albumId: null,
@@ -1140,24 +1194,33 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return updateMapped(link, account, m, g, draft, inst);
   }
 
-  /** One occurrence of a repeating event that was changed or cancelled on its own. */
-  function applyInstance(link: Link, account: Account, g: GoogleEvent): boolean {
-    const masterRow = gs.eventLinkByGoogle(link.id, g.recurringEventId!);
+  /**
+   * The occurrences of one repeating event that were changed or cancelled on their own. However many there are, the
+   * series is read once and saved once.
+   */
+  function applyInstances(link: Link, account: Account, seriesId: string, instances: GoogleEvent[]): boolean {
+    const masterRow = gs.eventLinkByGoogle(link.id, seriesId);
     const master = masterRow && !masterRow.cancelled ? cal.event(masterRow.eventId) : null;
+    let changed = false;
     if (!masterRow || !master) {
       // Its series is not on this calendar's books (it ended before the sync window): a changed occurrence stands alone.
-      return applyOne(link, account, g, null);
+      for (const g of instances) changed = applyOne(link, account, g, null) || changed;
+      return changed;
     }
     if (masterRow.mirror) return false; // followed through another calendar, which sees the same occurrence
-    const originalStart = originalStartOf(g, master, tz());
-    if (!originalStart) return false;
-
-    let changed = false;
-    const existing = gs.eventLinkByGoogle(link.id, g.id);
-    if (g.status === 'cancelled') {
+    const skipped = new Set<string>();
+    for (const g of instances) {
+      const originalStart = originalStartOf(g, master, tz());
+      if (!originalStart) continue;
+      skipped.add(originalStart);
+      if (g.status !== 'cancelled') {
+        changed = applyOne(link, account, g, { master, originalStart }) || changed;
+        continue;
+      }
+      const existing = gs.eventLinkByGoogle(link.id, g.id);
       if (existing && !existing.cancelled) {
-        changed = existing.mirror ? false : removeLocal(existing.eventId, existing.id);
         if (existing.mirror) gs.deleteEventLink(existing.id);
+        else changed = removeLocal(existing.eventId, existing.id) || changed;
       }
       if (!existing || !existing.cancelled) {
         gs.insertEventLink({
@@ -1173,15 +1236,16 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
           cancelled: true,
         });
       }
-    } else {
-      changed = applyOne(link, account, g, { master, originalStart });
     }
 
-    // Either way the series itself skips this date now.
+    // Either way the series itself skips these dates now.
     const fresh = cal.event(master.id);
-    if (fresh?.rrule && !fresh.exdates.includes(originalStart)) {
-      cal.saveEvent({ ...fresh, exdates: unique([...fresh.exdates, originalStart]).sort(), updatedAt: stamp() }, tz());
-      changed = true;
+    if (fresh?.rrule) {
+      const exdates = unique([...fresh.exdates, ...skipped]);
+      if (exdates.length > fresh.exdates.length) {
+        cal.saveEvent({ ...fresh, exdates: exdates.sort(), updatedAt: stamp() }, tz());
+        changed = true;
+      }
     }
     return changed;
   }
@@ -1191,8 +1255,16 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     // "Working from home" markers are not events anyone wants on a family calendar.
     const usable = items.filter((g) => g.eventType !== 'workingLocation');
     let changed = false;
-    for (const g of usable) if (!g.recurringEventId) changed = applyOne(link, account, g, null) || changed;
-    for (const g of usable) if (g.recurringEventId) changed = applyInstance(link, account, g) || changed;
+    const bySeries = new Map<string, GoogleEvent[]>();
+    for (const g of usable) {
+      if (!g.recurringEventId) changed = applyOne(link, account, g, null) || changed;
+      else {
+        const instances = bySeries.get(g.recurringEventId);
+        if (instances) instances.push(g);
+        else bySeries.set(g.recurringEventId, [g]);
+      }
+    }
+    for (const [seriesId, instances] of bySeries) changed = applyInstances(link, account, seriesId, instances) || changed;
     return changed;
   }
 
@@ -1201,7 +1273,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     const household = tz();
     if (e.rrule) {
       try {
-        const last = lastOccurrence(e.rrule, startFloatOf(e, household));
+        const last = lastOccurrence(e.rrule, startFloatOf(e, household), e.countBound);
         return last !== null && last + 2 * DAY < cutoffMs;
       } catch {
         return false;
@@ -1255,6 +1327,25 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return { from: from.getTime(), until: until.getTime() };
   }
 
+  /**
+   * Working out repeats is limited for each listing, as it is for a subscribed calendar: past the limit this throws,
+   * before anything has been written, and what is here stays as it was.
+   */
+  function countRepeats(items: GoogleEvent[]): void {
+    withRepeatBudget(() => {
+      for (const g of items) {
+        const draft = fromGoogle(g, tz());
+        if (draft?.rrule) rehearseRepeat(draft.rrule, startFloatOf(draft, tz()), now());
+      }
+    });
+  }
+
+  /** Note why a calendar could not be synced. One with too much repeating to work through is left for a day. */
+  function linkFailed(linkId: ID, err: unknown, why: string): void {
+    gs.linkFailed(linkId, why);
+    if (err instanceof TooMuchRepeating) gs.setRetryAt(linkId, now() + DAY);
+  }
+
   const pulling = new Map<ID, Promise<void>>();
 
   async function doPull(linkId: ID): Promise<void> {
@@ -1286,6 +1377,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       } else {
         page = await fromStart();
       }
+      countRepeats(page.items);
       const current = gs.link(linkId);
       const owner = current ? gs.account(current.accountId) : null;
       if (!current || !owner) return; // unlinked while we were fetching
@@ -1293,13 +1385,14 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         let any = applyItems(current, owner, page.items);
         if (full) any = reconcile(current, page.items, cutoff, until) || any;
         gs.linkSynced(current.id, page.nextSyncToken, stamp());
+        gs.setRetryAt(current.id, 0);
         return any;
       });
       reportHealth(null);
     } catch (err) {
       if (!(err instanceof ReconnectNeeded)) {
         failed = friendly(err);
-        if (gs.link(linkId)) gs.linkFailed(linkId, failed);
+        if (gs.link(linkId)) linkFailed(linkId, err, failed);
         if (!(err instanceof GoogleApiError) && !isTransient(err) && !(err instanceof NotConfigured)) {
           app.log.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'gcal pull failed');
         }
@@ -1329,10 +1422,13 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   async function syncAll(): Promise<void> {
     gs.pruneStates(now());
+    // A connection still held for a child (after an update or a restore) ends here.
+    for (const account of gs.accounts()) if (isChild(account.memberId)) endForChild(account.memberId);
     await drain();
     for (const account of gs.accounts()) {
       if (account.needsReconnect) continue;
-      for (const link of gs.linksOf(account.id)) await pullLink(link.id);
+      // A calendar being left alone waits its turn here; a grown-up pressing "Sync now" still tries it.
+      for (const link of gs.linksOf(account.id)) if (gs.retryAt(link.id) <= now()) await pullLink(link.id);
     }
     await idle();
   }
@@ -1368,6 +1464,33 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       gs.deleteLink(link.id); // its remaining rows go with it
       return removed;
     });
+  }
+
+  function disconnect(account: Account, removeEvents: boolean): number {
+    let removed = 0;
+    const links = gs.linksOf(account.id);
+    for (const link of links) removed += unlink(link, removeEvents);
+    gs.deleteAccount(account.id);
+    gs.deleteStatesOf(account.memberId);
+    app.bus.publish('feeds');
+    if (links.length > 0) app.bus.publish('events');
+    return removed;
+  }
+
+  function endForChild(memberId: ID): void {
+    gs.deleteStatesOf(memberId); // a "Connect" still under way cannot be finished
+    const account = gs.accountOf(memberId);
+    if (!account) return;
+    disconnect(account, false);
+    void revokeToken(state.fetch, account.refreshToken).then((ok) => {
+      if (!ok) app.log.warn('gcal: Google did not confirm forgetting the token of a member who is now a child');
+    });
+    const line = `${memberName(memberId)} is now a child, so their Google Calendar was disconnected. Events already copied stay.`;
+    app.services.activity?.record({ module: 'gcal', action: 'deleted', recordType: 'gcal.connection', recordId: memberId, summary: line, url: '/settings/calendars', actor: { memberId: null }, adultOnly: true });
+    const told = app.listMembers().filter((m) => m.id === memberId || m.role === 'admin').map((m) => m.id);
+    void Promise.resolve(
+      app.services.notify?.send({ kind: 'system', title: 'Google Calendar disconnected', body: line, url: '/settings/calendars', memberIds: told, dedupeKey: `gcal-child:${account.id}` }),
+    ).catch((err) => app.log.warn({ err }, 'gcal disconnection notification failed'));
   }
 
   function relink(before: Link, after: Link): void {
@@ -1440,7 +1563,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     const matches: { e: EventRecord; start: string; end: string }[] = [];
     for (const e of cal.localEvents()) {
       if (!sendsByRule(e, gs.eventLinksOfEvent(e.id).filter((r) => !r.cancelled), target, account.memberId)) continue;
-      const next = occurrencesOf(e, range, tz())[0];
+      const next = occurrencesOf(e, range, tz(), 1)[0];
       if (next) matches.push({ e, start: next.occurrenceStart, end: next.occurrenceEnd });
     }
     matches.sort((a, b) => startFloatOf({ ...a.e, start: a.start }, tz()) - startFloatOf({ ...b.e, start: b.start }, tz()) || a.e.title.localeCompare(b.e.title));
@@ -1466,6 +1589,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     const page = await withToken(account.id, (t) =>
       listEvents(state.fetch, t, link.googleCalendarId, { timeMin: new Date(from).toISOString(), timeMax: new Date(until).toISOString() }),
     );
+    countRepeats(page.items);
     const current = gs.link(link.id);
     const owner = gs.account(account.id);
     if (!current || !owner) return false;
@@ -1481,6 +1605,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       const any = applyItems(current, owner, fresh);
       // A calendar that has never synced can carry on from this listing.
       if (!current.syncToken && page.nextSyncToken) gs.linkSynced(current.id, page.nextSyncToken, stamp());
+      gs.setRetryAt(current.id, 0);
       return any;
     });
     out.added += Math.max(0, brought() - before);
@@ -1507,7 +1632,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       } catch (err) {
         if (err instanceof ReconnectNeeded) throw err;
         const why = friendly(err);
-        if (gs.link(link.id)) gs.linkFailed(link.id, why);
+        if (gs.link(link.id)) linkFailed(link.id, err, why);
         out.failed.push(`${link.name}: ${why}`);
         reportHealth(err);
       } finally {
@@ -1533,6 +1658,8 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     syncAccount,
     syncAll,
     unlink,
+    disconnect,
+    endForChild,
     relink,
     writes,
     applySendMode,

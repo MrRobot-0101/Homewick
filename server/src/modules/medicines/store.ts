@@ -6,6 +6,8 @@
  *     unless chosen (the strictest pattern in the app: like private shared expenses and presents, being an
  *     admin gives no way round it). The household export leaves medicines out for the same reason.
  *   - A child's medicines: the child and every grown-up.
+ *   - A child who had medicines as a grown-up (someone whose role was changed): the grown-up's rule still applies
+ *     until they choose otherwise themselves.
  *   - A wall display: nothing, ever.
  * Anything a viewer may not see answers 404, exactly as if it did not exist.
  */
@@ -87,6 +89,8 @@ export interface PersonRow {
   follow_up_minutes: number;
   updated_at: string;
   updated_by: string | null;
+  kept_private?: number;
+  released_at?: string | null;
 }
 
 export const isGrownUp = (role: SessionRole | Member['role']): boolean => role === 'admin' || role === 'adult';
@@ -117,6 +121,14 @@ export function createMedicineStore(app: FastifyInstance) {
     medicinesOf: db.prepare('SELECT * FROM medicines WHERE member_id = ? ORDER BY active DESC, name COLLATE NOCASE, created_at, rowid'),
     medicine: db.prepare('SELECT * FROM medicines WHERE id = ?'),
     person: db.prepare('SELECT * FROM medicines_people WHERE member_id = ?'),
+    keepPrivate: db.prepare(
+      'INSERT INTO medicines_people (member_id, kept_private, updated_at) VALUES (?, 1, ?) ON CONFLICT(member_id) DO UPDATE SET kept_private = 1',
+    ),
+    release: db.prepare('UPDATE medicines_people SET kept_private = 0 WHERE member_id = ?'),
+    /** The person's own choice: every grown-up may see what was private to them. */
+    letAllSee: db.prepare(
+      'INSERT INTO medicines_people (member_id, released_at, updated_at) VALUES (@id, @at, @at) ON CONFLICT(member_id) DO UPDATE SET kept_private = 0, released_at = @at',
+    ),
     people: db.prepare('SELECT * FROM medicines_people'),
     dose: db.prepare('SELECT * FROM medicines_doses WHERE id = ?'),
     recentDoses: db.prepare('SELECT * FROM medicines_doses WHERE medicine_id = ? ORDER BY logged_at DESC, rowid DESC LIMIT 10'),
@@ -140,44 +152,88 @@ export function createMedicineStore(app: FastifyInstance) {
     return (q.person.get(memberId) as PersonRow | undefined) ?? null;
   }
 
+  const keptPrivate = (memberId: ID): boolean => personRow(memberId)?.kept_private === 1;
+  /** Whether the grown-up's rule applies to this person: only they and the carers they choose. */
+  const ownRule = (member: Member): boolean => isGrownUp(member.role) || keptPrivate(member.id);
+
+  /**
+   * Their role changed. All the medicines of someone who was a grown-up from the start stay private to them when they
+   * are made a child. For someone who was a child first, only what was added as a grown-up does (`addedAsGrownUp`).
+   */
+  function roleChanged(memberId: ID, from: Member['role'], to: Member['role']): void {
+    if ((from === 'child') === (to === 'child')) return;
+    if (to !== 'child') q.release.run(memberId);
+    else if (app.services.members?.grownUpTimes?.(memberId).some((t) => t.since === '') && q.medicinesOf.all(memberId).length) q.keepPrivate.run(memberId, clock.now().toISOString());
+  }
+
+  /** A child's medicine that was added while they were a grown-up, and that they have not since let every grown-up see. */
+  function addedAsGrownUp(member: Member, row: Pick<MedicineRow, 'created_at'>): boolean {
+    if (isGrownUp(member.role)) return false;
+    const times = app.services.members?.grownUpTimes?.(member.id) ?? [];
+    if (!times.length) return false;
+    const released = personRow(member.id)?.released_at ?? '';
+    return times.some((t) => t.until > released && row.created_at >= t.since && row.created_at < t.until);
+  }
+  /** Whether a child has any such medicine. */
+  const hasAddedAsGrownUp = (member: Member): boolean => !ownRule(member) && (q.medicinesOf.all(member.id) as MedicineRow[]).some((r) => addedAsGrownUp(member, r));
+
+  /** The grown-ups this person has chosen who are still grown-ups in the family. */
+  function chosenCarers(member: Member): ID[] {
+    const adults = new Set(adultIds());
+    return jsonList<string>(personRow(member.id)?.carer_ids ?? '[]', 'string').filter((id) => id !== member.id && adults.has(id));
+  }
+
   /** A person's settings as they stand: carers are grown-ups still in the family (never the person themself). */
   function settingsOf(member: Member): MedicineSettings {
     const row = personRow(member.id);
-    const adults = new Set(adultIds());
     const grownUp = isGrownUp(member.role);
     return {
-      carerIds: grownUp ? jsonList<string>(row?.carer_ids, 'string').filter((id) => id !== member.id && adults.has(id)) : [],
+      carerIds: ownRule(member) ? chosenCarers(member) : [],
       childMayLog: !grownUp && row?.child_may_log === 1,
       showNamesInNotifications: row?.show_names === 1,
       followUpMinutes: row?.follow_up_minutes ?? MEDICINE_FOLLOW_UP_MINUTES,
+      ...(!grownUp && keptPrivate(member.id) ? { keptPrivate: true } : {}),
     };
   }
 
-  /** Everyone who may see this person's medicines (for notifications and the platform's Visibility). */
-  function audience(member: Member): ID[] {
-    if (!isGrownUp(member.role)) return [...new Set([member.id, ...adultIds()])];
-    return [member.id, ...settingsOf(member).carerIds];
+  /** Everyone who may see this person's medicines, or one of them (for notifications and the platform's Visibility). */
+  function audience(member: Member, row?: Pick<MedicineRow, 'created_at'>): ID[] {
+    if (ownRule(member)) return [member.id, ...settingsOf(member).carerIds];
+    if (row && addedAsGrownUp(member, row)) return [member.id, ...chosenCarers(member)];
+    return [...new Set([member.id, ...adultIds()])];
   }
 
-  /** THE rule. */
+  /** THE rule for a person. */
   function canSee(viewer: Viewer, member: Member): boolean {
     if (viewer.role === 'display' || !viewer.memberId) return false;
     if (viewer.memberId === member.id) return true;
     const me = memberById(viewer.memberId);
     if (!me || !isGrownUp(me.role)) return false;
-    if (!isGrownUp(member.role)) return true;
+    if (!ownRule(member)) return true;
     return settingsOf(member).carerIds.includes(viewer.memberId);
   }
+  /** THE rule for one medicine: the person's, and for one added while they were a grown-up, only them and their carers. */
+  const canSeeMedicine = (viewer: Viewer, member: Member, row: Pick<MedicineRow, 'created_at'>): boolean =>
+    canSee(viewer, member) && (viewer.memberId === member.id || !addedAsGrownUp(member, row) || chosenCarers(member).includes(viewer.memberId!));
   /** Add, change, refill and delete: grown-ups who can see. */
-  const canManage = (viewer: Viewer, member: Member): boolean => canSee(viewer, member) && isGrownUp(viewer.role);
-  /** Log a dose: grown-ups who can see; a child only their own, and only when a grown-up has allowed it. */
-  const canLog = (viewer: Viewer, member: Member): boolean =>
-    canSee(viewer, member) && (isGrownUp(viewer.role) || (viewer.memberId === member.id && settingsOf(member).childMayLog));
+  const canManage = (viewer: Viewer, member: Member, row?: Pick<MedicineRow, 'created_at'>): boolean =>
+    (row ? canSeeMedicine(viewer, member, row) : canSee(viewer, member)) && isGrownUp(viewer.role);
+  /**
+   * Log a dose: grown-ups who can see; a child only their own, when a grown-up has allowed it or the medicine is still
+   * private to them. Without a medicine: whether they may log any.
+   */
+  function canLog(viewer: Viewer, member: Member, row?: Pick<MedicineRow, 'created_at'>): boolean {
+    if (!(row ? canSeeMedicine(viewer, member, row) : canSee(viewer, member))) return false;
+    if (isGrownUp(viewer.role)) return true;
+    if (viewer.memberId !== member.id) return false;
+    if (keptPrivate(member.id) || settingsOf(member).childMayLog) return true;
+    return row ? addedAsGrownUp(member, row) : hasAddedAsGrownUp(member);
+  }
   /** Log past the as-needed limits: the person themself if a grown-up, or a grown-up carer. Never a child. */
   const canOverride = (viewer: Viewer, member: Member): boolean => canSee(viewer, member) && isGrownUp(viewer.role);
-  /** A grown-up's settings (who their carers are) are theirs alone; a child's are for any grown-up. */
+  /** A grown-up's settings (who their carers are) are theirs alone, and so are private ones; a child's are for any grown-up. */
   const canChangeSettings = (viewer: Viewer, member: Member): boolean =>
-    canSee(viewer, member) && (isGrownUp(member.role) ? viewer.memberId === member.id : isGrownUp(viewer.role));
+    canSee(viewer, member) && (ownRule(member) ? viewer.memberId === member.id : isGrownUp(viewer.role));
 
   /** The people whose medicines this viewer can see: themself first, then by name. */
   function visiblePeople(viewer: Viewer): Member[] {
@@ -199,7 +255,7 @@ export function createMedicineStore(app: FastifyInstance) {
   function medicineFor(viewer: Viewer, id: ID): { row: MedicineRow; owner: Member } {
     const row = medicineRow(id);
     const owner = row ? memberById(row.member_id) : null;
-    if (!row || !owner || !canSee(viewer, owner)) throw notFound('No such medicine');
+    if (!row || !owner || !canSeeMedicine(viewer, owner, row)) throw notFound('No such medicine');
     return { row, owner };
   }
 
@@ -293,16 +349,20 @@ export function createMedicineStore(app: FastifyInstance) {
     return toMedicine(row, viewer, owner);
   };
 
+  /** A person's medicines that the viewer may see. */
+  const medicinesFor = (viewer: Viewer, member: Member): MedicineRow[] => (q.medicinesOf.all(member.id) as MedicineRow[]).filter((r) => canSeeMedicine(viewer, member, r));
+
   function person(viewer: Viewer, member: Member): MedicinePerson {
     const on = today();
     return {
       memberId: member.id,
-      settings: settingsOf(member),
+      // Only the person themself is told that some are private to them: to anyone else those do not exist.
+      settings: { ...settingsOf(member), ...(viewer.memberId === member.id && hasAddedAsGrownUp(member) ? { somePrivate: true } : {}) },
       canManage: canManage(viewer, member),
       canLog: canLog(viewer, member),
       canOverride: canOverride(viewer, member),
       canChangeSettings: canChangeSettings(viewer, member),
-      medicines: (q.medicinesOf.all(member.id) as MedicineRow[]).map((r) => toMedicine(r, viewer, member, on)),
+      medicines: medicinesFor(viewer, member).map((r) => toMedicine(r, viewer, member, on)),
     };
   }
 
@@ -317,7 +377,7 @@ export function createMedicineStore(app: FastifyInstance) {
     const doses: MedicineDoseDue[] = [];
     const asNeeded: MedicineAsNeeded[] = [];
     const nowMs = clock.now().getTime();
-    for (const r of q.medicinesOf.all(member.id) as MedicineRow[]) {
+    for (const r of medicinesFor(viewer, member)) {
       if (statusOf(r, on) !== 'active') continue;
       const base = { medicineId: r.id, memberId: member.id, name: r.name, strength: r.strength, dose: r.dose, instructions: r.instructions };
       if (scheduleOf(r) === 'daily') {
@@ -380,6 +440,13 @@ export function createMedicineStore(app: FastifyInstance) {
     memberName,
     adultIds,
     personRow,
+    ownRule,
+    keptPrivate,
+    addedAsGrownUp,
+    hasAddedAsGrownUp,
+    canSeeMedicine,
+    medicinesFor,
+    roleChanged,
     settingsOf,
     audience,
     canSee,

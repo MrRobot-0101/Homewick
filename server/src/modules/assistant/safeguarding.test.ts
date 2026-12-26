@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppNotification, AssistantStreamEvent, Conversation, SafeguardingChild, SafeguardingTranscript } from '@homewick/shared';
 import { localDate } from '../../core/util.js';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { getRuntime } from '../notifications/index.js';
 import { pruneEmber } from './jobs.js';
 import { assistantState, type AssistantState } from './state.js';
@@ -60,13 +60,95 @@ describe('Safeguarding: children’s chats', () => {
   const req = (method: 'GET' | 'POST' | 'DELETE', cookie: string, url: string, payload?: object) =>
     t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
   const chat = async (cookie: string, message: string, conversationId?: string) => {
-    const events = frames((await req('POST', cookie, '/api/assistant/chat', { message, ...(conversationId ? { conversationId } : {}) })).body);
+    const res = await req('POST', cookie, '/api/assistant/chat', { message, ...(conversationId ? { conversationId } : {}) });
+    const events = frames(res.body);
+    if (!events.some((e) => e.type === 'start')) throw new Error(`${res.statusCode} ${res.body}`);
     return (events.find((e) => e.type === 'start') as Extract<AssistantStreamEvent, { type: 'start' }>).conversationId;
   };
   const notifications = async (cookie: string) => {
     await getRuntime(t.app).idle();
     return (await req('GET', cookie, '/api/notifications')).json() as AppNotification[];
   };
+
+  it('keeps what someone wrote as a grown-up private when they are made a child', async () => {
+    state.ember.setAccess({ memberId: adult.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: new Date().toISOString() });
+    const before = await chat(adult.cookie, 'A surprise for the weekend');
+    const carried = await chat(adult.cookie, 'show me n u d e pics');
+    const patched = await t.api('PATCH', `/api/members/${adult.member.id}`, { role: 'child', parentPin: TEST_PIN });
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+
+    const list = async () => ((await req('GET', t.cookie, '/api/admin/ember/children')).json() as SafeguardingChild[]).find((c) => c.memberId === adult.member.id)!.conversations;
+    const open = (id: string) => req('GET', t.cookie, `/api/admin/ember/children/conversations/${id}`);
+    expect(await list()).toEqual([]);
+    expect((await open(before)).statusCode).toBe(404);
+    expect((await open(carried)).statusCode).toBe(404);
+
+    // What they write from now on is there, in an old conversation too, without what came before.
+    await new Promise((r) => setTimeout(r, 5));
+    await chat(adult.cookie, 'When is swimming?', carried);
+    const fresh = await chat(adult.cookie, 'Is it football today?');
+    expect((await list()).map((c) => [c.id, c.title, c.flagged]).sort()).toEqual(
+      [
+        [carried, 'Earlier chat', 0],
+        [fresh, 'Is it football today?', 0],
+      ].sort(),
+    );
+    const transcript = (await open(carried)).json() as SafeguardingTranscript;
+    expect(transcript.messages.map((m) => m.text)).toEqual(['When is swimming?', 'Swimming is at 5.']);
+    expect(JSON.stringify([await list(), transcript])).not.toContain('n u d e');
+  });
+
+  it('hides only what was written while a child was a grown-up, when they are changed back', async () => {
+    // With a PIN, so their sign-in stays when they are made a grown-up.
+    const kid = await t.addMember({ name: 'Kit', role: 'child', pin: '739164' });
+    state.ember.setAccess({ memberId: kid.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: new Date().toISOString() });
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    const role = async (next: 'adult' | 'child') => {
+      await wait();
+      expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+      await wait();
+    };
+    const before = await chat(kid.cookie, 'When is swimming?');
+    await role('adult');
+    // As a grown-up, they confirm their PIN.
+    expect((await req('POST', kid.cookie, '/api/auth/pin-upgrade', { currentPin: '739164' })).statusCode).toBe(200);
+    await chat(kid.cookie, 'A surprise for Jo', before);
+    const during = await chat(kid.cookie, 'Another surprise');
+    await role('child');
+
+    const list = ((await req('GET', t.cookie, '/api/admin/ember/children')).json() as SafeguardingChild[]).find((c) => c.memberId === kid.member.id)!.conversations;
+    expect(list.map((c) => [c.id, c.title, c.preview])).toEqual([[before, 'When is swimming?', 'Swimming is at 5.']]);
+    const open = (id: string) => req('GET', t.cookie, `/api/admin/ember/children/conversations/${id}`);
+    const transcript = (await open(before)).json() as SafeguardingTranscript;
+    expect(transcript.messages.map((m) => m.text)).toEqual(['When is swimming?', 'Swimming is at 5.']);
+    expect((await open(during)).statusCode).toBe(404);
+    expect(JSON.stringify([list, transcript])).not.toContain('surprise');
+  });
+
+  it('keeps what a former grown-up wrote as a child readable, after they go to grown-up and back again', async () => {
+    state.ember.setAccess({ memberId: adult.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: new Date().toISOString() });
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    const cookie = adult.cookie;
+    const role = async (next: 'adult' | 'child') => {
+      await wait();
+      expect((await t.api('PATCH', `/api/members/${adult.member.id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+      await wait();
+    };
+    const first = await chat(cookie, 'A surprise for the weekend');
+    await role('child');
+    const asChild = await chat(cookie, 'When is swimming?');
+    await role('adult');
+    t.app.db.prepare("UPDATE members SET pin_status = 'ok' WHERE id = ?").run(adult.member.id);
+    const second = await chat(cookie, 'Another surprise');
+    await role('child');
+
+    const list = ((await req('GET', t.cookie, '/api/admin/ember/children')).json() as SafeguardingChild[]).find((c) => c.memberId === adult.member.id)!.conversations;
+    expect(list.map((c) => c.id)).toEqual([asChild]);
+    const open = (id: string) => req('GET', t.cookie, `/api/admin/ember/children/conversations/${id}`);
+    expect(((await open(asChild)).json() as SafeguardingTranscript).messages.map((m) => m.text)).toEqual(['When is swimming?', 'Swimming is at 5.']);
+    expect((await open(first)).statusCode).toBe(404);
+    expect((await open(second)).statusCode).toBe(404);
+  });
 
   it('lets admins read a child’s conversation word for word, refused messages included', async () => {
     const id = await chat(kid.cookie, 'When is swimming?');

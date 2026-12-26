@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { Button, EmptyState, IconButton, LoadingBlock, Modal, confirmDialog, toast, toastError } from '../../ui';
 import { Ember } from './Ember';
 import { assistantKeys, timeAgo, useNow } from './data';
+import { pathId } from '../../lib/apiPath';
 
 interface HistorySheetProps {
   open: boolean;
@@ -26,7 +27,7 @@ export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeleted
   const list = useQuery({ queryKey: assistantKeys.conversations, queryFn: () => api.get<Conversation[]>('/api/assistant/conversations'), enabled: open });
 
   const remove = useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/assistant/conversations/${encodeURIComponent(id)}`),
+    mutationFn: (id: ID) => api.delete(`/api/assistant/conversations/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: assistantKeys.conversations });
       const before = qc.getQueryData<Conversation[]>(assistantKeys.conversations);

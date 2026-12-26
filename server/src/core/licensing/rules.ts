@@ -94,6 +94,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // Home Assistant: Plus; disconnecting stays possible.
   r('/api/smarthome', 'integrations.homeAssistant', 'all'),
   r('/api/smarthome/connection', 'integrations.homeAssistant', 'remove', ['DELETE']),
+  // "This isn't me": anyone can still undo their own match.
+  r('/api/smarthome/presence/match', 'integrations.homeAssistant', 'remove', ['DELETE']),
 
   // Location: family sharing is Free; saved places, place reminders and time-to-leave are Plus.
   r('/api/place-reminders', 'location.reminders', 'write'),

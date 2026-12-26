@@ -4,7 +4,7 @@
  * come from the same code that serves the app.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
+import type { EmberToolGroup, ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { agreeToDietary, createTestApp, type TestApp } from '../../test/helpers.js';
 import { startFakeHomeAssistant } from '../smarthome/fake/server.js';
@@ -697,6 +697,21 @@ describe('smart home', () => {
     }
   });
 
+  it('does not call the house closed while a sensor has no signal', async () => {
+    const ha = await connect();
+    try {
+      for (const id of ['binary_sensor.kitchen_window', 'binary_sensor.back_door']) ha.set(id, id.endsWith('door') ? 'unavailable' : 'off');
+      await vi.waitFor(async () => {
+        const view = await ok(alex, 'get_smart_home');
+        expect(view.data.open).toEqual([]);
+        expect(view.data.noSignal).toEqual(['Back door']);
+        expect(view.data.doorsAndWindows).toBeUndefined();
+      }, { timeout: 5000 });
+    } finally {
+      await ha.stop();
+    }
+  });
+
   it('follows the household’s setting for what children may control', async () => {
     const ha = await connect();
     try {
@@ -780,6 +795,163 @@ describe('coming up', () => {
 });
 
 /* Runs last (tests in a file run in order): every household tool has worked at least once above. */
+describe('Ember’s switches for an area', () => {
+  /** Bea's context as the chat route builds it, with Ember's switches as given. */
+  const asBea = (money: boolean, groups: EmberToolGroup[] | null = null, more: { smarthome?: boolean; disabled?: string[] } = {}): ToolContext => {
+    const config = assistantState(t.app).ember.config();
+    return { ...ctxFor(bea), policy: { child: false, groups, config: { ...config, tools: { ...config.tools, money, ...more } } } };
+  };
+
+  it('leave that area’s lines out of what is coming up', async () => {
+    await as(alex, 'POST', '/api/money/payments', { name: 'Window cleaner plan', amount: 180, frequency: 'yearly', nextDate: plus(5) });
+    expect((await ok(asBea(true), 'get_coming_up', { to: plus(30) })).content).toContain('Window cleaner plan');
+    await as(alex, 'POST', '/api/vehicles', { nickname: 'Polestar', make: 'Polestar', model: '2', fuel: 'electric' });
+    // A car insurance bill both Money and Renewals have: one line, which must not go when Money is switched off.
+    const bill = (module: string, title: string, date: string) => ({
+      id: title, module, date, endDate: null, time: null, title, detail: null, icon: '', url: '/', memberIds: [], adultOnly: true, hiddenFrom: [], remindDaysBefore: [], notifyKind: 'renewal' as const, subject: module === 'vehicles' ? null : 'car-insurance',
+    });
+    t.app.registry.agenda('renewals', () => [bill('renewals', 'Car insurance renews', plus(7))]);
+    t.app.registry.agenda('money', () => [bill('money', 'Window cleaner plan: £180', plus(5)), bill('money', 'Car cover: £400', plus(7))]);
+    t.app.registry.agenda('vehicles', () => [bill('vehicles', 'Polestar: MOT due', plus(6))]);
+
+    const open = (await ok(asBea(true), 'get_coming_up', { to: plus(30) })).content;
+    for (const words of ['Window cleaner plan', 'Polestar']) expect(open).toContain(words);
+    const noMoney = (await ok(asBea(false), 'get_coming_up', { to: plus(30) })).content;
+    for (const words of ['Window cleaner plan', 'Car cover', '£', '"Money"']) expect(noMoney).not.toContain(words);
+    for (const words of ['Polestar', 'Car insurance renews']) expect(noMoney).toContain(words);
+    const calendarOnly = (await ok(asBea(true, ['calendar']), 'get_coming_up', { to: plus(30) })).data;
+    expect(calendarOnly.items).toEqual([]);
+  });
+
+  it('leave calendar titles out of other areas’ answers when the calendar is off for someone', async () => {
+    await as(alex, 'POST', '/api/events', { title: 'Choir practice', start: `${plus(1)}T18:00:00.000Z`, end: `${plus(1)}T20:00:00.000Z`, allDay: false });
+    await as(alex, 'POST', '/api/events', { title: 'Village fete', start: plus(2), end: plus(2), allDay: true });
+    const tools = [
+      ['get_meal_planning_context', { weekStart: plus(1) }, 'Choir practice'],
+      ['get_date_night_ideas', { days: 14 }, 'Village fete'],
+    ] as const;
+    for (const [name, input, title] of tools) {
+      expect((await ok(asBea(false), name, input)).content, name).toContain(title);
+      expect((await ok(asBea(false, ['meals', 'occasions']), name, input)).content, name).not.toContain(title);
+      // Reading the calendar switched off for Ember as a whole counts too.
+      expect((await ok(asBea(false, null, { disabled: ['get_events'] }), name, input)).content, name).not.toContain(title);
+    }
+  });
+
+  it('keep the planner’s reasons that name an evening’s event to when the calendar is on', async () => {
+    const ing = (name: string) => ({ quantity: 1, unit: '', name });
+    await as(alex, 'POST', '/api/meals/recipes', { title: 'Beans on toast', tags: ['quick'], ingredients: [ing('tin of beans'), ing('loaf')] });
+    const day = plus(8);
+    await as(alex, 'POST', '/api/events', { title: 'Choir practice', start: `${day}T18:00:00.000Z`, end: `${day}T20:00:00.000Z`, allDay: false });
+    const plan = async (disabled: string[]) => (await ok({ ...asBea(false, null, { disabled }), confirmed: true }, 'plan_meals', { weekStart: day, replace: true })).content;
+    expect(await plan([])).toContain('Choir practice');
+    expect(await plan(['get_events'])).not.toContain('Choir practice');
+  });
+
+  /** A mortgage whose fixed rate ends soon. */
+  const mortgage = () =>
+    as(alex, 'POST', '/api/house/mortgage/parts', {
+      lender: 'Elm Building Society',
+      startDate: plus(-500),
+      originalLoan: 200_000,
+      interestRate: 5,
+      rateType: 'fixed',
+      fixedEnds: plus(20),
+      followOnRate: 7.49,
+      monthlyPayment: 1169.18,
+      paymentDay: 1,
+      termEnds: plus(9000),
+    });
+
+  it('name no Money payee or mortgage lender in the moving plan while Money is off', async () => {
+    const move = await as<{ id: string }>(alex, 'POST', '/api/house/moving', { kind: 'buying', offerDate: plus(-20), movingDay: plus(40) });
+    expect(move.id).toBeTruthy();
+    await as(alex, 'POST', '/api/money/payments', { name: 'Larkmoor Gym', amount: 30, frequency: 'monthly', nextDate: plus(5) });
+    await as(alex, 'POST', '/api/renewals', { title: 'Broadband', kind: 'broadband', provider: 'Acorn Fibre', renewalDate: plus(25), repeatMonths: 12 });
+    await mortgage();
+
+    const open = (await ok(asBea(true), 'get_moving_plan')).data.stillToTellAboutTheAddress;
+    expect(open).toEqual(expect.arrayContaining(['Larkmoor Gym', 'Acorn Fibre', 'Elm Building Society']));
+    const noMoney = (await ok(asBea(false), 'get_moving_plan')).data.stillToTellAboutTheAddress;
+    expect(noMoney).toContain('Acorn Fibre');
+    expect(noMoney).not.toContain('Larkmoor Gym');
+    expect(noMoney).not.toContain('Elm Building Society');
+    const homeOnly = (await ok(asBea(true, ['home']), 'get_moving_plan')).data.stillToTellAboutTheAddress;
+    for (const name of ['Larkmoor Gym', 'Acorn Fibre', 'Elm Building Society']) expect(homeOnly).not.toContain(name);
+  });
+
+  it('give no mortgage lines from the home tools while Money is off', async () => {
+    await mortgage();
+    for (const [name, input] of [['get_home_summary', {}], ['get_coming_up', { to: plus(30) }]] as const) {
+      const told = (await ok(asBea(true), name, input)).content;
+      for (const words of ['Mortgage fixed rate', 'Elm Building Society']) expect(told, name).toContain(words);
+      const kept = (await ok(asBea(false), name, input)).content;
+      for (const words of ['Mortgage fixed rate', 'Elm Building Society', '1,169', '£200']) expect(kept, name).not.toContain(words);
+    }
+    expect((await ok(asBea(false), 'get_home_summary')).data.mortgage).toContain('Money is switched off');
+  });
+
+  it('send nothing read from the car’s Home Assistant sensors while the smart home is off', async () => {
+    const car = await as<{ id: string }>(alex, 'POST', '/api/vehicles', { nickname: 'Polestar', make: 'Polestar', model: '2', fuel: 'electric', batteryKwh: 75 });
+    const sensors = { battery: 'sensor.polestar_battery', charging: 'sensor.polestar_plug', range: 'sensor.polestar_range' };
+    await as(alex, 'PATCH', `/api/vehicles/${car.id}`, { sensors });
+    await as(alex, 'PUT', '/api/vehicles/charging/setup', { standardRate: 25 });
+    const readings: Record<string, string> = { 'sensor.polestar_battery': '37', 'sensor.polestar_plug': 'charging', 'sensor.polestar_range': '123' };
+    t.app.services.smarthome = { connected: () => true, state: (id) => (readings[id] ? { state: readings[id], attributes: {}, lastChanged: null } : null) };
+    const off = () => asBea(false);
+    const on = () => asBea(false, null, { smarthome: true });
+
+    const live = (await ok(on(), 'get_vehicles')).data.vehicles[0];
+    expect(live.battery).toMatchObject({ percent: 37, rangeMiles: 123, charging: 'charging', from: 'the car, live' });
+    expect(live.chargingTonight.headline).toContain('Charging now');
+
+    const kept = await ok(off(), 'get_vehicles');
+    expect(kept.data.vehicles[0]).not.toHaveProperty('battery');
+    expect(kept.data.vehicles[0]).not.toHaveProperty('chargingTonight');
+    expect(kept.data.vehicles[0].liveReadings).toContain('Smart home is switched off');
+    for (const words of ['37', '123', 'Charging now']) expect(kept.content).not.toContain(words);
+    // A what-if needs the level from the person, and then says nothing about the plug.
+    expect((await ok(off(), 'get_vehicles', { chargeTo: 90 })).data.whatIf).toHaveProperty('needs');
+    const whatIf = await ok(off(), 'get_vehicles', { chargeFrom: 50, chargeTo: 90 });
+    expect(whatIf.data.whatIf).toMatchObject({ from: '50%', to: '90%' });
+    for (const words of ['123', 'Charging now', 'Plugged in']) expect(whatIf.content).not.toContain(words);
+    const typed = await ok({ ...off(), confirmed: true }, 'update_vehicle', { batteryPercent: 45 });
+    expect(typed.data.recorded).toEqual({ battery: { percent: 45 } });
+
+    // A level typed in still goes, without the plug and range the car reports.
+    delete readings['sensor.polestar_battery'];
+    const manual = (await ok(off(), 'get_vehicles')).data.vehicles[0];
+    expect(manual.battery).toMatchObject({ percent: 45, charging: 'unknown', from: 'typed in by hand' });
+    expect(manual.battery.rangeMiles).not.toBe(123);
+    expect(manual.chargingTonight.from).toBe('45%');
+    expect(manual.chargingTonight).not.toHaveProperty('headline');
+  });
+
+  it('list birthdays from today on', async () => {
+    await as(alex, 'PATCH', `/api/members/${bea.id}`, { birthday: '1987-06-15' });
+    for (const name of ['get_coming_up', 'get_events']) {
+      const past = await ok(asBea(false), name, { from: '1987-01-01', to: '1987-12-31' });
+      expect(past.content, name).not.toContain('birthday');
+      const ahead = await ok(asBea(false), name, { from: today, to: plus(380) });
+      expect(ahead.content, name).toContain("Bea's birthday");
+    }
+    // Birthdays cannot be changed here.
+    const { events } = (await ok(asBea(false), 'get_events', { from: today, to: plus(380) })).data;
+    const { id } = events.find((e: { title: string }) => e.title.includes("Bea's birthday"));
+    const change = await use({ ...asBea(false), confirmed: true }, 'update_event', { eventId: id, end: '1980-01-01' });
+    expect(change.data.error).toBe('Birthdays come from the family list and cannot be changed here.');
+  });
+
+  it('give what is coming up without flight booking references', async () => {
+    const trip = await as<{ id: string }>(alex, 'POST', '/api/trips', { name: 'Algarve', startDate: plus(10), endDate: plus(17), status: 'booked', travellerIds: [alex.id] });
+    await as(alex, 'POST', `/api/trips/${trip.id}/bookings`, { type: 'flight', title: 'Flight to Faro', reference: 'QX7PLM', flightNumber: 'ZZ123', startDate: plus(10), startTime: '10:00', checkInOpensHours: 48 });
+    const soon = await ok(asBea(false), 'get_coming_up', { to: plus(20) });
+    expect(soon.content).toContain('Online check-in opens');
+    expect(soon.content).toContain('ZZ123');
+    expect(soon.content).not.toContain('QX7PLM');
+  });
+});
+
 describe('coverage', () => {
   it('has made at least one working call to every household tool', () => {
     expect(HOUSEHOLD_TOOLS.map((tool) => tool.name).filter((name) => !worked.has(name))).toEqual([]);

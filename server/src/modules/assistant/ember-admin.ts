@@ -20,12 +20,12 @@ import type {
   EmberSafetyCategory,
   Role,
 } from '@homewick/shared';
-import { accessFor } from './access.js';
+import { accessFor, isGrownUp } from './access.js';
 import { checkInput } from './safety/index.js';
 import { TOOL_POLICY } from './tool-policy.js';
 import { toolLabel } from './tools.js';
 import { isMaskedSecret } from '../../core/settings.js';
-import { httpError, notFound, parse } from '../../core/util.js';
+import { httpError, newId, notFound, parse } from '../../core/util.js';
 import type { ProviderRow } from './ember-store.js';
 import { PROVIDER_CATALOG, PROVIDER_KINDS, publicProvider } from './providers/index.js';
 import { checkEndpoint, EndpointError, locationFor } from './providers/endpoint.js';
@@ -66,6 +66,11 @@ const providerSchema = z
   .strict();
 
 const badRequest = (message: string) => httpError(400, 'invalid', message);
+
+/** How long chats are kept, in words. Null: until they are deleted. */
+const keptFor = (days: number | null): string => (days === null ? 'until deleted' : days === 1 ? '1 day' : `${days} days`);
+/** Whether `next` keeps chats for less time than `before` ("until deleted" is the longest). */
+const keepsLess = (next: number | null, before: number | null): boolean => next !== null && (before === null || next < before);
 const consentRequired = (message: string = CONSENT_REQUIRED) => httpError(409, 'consent_required', message);
 
 /** Drops routing references to a provider that is gone (or a model it no longer lists). */
@@ -277,11 +282,12 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   const ref = z.object({ providerId: z.string().min(1).max(64), model: z.string().trim().min(1).max(200) }).strict();
   const money = z.number().min(0).max(100_000).nullable();
+  // A page sends only what it changed; whatever it leaves out stays as it is.
   const configSchema = z
     .object({
       enabled: z.boolean(),
       currency: z.enum(['GBP', 'EUR', 'USD']),
-      routing: z.object({ mode: z.enum(['auto', 'economy', 'advanced']), builtInFirst: z.boolean(), economy: ref.nullable(), advanced: ref.nullable(), fallbacks: z.array(ref).max(5) }).strict(),
+      routing: z.object({ mode: z.enum(['auto', 'economy', 'advanced']), builtInFirst: z.boolean(), economy: ref.nullable(), advanced: ref.nullable(), fallbacks: z.array(ref).max(5) }).strict().partial(),
       limits: z
         .object({
           monthlySpend: money,
@@ -296,24 +302,62 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
           maxConcurrent: z.number().int().min(1).max(20),
           warnAtPercent: z.number().int().min(10).max(100),
         })
-        .strict(),
-      access: z.object({ adultsByDefault: z.boolean() }).strict(),
-      safeguarding: z.object({ providerModeration: z.boolean(), moderationProviderId: z.string().max(64).nullable(), requireModerationForChildren: z.boolean() }).strict(),
-      tools: z.object({ money: z.boolean(), smarthome: z.boolean(), disabled: z.array(z.string().max(64)).max(100) }).strict(),
-      // dietaryOptIn may be missing from an older page: it then stays as it is. shareDietary (early 0.9.1 pages) is ignored.
+        .strict()
+        .partial(),
+      access: z.object({ adultsByDefault: z.boolean() }).strict().partial(),
+      safeguarding: z.object({ providerModeration: z.boolean(), moderationProviderId: z.string().max(64).nullable(), requireModerationForChildren: z.boolean() }).strict().partial(),
+      tools: z.object({ money: z.boolean(), smarthome: z.boolean(), disabled: z.array(z.string().max(64)).max(100) }).strict().partial(),
+      // shareDietary (early 0.9.1 pages) is ignored.
       privacy: z
-        .object({ memory: z.boolean(), retentionDays: z.number().int().min(1).max(3650).nullable(), allowCloud: z.boolean(), dietaryOptIn: z.boolean().optional(), shareDietary: z.boolean().optional() })
-        .strict(),
-      briefings: z.object({ aiWritten: z.boolean() }).strict(),
+        .object({ memory: z.boolean(), retentionDays: z.number().int().min(1).max(3650).nullable(), allowCloud: z.boolean(), dietaryOptIn: z.boolean(), shareDietary: z.boolean() })
+        .strict()
+        .partial(),
+      briefings: z.object({ aiWritten: z.boolean() }).strict().partial(),
     })
-    .strict();
+    .strict()
+    .partial()
+    /** Not a setting: the admin's PIN, needed to keep chats for less time. */
+    .extend({ parentPin: z.string().max(12).optional() });
+
+  /** Keeping chats for less time goes in the household's activity log and is told to the other admins. */
+  const noteShorterRetention = (req: FastifyRequest, who: { id: string; name: string }, before: number | null, next: number | null) => {
+    const [from, to] = [keptFor(before), keptFor(next)];
+    ember.log('settings', who.id, `Ember chats are now kept for ${to} (before: ${from})`);
+    recordService(req, 'ember-chats-kept-less', `Set Ember to keep chats for ${to} instead of ${from}`, [{ field: 'Ember chats kept for', from, to }]);
+    const others = app
+      .listMembers()
+      .filter((m) => m.role === 'admin' && m.id !== who.id)
+      .map((m) => m.id);
+    // An empty list would mean everyone.
+    if (!others.length) return;
+    void Promise.resolve(
+      app.services.notify?.send({
+        kind: 'system',
+        title: 'Ember chats are now kept for less time',
+        body: `${who.name} set Ember to keep chats for ${to} (before: ${from}). Older chats are deleted for everyone.`,
+        url: '/settings/ember-admin',
+        memberIds: others,
+        dedupeKey: `ember-retention:${newId()}`,
+      }),
+    ).catch((err) => app.log.warn({ err }, 'assistant: could not tell the other admins about the chat retention change'));
+  };
 
   app.put('/api/admin/ember/config', admin, async (req): Promise<EmberConfig> => {
-    const parsed = parse(configSchema, req.body ?? {});
+    const { parentPin, ...parsed } = parse(configSchema, req.body ?? {});
     const current = ember.config();
-    const { shareDietary: _legacy, dietaryOptIn, ...privacy } = parsed.privacy;
-    // The gate only ever takes sharing away: each person's own yes is what lets Ember see their allergies and diets (dietary-consent.ts).
-    const next: EmberConfig = { ...parsed, privacy: { ...privacy, dietaryOptIn: dietaryOptIn ?? current.privacy.dietaryOptIn } };
+    const { shareDietary: _legacy, ...privacy } = parsed.privacy ?? {};
+    // The dietary gate only ever takes sharing away: each person's own yes is what lets Ember see their allergies and diets (dietary-consent.ts).
+    const next: EmberConfig = {
+      enabled: parsed.enabled ?? current.enabled,
+      currency: parsed.currency ?? current.currency,
+      routing: { ...current.routing, ...parsed.routing },
+      limits: { ...current.limits, ...parsed.limits },
+      access: { ...current.access, ...parsed.access },
+      safeguarding: { ...current.safeguarding, ...parsed.safeguarding },
+      tools: { ...current.tools, ...parsed.tools },
+      privacy: { ...current.privacy, ...privacy },
+      briefings: { ...current.briefings, ...parsed.briefings },
+    };
     // Homewick Cloud: the provider, model and spending limits are not the household's to change.
     if (cloud && changesManagedSettings(next, cloud)) throw managedByCloud();
     // Ember is switched on only by agreeing to the note (the consent route).
@@ -331,7 +375,10 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     if (next.safeguarding.moderationProviderId && !rows.some((p) => p.id === next.safeguarding.moderationProviderId)) throw badRequest('The moderation provider no longer exists.');
     next.tools.disabled = next.tools.disabled.filter((id) => id in TOOL_POLICY);
     const before = ember.config();
+    // Older chats are deleted for good, everyone's and the children's safeguarding record included.
+    const shortened = keepsLess(next.privacy.retentionDays, before.privacy.retentionDays) ? app.homewickAuth.confirmParent(req, parentPin) : null;
     ember.saveConfig(next);
+    if (shortened) noteShorterRetention(req, shortened, before.privacy.retentionDays, next.privacy.retentionDays);
     if (before.privacy.dietaryOptIn !== next.privacy.dietaryOptIn) {
       ember.log(
         'settings',
@@ -389,7 +436,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   const accessSchema = z
     .object({
-      enabled: z.boolean(),
+      enabled: z.boolean().optional(),
       dailyMessages: z.number().int().min(0).max(5_000).nullable().optional(),
       groups: z.array(z.string().max(32)).max(30).nullable().optional(),
       localOnly: z.boolean().optional(),
@@ -403,22 +450,24 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     if (!member) throw notFound('No such family member');
     const input = parse(accessSchema, req.body ?? {});
     const cur = ember.access(member.id);
-    if (member.role === 'child' && input.enabled && !(cur?.enabled ?? false)) app.homewickAuth.confirmParent(req, input.parentPin);
+    // Left out: the person's own setting stays, whether or not Ember is on for the household just now.
+    const enabled = input.enabled ?? cur?.enabled ?? (isGrownUp(member.role) && ember.config().access.adultsByDefault);
+    if (member.role === 'child' && enabled && !(cur?.enabled ?? false)) app.homewickAuth.confirmParent(req, input.parentPin);
     const knownGroups = new Set(Object.values(TOOL_POLICY).map((p) => p.group));
     const groups = input.groups === undefined ? (cur?.groups ?? null) : input.groups === null ? null : (input.groups.filter((g) => knownGroups.has(g as never)) as EmberMemberAccess['groups']);
-    const turningOn = input.enabled && !(cur?.enabled ?? false);
+    const turningOn = enabled && !(cur?.enabled ?? false);
     ember.setAccess({
       memberId: member.id,
-      enabled: input.enabled,
+      enabled,
       dailyMessages: input.dailyMessages === undefined ? (cur?.dailyMessages ?? null) : input.dailyMessages,
       groups,
       localOnly: input.localOnly ?? cur?.localOnly ?? false,
       // A child's access is an admin's explicit approval, recorded.
-      approvedBy: input.enabled ? (turningOn ? (req.auth?.memberId ?? null) : (cur?.approvedBy ?? req.auth?.memberId ?? null)) : null,
-      approvedAt: input.enabled ? (turningOn ? new Date().toISOString() : (cur?.approvedAt ?? new Date().toISOString())) : null,
+      approvedBy: enabled ? (turningOn ? (req.auth?.memberId ?? null) : (cur?.approvedBy ?? req.auth?.memberId ?? null)) : null,
+      approvedAt: enabled ? (turningOn ? new Date().toISOString() : (cur?.approvedAt ?? new Date().toISOString())) : null,
     });
     markAdminChanged(ember);
-    ember.log('access', req.auth?.memberId ?? null, `${input.enabled ? 'Allowed' : 'Switched off'} Ember for ${member.name}${member.role === 'child' ? ' (child)' : ''}`);
+    ember.log('access', req.auth?.memberId ?? null, `${input.enabled === undefined ? 'Changed limits on' : input.enabled ? 'Allowed' : 'Switched off'} Ember for ${member.name}${member.role === 'child' ? ' (child)' : ''}`);
     app.bus.publish('assistant');
     return membersView().find((m) => m.memberId === member.id)!;
   });
@@ -444,10 +493,17 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   });
 
   app.put('/api/admin/ember/safety', admin, async (req) => {
-    const input = parse(z.object({ childRestricted: z.array(z.enum(CATEGORIES as [string, ...string[]])).max(20), householdRestricted: z.array(z.enum(CATEGORIES as [string, ...string[]])).max(20) }).strict(), req.body ?? {});
-    const next = { childRestricted: [...new Set(input.childRestricted)] as EmberSafetyCategory[], householdRestricted: [...new Set(input.householdRestricted)] as EmberSafetyCategory[] };
+    const list = z.array(z.enum(CATEGORIES as [string, ...string[]])).max(20).optional();
+    const input = parse(z.object({ childRestricted: list, householdRestricted: list }).strict(), req.body ?? {});
+    // A list left out stays as it is.
+    const current = ember.safety();
+    const next = {
+      childRestricted: [...new Set(input.childRestricted ?? current.childRestricted)] as EmberSafetyCategory[],
+      householdRestricted: [...new Set(input.householdRestricted ?? current.householdRestricted)] as EmberSafetyCategory[],
+    };
     ember.saveSafety(next);
     ember.log('rule', req.auth?.memberId ?? null, 'Changed restricted categories');
+    app.bus.publish('assistant');
     return next;
   });
 

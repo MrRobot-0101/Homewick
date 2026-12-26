@@ -26,7 +26,7 @@ import { normaliseHaUrl, testHaConnection, type HaFailure } from './ha.js';
 import { createRuntime, HISTORY_KINDS, type Runtime } from './runtime.js';
 import { startSimulatedHouse } from './demo.js';
 import { smarthomeMigrations, type Appliance } from './store.js';
-import { buildSetup, buildSummary, buildView, GROWN_UPS_ONLY_KINDS } from './view.js';
+import { buildSetup, buildSummary, buildView, earlierHolders, GROWN_UPS_ONLY_KINDS, keepsOwnMatch } from './view.js';
 
 export { smarthomeRuntime } from './runtime.js';
 
@@ -78,7 +78,8 @@ const alertsInput = z
   })
   .strict();
 
-const permissionsInput = z.object({ children: z.enum(['none', 'lights', 'lights_heating']), display: z.enum(['view', 'lights_scenes']) }).strict();
+// Only the one that was changed is sent: a page's copy of the other may be out of date.
+const permissionsInput = z.object({ children: z.enum(['none', 'lights', 'lights_heating']), display: z.enum(['view', 'lights_scenes']) }).strict().partial();
 
 const historyInput = z
   .object({
@@ -87,6 +88,9 @@ const historyInput = z
     longer: z.array(z.string().min(1).max(40)).max(100),
   })
   .strict();
+
+/** A match put right this soon, before the person has made any choice, leaves no record of them as an earlier holder. */
+const QUICK_CORRECTION_MS = 10 * 60_000;
 
 /** What a reading is measured in, for the history chart. */
 const HISTORY_UNIT: Partial<Record<string, string>> = { humidity: '%', battery: '%', power: 'W', energy: 'kWh', gas: 'kWh' };
@@ -141,6 +145,12 @@ const sameOrigin = (a: string, b: string): boolean => {
 function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   const store = rt.store;
 
+  /** Why a connection did not work, in words that fit where Homewick is running. */
+  const failureWords = (failure: HaFailure): string =>
+    failure === 'untrusted_certificate' && app.config.cloud
+      ? 'Home Assistant’s certificate is not one Homewick Cloud trusts. Use an https address with a certificate from a public provider, such as your Nabu Casa address.'
+      : FAILURE_WORDS[failure];
+
   // An admin sees the saved address even after disconnecting, so reconnecting only needs a token.
   const statusFor = (req: FastifyRequest): SmartHomeStatus => rt.status(req.auth!);
 
@@ -165,16 +175,88 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
 
   /**
    * A member's own "show whether I'm home" switch. Off until they switch it on — like Location,
-   * nobody can switch it on for someone else. (`hidden` is what older pages send.)
+   * nobody can switch it on for someone else. (`hidden` is what older pages send.) An admin cannot switch it on for a
+   * Home Assistant person that was matched to somebody else in the family before, until that person or another
+   * grown-up has agreed that it is not theirs (POST presence/not-theirs).
    */
   app.put('/api/smarthome/presence/me', async (req) => {
     const body = parse(z.union([z.object({ shown: z.boolean() }).strict(), z.object({ hidden: z.boolean() }).strict()]), req.body);
     const memberId = req.auth!.memberId;
     if (!memberId) throw forbidden('Only a family member can change this');
     const shown = 'shown' in body ? body.shown : !body.hidden;
-    store.setPresenceShown(memberId, shown);
+    if (shown && req.auth!.role === 'admin') {
+      const taken = store.things().find((t) => t.kind === 'person' && t.memberId === memberId && earlierHolders(rt, t).length > 0);
+      if (taken) {
+        const name = app.getMember(earlierHolders(rt, taken)[0]!).name;
+        throw forbidden(`“${taken.name}” in Home Assistant was matched to ${name} before you, so an admin can’t switch this on for it. If it is not ${name}’s, ${name}, or a grown-up who has been in the family for a week or more, can say so on their own Smart home page.`);
+      }
+    }
+    store.transaction(() => {
+      store.setPresenceShown(memberId, shown);
+      store.setMatchOpen(memberId, false);
+    });
     rt.publishNow();
     return { shown };
+  });
+
+  /* ───────────── Who a Home Assistant person is ───────────── */
+
+  /** Every change of who a person is goes in the activity log. The other grown-ups are told, and anyone it touches. */
+  function tellMatch(req: FastifyRequest, thing: { id: ID; name: string }, from: ID | null, to: ID | null): void {
+    const who = whoOf(app, req);
+    const nameOf = (id: ID | null) => rt.members().find((m) => m.id === id)?.name ?? 'Not one of the family';
+    const summary = to ? `matched “${thing.name}” in Home Assistant to ${nameOf(to)}` : `removed the match between “${thing.name}” in Home Assistant and ${nameOf(from)}`;
+    log(who, { action: 'updated', recordType: 'smarthome.person', recordId: thing.id, summary, changes: [{ field: `Who “${thing.name}” is`, from: nameOf(from), to: nameOf(to) }] });
+    const others = rt.members().filter((m) => (m.role !== 'child' || m.id === from || m.id === to) && m.id !== who.memberId).map((m) => m.id);
+    // An empty list would mean everyone.
+    if (others.length) void app.services.notify?.send({ kind: 'system', title: 'Smart home: who is who has changed', body: `${who.name} ${summary}.`, url: '/smarthome', memberIds: others }).catch(() => undefined);
+  }
+
+  /** "This isn't me": a grown-up undoes their own match. Nobody needs to be asked. */
+  app.delete('/api/smarthome/presence/match', async (req) => {
+    const memberId = req.auth!.memberId;
+    if (!memberId || !keepsOwnMatch(rt, memberId)) throw forbidden('A grown-up looks after who is who');
+    const mine = store.things().filter((t) => t.kind === 'person' && t.memberId === memberId);
+    if (!mine.length) throw notFound('You are not matched to anyone in Home Assistant');
+    store.transaction(() => {
+      for (const t of mine) {
+        store.updateThing(t.id, { memberId: null });
+        store.rememberHolder(t.entityId, memberId);
+        store.noteMatch(t.entityId, null, rt.now().getTime());
+      }
+      store.setMatchOpen(memberId, false);
+      store.setPresenceShown(memberId, false);
+      store.dropKeptMatches(memberId);
+    });
+    for (const t of mine) tellMatch(req, t, memberId, null);
+    rt.publishNow();
+    return { ok: true as const };
+  });
+
+  /**
+   * "It isn't mine" or "it isn't theirs": someone a Home Assistant person was matched to before says it is not theirs,
+   * or a grown-up of at least a week's standing agrees so. Never the person it is matched to now.
+   */
+  app.post('/api/smarthome/presence/not-theirs', async (req) => {
+    const { id } = parse(z.object({ id: z.string().min(1).max(40) }).strict(), req.body);
+    const memberId = req.auth!.memberId;
+    const thing = store.thing(id);
+    const before = thing?.kind === 'person' ? earlierHolders(rt, thing) : [];
+    if (!memberId || !thing?.memberId || !before.length) throw notFound('There is nothing to answer about that person');
+    const own = before.includes(memberId);
+    if (!own && (memberId === thing.memberId || !app.services.members?.settledGrownUp?.(memberId))) {
+      throw forbidden('Someone it was matched to before, or another grown-up who has been in the family for a week or more, can say this');
+    }
+    if (own) store.dropHolder(thing.entityId, memberId);
+    else store.agree(thing.entityId, thing.memberId);
+    const who = whoOf(app, req);
+    const owner = app.getMember(thing.memberId).name;
+    const summary = own ? `said “${thing.name}” in Home Assistant is not theirs` : `agreed that “${thing.name}” in Home Assistant is ${owner}’s`;
+    log(who, { action: 'updated', recordType: 'smarthome.person', recordId: thing.id, summary });
+    const told = [...new Set([thing.memberId, ...before])].filter((m) => m !== memberId);
+    if (told.length) void app.services.notify?.send({ kind: 'system', title: 'Smart home: who is who', body: `${who.name} ${summary}.`, url: '/smarthome', memberIds: told }).catch(() => undefined);
+    rt.publishNow();
+    return { ok: true as const };
   });
 
   /* ───────────── Connection (admin) ───────────── */
@@ -182,8 +264,8 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   /** Work out which address and token a connect/test request means. The saved token is only reused for the same address. */
   function resolveConnection(raw: unknown): { url: string; token: string } {
     const body = parse(connectionInput, raw);
-    const url = normaliseHaUrl(body.url);
-    if (!url) throw badRequest('That does not look like an address. It should be something like http://homeassistant.local:8123');
+    const url = normaliseHaUrl(body.url, app.config.cloud ? 'https' : 'http');
+    if (!url) throw badRequest(`That does not look like an address. It should be something like ${app.config.cloud ? 'https://your-home.ui.nabu.casa' : 'http://homeassistant.local:8123'}`);
     if (app.config.cloud) assertPublicHaAddress(url);
     if (body.token) return { url, token: body.token };
     // The saved token only ever goes to the address it was saved with.
@@ -195,14 +277,16 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   app.post('/api/smarthome/connection/test', { config: { admin: true } }, async (req): Promise<SmartHomeConnectionTest> => {
     const { url, token } = resolveConnection(req.body);
     const result = await testHaConnection(url, token, haFetch(app, rt.seams));
-    if (!result.ok) return { ok: false, message: FAILURE_WORDS[result.failure], houseName: null, version: null };
+    if (!result.ok) return { ok: false, message: failureWords(result.failure), houseName: null, version: null };
     return { ok: true, message: result.config.locationName ? `Connected to “${result.config.locationName}”.` : 'Connected to Home Assistant.', houseName: result.config.locationName, version: result.config.version };
   });
 
   app.put('/api/smarthome/connection', { config: { admin: true } }, async (req): Promise<SmartHomeStatus> => {
     const { url, token } = resolveConnection(req.body);
     const result = await testHaConnection(url, token, haFetch(app, rt.seams));
-    if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, FAILURE_WORDS[result.failure]);
+    if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, failureWords(result.failure));
+    // Home Assistant can take a while to answer: the caller must still be an admin when it is saved.
+    app.homewickAuth.checkStillAllowed(req);
     // The address and the token are kept together in this module's own table; the household
     // settings' fields stay empty (Homewick never connects to an address typed in there).
     app.settings.patch({ integrations: { homeAssistantUrl: '', homeAssistantToken: '' } });
@@ -359,7 +443,10 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     const body = parse(peopleInput, req.body);
     rt.members();
     const claimed = new Set<string>();
+    const listed = new Set<string>();
     for (const p of body.people) {
+      if (listed.has(p.id)) throw badRequest('Each person can only be listed once');
+      listed.add(p.id);
       const thing = store.thing(p.id);
       if (!thing || thing.kind !== 'person') throw notFound('No such person');
       if (p.memberId) {
@@ -368,7 +455,31 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
         claimed.add(p.memberId);
       }
     }
+    const changes = store
+      .things()
+      .filter((t) => t.kind === 'person')
+      .flatMap((thing) => {
+        const asked = body.people.find((p) => p.id === thing.id);
+        const to = asked ? asked.memberId : thing.memberId && claimed.has(thing.memberId) ? null : thing.memberId;
+        return to === thing.memberId ? [] : [{ thing, from: thing.memberId, to }];
+      });
+    for (const { thing, from } of changes) {
+      // A match nobody has answered yet can still be put right.
+      if (!from || from === req.auth!.memberId || !keepsOwnMatch(rt, from) || store.matchOpen(from)) continue;
+      const name = app.getMember(from).name;
+      throw forbidden(`“${thing.name}” is matched to ${name}. Only ${name} can undo that, with “This isn’t me” on the Smart home page.`);
+    }
     store.transaction(() => {
+      const shown = store.presenceShown();
+      const admins = new Set(rt.members().filter((m) => m.role === 'admin').map((m) => m.id));
+      // Who held each person that moves. An admin who never switched presence on for it does not count as a holder.
+      const now = rt.now().getTime();
+      // Picked by mistake and put right at once: they never really held it.
+      const slip = (entityId: string, from: ID) => store.matchOpen(from) && store.matchedSince(entityId, from, now - QUICK_CORRECTION_MS);
+      for (const c of changes) if (c.from && !slip(c.thing.entityId, c.from) && (!admins.has(c.from) || shown.has(c.from))) store.rememberHolder(c.thing.entityId, c.from);
+      for (const c of changes) store.noteMatch(c.thing.entityId, c.to, now);
+      for (const c of changes) if (c.from) store.setMatchOpen(c.from, false);
+      for (const c of changes) if (c.to) store.setMatchOpen(c.to, true);
       // Anyone else holding a member that has just been given to another person lets go of it.
       for (const t of store.things()) if (t.kind === 'person' && t.memberId && claimed.has(t.memberId) && !body.people.some((p) => p.id === t.id)) store.updateThing(t.id, { memberId: null });
       for (const p of body.people) {
@@ -380,8 +491,10 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
           if (p.memberId) store.setPresenceShown(p.memberId, false);
         }
         store.updateThing(p.id, { memberId: p.memberId, included: p.included });
+        if (p.memberId) store.dropKeptMatches(p.memberId);
       }
     });
+    for (const c of changes) tellMatch(req, c.thing, c.from, c.to);
     rt.publishNow();
     return { ok: true as const };
   });
@@ -395,8 +508,8 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   });
 
   app.put('/api/smarthome/setup/permissions', { config: { admin: true } }, async (req) => {
-    const body = parse(permissionsInput, req.body);
     const before = store.permissions();
+    const body = { ...before, ...parse(permissionsInput, req.body) };
     store.setKv('permissions', body);
     if (before.children !== body.children || before.display !== body.display) {
       log(whoOf(app, req), { action: 'updated', recordType: 'smarthome.permissions', recordId: null, summary: 'changed what children and wall displays may control in the smart home' });
@@ -617,6 +730,11 @@ const mod: HomewickModule = {
     registerControl(app, rt, log);
     registerAccess(app, rt, log);
     registerPlatform(app, rt);
+
+    // A former grown-up keeps their own say over which Home Assistant person they are.
+    app.services.members?.onRoleChanged?.((memberId, { from, to }) => {
+      if ((from === 'child') !== (to === 'child')) rt.store.setWasGrownUp(memberId, to === 'child' && Boolean(app.services.members?.isFormerGrownUp?.(memberId)));
+    });
 
     // Someone removed from the family is no longer shown, tracked or told anything.
     app.services.members?.onRemoved((memberId) => {

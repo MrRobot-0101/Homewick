@@ -382,6 +382,45 @@ describe('place reminders', () => {
     expect(await seen(blake.cookie, aimed.id)).toMatchObject({ lastFiredAt: expect.any(String) });
   });
 
+  it('moving or re-watching a reminder says nothing about when the person it was for got there', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    await optIn(blake.cookie, { shareWith: 'nobody' });
+    const set = async (text: string, repeat = false) => (await reminder(blake.cookie, { placeId: shop.id, trigger: 'arrive', text, repeat })).body;
+    const moved = await set('moved', true);
+    const repeated = await set('repeated');
+    const toggled = await set('toggled');
+    const replaced = await set('replaced');
+    const waiting = (await reminder(blake.cookie, { placeId: home.id, trigger: 'arrive', text: 'waiting' })).body;
+    await move(blake.cookie, AWAY);
+    await move(blake.cookie, SHOP);
+    expect(sent).toHaveLength(4);
+
+    const patch = async (id: string, body: object) => (await call<PlaceReminder>(pat.cookie, 'PATCH', `/api/place-reminders/${id}`, body)).body;
+    // Given to someone else: the old time does not come with it.
+    expect(await patch(moved.id, { memberId: pat.member.id })).toMatchObject({ memberId: pat.member.id, lastFiredAt: null, active: true });
+    // Every other change answers the same for a used-up reminder as for one still waiting.
+    for (const body of [{ repeat: true }, { active: false }, { active: true }, { placeId: home.id }, { trigger: 'leave' }]) {
+      const used = (await reminder(blake.cookie, { placeId: shop.id, trigger: 'arrive', text: 'used' })).body;
+      await move(blake.cookie, AWAY, 7 * 60);
+      await move(blake.cookie, SHOP, 10);
+      const fresh = (await reminder(blake.cookie, { placeId: shop.id, trigger: 'arrive', text: 'fresh' })).body;
+      const a = await patch(used.id, body);
+      const b = await patch(fresh.id, body);
+      expect({ active: a.active, lastFiredAt: a.lastFiredAt }, JSON.stringify(body)).toEqual({ active: b.active, lastFiredAt: b.lastFiredAt });
+    }
+    expect((await patch(repeated.id, { repeat: true })).active).toBe(true);
+    expect((await patch(toggled.id, { active: false })).active).toBe(false);
+    expect((await patch(replaced.id, { placeId: home.id })).active).toBe(true);
+    expect((await patch(waiting.id, { text: 'still waiting' })).active).toBe(true);
+    // A change of words alone keeps the record for the person it belongs to.
+    const worded = (await reminder(blake.cookie, { placeId: shop.id, trigger: 'arrive', text: 'worded' })).body;
+    await move(blake.cookie, AWAY, 7 * 60);
+    await move(blake.cookie, SHOP, 10);
+    await patch(worded.id, { text: 'new words', placeId: shop.id, trigger: 'arrive', repeat: false });
+    expect((await reminders(blake.cookie)).find((r) => r.id === worded.id)).toMatchObject({ active: false, lastFiredAt: expect.any(String) });
+  });
+
   it('sends an "anyone" reminder only for people who share their location with whoever set it', async () => {
     const blake = await t.addMember({ name: 'Blake', role: 'adult' });
     await optIn(blake.cookie, { shareWith: 'nobody' });
@@ -1011,6 +1050,32 @@ describe('who receives it', () => {
   });
 });
 
+describe('one person at a time, and only for whoever tapped', () => {
+  it('adds or takes off one chosen person, so an older list never brings someone back', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    await optIn(t.cookie, { shareWith: 'chosen', shareWithMemberIds: [blake.member.id, sam.member.id] });
+    const pick = (id: string, on: boolean) => call<LocationPrefs>(t.cookie, 'PUT', '/api/location/prefs', { shareWith: 'chosen', chosen: { id, on } });
+    expect((await pick(blake.member.id, false)).body.shareWithMemberIds).toEqual([sam.member.id]);
+    expect((await pick(sam.member.id, false)).body.shareWithMemberIds).toEqual([]);
+    expect((await pick(sam.member.id, true)).body.shareWithMemberIds).toEqual([sam.member.id]);
+    expect((await pick(t.admin.id, true)).body.shareWithMemberIds).toEqual([sam.member.id]); // never "yourself"
+    expect((await pick('nobody-here', true)).status).toBe(400);
+  });
+
+  it('turns down a change or a position sent for someone who is no longer the one signed in', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const refused = await call(blake.cookie, 'PUT', '/api/location/prefs', { sharing: true, forMember: t.admin.id });
+    expect(refused.status).toBe(409);
+    expect((await call<LocationPrefs>(blake.cookie, 'GET', '/api/location/prefs')).body.sharing).toBe(false);
+    expect((await call(blake.cookie, 'PUT', '/api/location/prefs', { sharing: true, forMember: blake.member.id })).status).toBe(200);
+    expect((await report(blake.cookie, north(10), { forMember: t.admin.id })).status).toBe(409);
+    expect(storedPositions()).toBe(0);
+    expect((await report(blake.cookie, north(10), { forMember: blake.member.id })).status).toBe(200);
+    expect(storedPositions()).toBe(1);
+  });
+});
+
 describe('who receives it, for someone who has not chosen', () => {
   it('is the grown-ups only: a child never sees it, nor does the wall display', async () => {
     const blake = await t.addMember({ name: 'Blake', role: 'adult' });
@@ -1140,5 +1205,110 @@ describe('the activity log and search', () => {
     if (res.status === 404) return;
     expect(JSON.stringify(res.body)).not.toMatch(/At Grandma|latitude/);
     expect((res.body.hits ?? []).filter((h) => h.module === 'location')).toEqual([]);
+  });
+});
+
+describe('moving between grown-up and child', () => {
+  const setRole = async (id: string, role: 'adult' | 'child' | 'admin') => {
+    const res = await t.api('PATCH', `/api/members/${id}`, { role, parentPin: TEST_PIN });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+  const prefs = async (cookie: string) => (await call<LocationPrefs>(cookie, 'GET', '/api/location/prefs')).body;
+  const asChild = async (id: string) => (await t.api<ChildLocationSharing[]>('GET', '/api/location/children')).body.find((c) => c.memberId === id)!;
+
+  it('switches sharing off, deletes the position, and leaves a former grown-up to decide for themselves', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    await optIn(blake.cookie);
+    await report(blake.cookie, north(10));
+    expect(storedPositions()).toBe(1);
+    sent = [];
+
+    await setRole(blake.member.id, 'child');
+    expect(storedPositions()).toBe(0);
+    expect(await prefs(blake.cookie)).toMatchObject({ sharing: false, state: 'off' });
+    expect((await prefs(blake.cookie)).needsParent).toBeUndefined();
+    expect(sent.map((n) => [n.title, n.memberIds])).toContainEqual(['Location sharing is off', [blake.member.id]]);
+    expect(await asChild(blake.member.id)).toMatchObject({ sharing: false, ownSay: true });
+    const url = `/api/location/children/${blake.member.id}`;
+    expect((await t.api('PUT', url, { sharing: true })).status).toBe(403);
+    expect((await prefs(blake.cookie)).sharing).toBe(false);
+
+    // They can turn it on themselves; an admin may still turn it off, but not back on.
+    expect((await optIn(blake.cookie)).status).toBe(200);
+    expect((await t.api('PUT', url, { sharing: true })).status).toBe(200);
+    expect((await t.api('PUT', url, { sharing: false })).status).toBe(200);
+    expect((await t.api('PUT', url, { sharing: true })).status).toBe(403);
+
+    // A grown-up again: off again, and the usual grown-up rule.
+    await optIn(blake.cookie);
+    await report(blake.cookie, north(10));
+    await setRole(blake.member.id, 'adult');
+    expect(await prefs(blake.cookie)).toMatchObject({ sharing: false, state: 'off' });
+    expect(storedPositions()).toBe(0);
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM location_own_say').get()).toEqual({ n: 0 });
+  });
+
+  it('leaves a parent to switch it on for a child who was only a grown-up by mistake', async () => {
+    const added = (await t.api<{ id: string }>('POST', '/api/members', { name: 'Finn', role: 'adult', parentPin: TEST_PIN })).body.id;
+    await setRole(added, 'child');
+    // With a PIN, so the sign-in carries on through the changes of role.
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '2468' });
+    await setRole(kit.member.id, 'adult');
+    await setRole(kit.member.id, 'child');
+    for (const id of [added, kit.member.id]) {
+      expect((await asChild(id)).ownSay).toBeUndefined();
+      expect((await t.api('PUT', `/api/location/children/${id}`, { sharing: true })).status).toBe(200);
+    }
+    // The child still cannot switch it on for themself.
+    expect((await optIn(kit.cookie, { sharing: false })).status).toBe(200);
+    expect((await optIn(kit.cookie)).status).toBe(403);
+  });
+
+  it('leaves it to a child who grew up here and signed in as a grown-up', async () => {
+    const kit = await t.addMember({ name: 'Kit', role: 'child', pin: '739164' });
+    await setRole(kit.member.id, 'adult');
+    expect((await call(t.deviceCookie, 'POST', '/api/auth/login', { memberId: kit.member.id, pin: '739164' })).status).toBe(200);
+    await setRole(kit.member.id, 'child');
+    expect((await asChild(kit.member.id)).ownSay).toBe(true);
+    expect((await t.api('PUT', `/api/location/children/${kit.member.id}`, { sharing: true })).status).toBe(403);
+  });
+
+  it('tells the admins when a change of role switches sharing off, and a child that a parent can turn it on again', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child', pin: '2468' });
+    await optInChild(finn);
+    sent = [];
+    await setRole(finn.member.id, 'adult');
+    const told = () => sent.filter((n) => n.title === 'Location sharing is off').map((n) => [n.memberIds, n.body]);
+    expect(told()).toContainEqual([[t.admin.id], 'Finn’s role in the family changed, so their location sharing was switched off.']);
+    // Sharing again (put in place directly: as a grown-up he would first have to confirm his PIN, and so become one).
+    t.app.db.prepare('UPDATE location_prefs SET sharing = 1 WHERE member_id = ?').run(finn.member.id);
+    sent = [];
+    await setRole(finn.member.id, 'child');
+    expect(told()).toEqual([
+      [[finn.member.id], 'Your role in the family changed, so location sharing was switched off. A parent or guardian can turn it on again.'],
+      [[t.admin.id], 'Finn’s role in the family changed, so their location sharing was switched off. You can turn it on again in Settings → Location.'],
+    ]);
+    // Nothing is said when nothing was being shared.
+    sent = [];
+    await setRole(finn.member.id, 'adult');
+    expect(told()).toEqual([]);
+  });
+
+  it('treats a child who was never a grown-up as before, and a change between grown-up and admin changes nothing', async () => {
+    // With a PIN, so the sign-in carries on through the change of role.
+    const finn = await t.addMember({ name: 'Finn', role: 'child', pin: '2468' });
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    expect((await asChild(finn.member.id)).ownSay).toBeUndefined();
+    await optInChild(finn);
+    await report(finn.cookie, north(10));
+    await setRole(finn.member.id, 'adult');
+    expect((await prefs(finn.cookie)).sharing).toBe(false);
+    expect(storedPositions()).toBe(0);
+
+    await optIn(blake.cookie);
+    await report(blake.cookie, north(10));
+    await setRole(blake.member.id, 'admin');
+    expect((await prefs(blake.cookie)).sharing).toBe(true);
+    expect(storedPositions()).toBe(1);
   });
 });

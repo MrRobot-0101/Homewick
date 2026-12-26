@@ -7,28 +7,44 @@
  *   1. Unpack (or copy) it into a temporary folder inside the data folder, so on the same disk.
  *   2. Check it there: every entry a plain file or folder that stays inside, a Homewick database that passes
  *      SQLite's integrity check and is not from a newer Homewick, and the manifest if there is one.
- *   3. Move the current data into `before-restore-<date>-<time>` and the checked copy into its place.
+ *   3. Sign everyone out in that copy. When the current database can be read, copy into it who and what may get in
+ *      now (trusted devices, PINs, roles, invites, wall displays and feed addresses), as a restore from Settings does,
+ *      and keep switched off what has been switched off. When it can't, unused invites in the copy end and its family
+ *      calendar address is replaced. A folder an earlier restore put aside (`before-restore-…` or `restore/rollback-…`)
+ *      keeps its own people, PINs and roles.
+ *      The database stays as the release that made the backup left it, so that release can still use it. What it has
+ *      no place for is kept beside it (CARRIED), and taken in if this release is the next to start on it.
+ *   4. Move the current data into `before-restore-<date>-<time>` and the checked copy into its place.
  *
  * A backup protected with a passphrase (core/backup-protection.ts) is decrypted in that temporary folder, between
  * steps 1 and 2, with the passphrase or recovery key the person types. After that it is like any other.
  *
- * Until step 3 the current data is not touched, and step 3 only renames. Nothing is ever deleted except the
+ * Until step 4 the current data is not touched, and step 4 only renames. Nothing is ever deleted except the
  * temporary folder: the person removes `before-restore-…` once they are happy, or restores it to go back.
- * Homewick's own backups inside the data folder stay where they are. If the power goes during step 3, a note beside
+ * Homewick's own backups inside the data folder stay where they are. If the power goes during step 4, a note beside
  * the data (`.restore-swap.json`) lets the next start of Homewick, or the next restore, put everything back.
  *
  * (Restoring from Settings → Backups: core/restore.ts.)
  */
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import { appVersion, FILE_DIRS, formatBytes, freeBytes, listFiles, verifyBackup } from './backup.js';
-import { DamagedFile, decryptTo, ENC, readProtectedHeader, readProtection, unlock, type BackupKey } from './backup-protection.js';
+import { NO_LONGER_PROTECTED, wasProtected, DamagedFile, decryptTo, ENC, readProtectedHeader, readProtection, unlock, type BackupKey } from './backup-protection.js';
+import { safeguardingMigrations } from '../modules/assistant/safeguarding.js';
+import { discoverKeptMigrations } from '../modules/discover/store.js';
+import { ownSayMigrations } from '../modules/location/engine.js';
+import { medicineMigrations } from '../modules/medicines/schema.js';
+import { wishlistOwnSayMigrations } from '../modules/occasions/state.js';
+import { authMigrations } from './auth.js';
+import { approvingDevices } from './trust.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
-import { BACKUP_NAME, restoreRoot, undoInterruptedRestore } from './restore.js';
+import { runMigrations } from './db.js';
+import { ACCESS_TABLES, BACKUP_NAME, keepAccess, keepSinceSetAside, keepSwitchedOff, NOT_ONLY_DATA, restoreRoot, undoInterruptedRestore, unknownSchema } from './restore.js';
 import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote } from './restore-undo.js';
 import { compareVersions, readVersionRecord } from './upgrade.js';
 
@@ -44,6 +60,12 @@ const MAX_LIST = 256 * 1024 * 1024;
 /** What a built-in backup holds besides the data itself. Not wanted in a data folder. */
 const BACKUP_ONLY = ['manifest.json', 'verified.json', 'README.txt'];
 
+/**
+ * A line for the terminal. File names and messages from a backup are shown as text: control characters, and those
+ * that reorder or break a line, become "?".
+ */
+export const forTerminal = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, '?');
+
 /** The restore was refused. The current data has not been changed. */
 export class RestoreRefused extends Error {}
 
@@ -52,6 +74,10 @@ export interface FilesRestored {
   kept: string | null;
   members: number;
   photos: number;
+  /** Trusted devices, PINs, roles and the rest of ACCESS_TABLES are as they were just before, not as in the backup. */
+  accessKept: boolean;
+  /** The source was data an earlier restore put aside: it has its own people, PINs, roles and trusted devices again. */
+  wentBack?: boolean;
   /** Things the person should know, though the restore went ahead. */
   warnings: string[];
 }
@@ -68,6 +94,8 @@ export interface RestoreFilesOptions {
    * Null: there is nobody to ask.
    */
   askPassphrase?: (wrong: boolean) => Promise<string | null>;
+  /** Asked before restoring a backup that was made protected and is not any more. No answer, or no: it is refused. */
+  confirmUnprotected?: () => Promise<boolean>;
 }
 
 const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -210,6 +238,208 @@ function protectionWarning(before: string | null | undefined, now: string | null
 /** `protection`: the key the restored data will protect its own backups with, as in protectionOf. */
 type Checked = Pick<FilesRestored, 'members' | 'photos' | 'warnings'> & { protection: string | null | undefined };
 
+const UNCHECKED =
+  'Trusted devices, family members and PINs are as they were when this backup was made. Check Settings → Trusted devices and Settings → Family: ' +
+  'remove any phone, computer or person that should no longer get in, and change any PIN that others may know.';
+
+/**
+ * For a copy whose access can't be taken from the household being replaced: links nobody has used yet stop working,
+ * and the family calendar gets a new address. Returns what to tell the person about it.
+ */
+function endOldLinks(db: Database.Database): string {
+  const has = (table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  if (has('invites')) db.prepare('UPDATE invites SET expires_at = ? WHERE used_at IS NULL').run(new Date(Date.now() - 1000).toISOString());
+  const replaced = has('calendar_meta') && db.prepare("UPDATE calendar_meta SET value = ? WHERE key = 'ical_token' AND value != ''").run(crypto.randomBytes(24).toString('base64url')).changes > 0;
+  return (
+    'Invite and PIN reset links in it that had not been used no longer work.' +
+    (replaced ? ' The family calendar has a new address: add it to calendar apps again from Settings → Calendars.' : '') +
+    ' Things to do calendar links are as they were then: replace any that others may have in Settings → Private calendar links.'
+  );
+}
+
+/** Is `source` a folder an earlier restore put the household's data in? By hand (`before-restore-…`) or from Settings. */
+const wasPutAside = (source: string): boolean =>
+  path.basename(source).startsWith(BEFORE_RESTORE) || (path.basename(source).startsWith('rollback-') && path.basename(path.dirname(source)) === 'restore');
+
+/** A copy of the current database in `aside`, so that the data folder is left exactly as it is; null when there is none. */
+function copyCurrent(dataDir: string, aside: string): string | null {
+  const name = [DB_FILE_NAME, LEGACY_DB_FILE_NAME].find((n) => present(path.join(dataDir, n)));
+  if (!name) return null;
+  const was = path.join(aside, 'was');
+  for (const end of ['', '-wal', '-journal']) if (present(path.join(dataDir, `${name}${end}`))) fs.copyFileSync(path.join(dataDir, `${name}${end}`), `${was}${end}`);
+  return was;
+}
+
+type Access = Pick<FilesRestored, 'accessKept' | 'wentBack' | 'warnings'>;
+
+/** The areas' own updates that hold a note of a change between grown-up and child, which keepAccess brings over. */
+const NOTE_MIGRATIONS = [...ownSayMigrations, ...safeguardingMigrations, ...discoverKeptMigrations, ...wishlistOwnSayMigrations, ...medicineMigrations];
+
+/**
+ * Who and what may get in, in a copy whose sessions are already ended. `update`: a copy that may be brought up to date
+ * with the places where areas keep their notes.
+ */
+function chooseAccess(db: Database.Database, dataDir: string, staging: string, goingBack: boolean, update: boolean): Access {
+  let current: string | null = null;
+  const unchecked = (why: string) => {
+    const warnings = [`${why} ${UNCHECKED} ${endOldLinks(db)}`];
+    // Someone here now who is also in the backup keeps what they have switched off.
+    if (current) {
+      try {
+        keepSwitchedOff(db, current);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw err;
+        /* the data being replaced can't be read */
+      }
+    }
+    return { accessKept: false, warnings };
+  };
+  // Read from a copy, so that the data folder is left exactly as it is.
+  const aside = fs.mkdtempSync(path.join(staging, STAGING));
+  try {
+    if (goingBack) {
+      try {
+        const was = copyCurrent(dataDir, aside);
+        if (was) {
+          keepSinceSetAside(db, was);
+          return { accessKept: false, wentBack: true, warnings: [] };
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new RestoreRefused(NO_ROOM);
+        // The data being replaced can't be read: there is nothing to take from it.
+      }
+      return { accessKept: false, wentBack: true, warnings: [endOldLinks(db)] };
+    }
+    const was = copyCurrent(dataDir, aside);
+    if (!was) return unchecked('There was no household here to compare with.');
+    let admins: { id: string }[];
+    const replaced = new Database(was, { fileMustExist: true });
+    try {
+      admins = replaced.prepare("SELECT id FROM members WHERE role = 'admin'").all() as { id: string }[];
+    } finally {
+      replaced.close();
+    }
+    current = was;
+    if (!admins.length) return unchecked('There was no household here to compare with.');
+    const inBackup = db.prepare('SELECT 1 FROM members WHERE id = ?');
+    if (!admins.some((a) => inBackup.get(a.id))) return unchecked('None of the admins here now are in this backup.');
+    if (update) runMigrations(db, NOTE_MIGRATIONS);
+    const returned = keepAccess(db, was, ACCESS_TABLES);
+    const one = returned.length === 1;
+    return {
+      accessKept: true,
+      warnings: returned.length
+        ? [`${returned.join(', ')} ${one ? 'is' : 'are'} in this backup but not in the household just before it, so ${one ? 'has' : 'have'} no PIN now and ${one ? 'is not an admin' : 'are not admins'}: send a PIN reset link from Settings → Family, or remove them again.`]
+        : [],
+    };
+  } catch (err) {
+    if (err instanceof RestoreRefused) throw err;
+    if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new RestoreRefused(NO_ROOM);
+    return unchecked("The data being replaced couldn't be read.");
+  } finally {
+    fs.rmSync(aside, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Before the checked copy goes live: sign everyone out in it and, when the data being replaced can be read, keep who
+ * and what may get in as it is there, as a restore from Settings does (keepAccess, core/restore.ts). That needs one
+ * of the admins here now to be in the backup: otherwise (a new install, say) nobody might be able to get in at all.
+ * Going back to data an earlier restore put aside keeps that data's own.
+ */
+function keepAccessAsNow(dataDir: string, staging: string, goingBack: boolean): Access {
+  const file = path.join(staging, [DB_FILE_NAME, LEGACY_DB_FILE_NAME].find((n) => fs.existsSync(path.join(staging, n)))!);
+  const carried = path.join(staging, CARRIED);
+  // One that came with a copy of a data folder was for that folder.
+  fs.rmSync(carried, { force: true });
+  const signOutAndChoose = (name: string, update: boolean): Access => {
+    const db = new Database(name, { fileMustExist: true });
+    try {
+      // An older backup gets today's sign-in tables first, which record who was signed in where, and only then are the
+      // sessions ended.
+      if (update) runMigrations(db, authMigrations);
+      db.exec('DELETE FROM sessions');
+      const access = chooseAccess(db, dataDir, staging, goingBack, update);
+      if (update && db.prepare("SELECT 1 FROM members WHERE role = 'admin'").get() && !approvingDevices(db).length) {
+        access.warnings.push(
+          'No family admin has a trusted phone or computer in this data, so nobody may be able to approve one. If so, once Homewick is running, run on the server: ' +
+            'node --import tsx src/cli.ts reset-pin "<admin name>" (with Docker: docker compose exec homewick node --import tsx src/cli.ts reset-pin "<admin name>") ' +
+            'and open the link within 30 minutes. See "Recovery" in docs/SECURITY.md.',
+        );
+      }
+      return access;
+    } finally {
+      db.close();
+    }
+  };
+
+  const before = new Database(file, { fileMustExist: true });
+  let older: boolean;
+  try {
+    const applied = new Set((before.prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id));
+    older = [...authMigrations, ...NOTE_MIGRATIONS].some((m) => !applied.has(m.id));
+  } finally {
+    before.close();
+  }
+  // Up to date already: the database itself is all there is to work on.
+  if (!older) return signOutAndChoose(file, true);
+
+  // Made by an older release: the database takes what it has a place for, and no update. A copy of it is brought up to
+  // date and takes everything.
+  fs.copyFileSync(file, carried);
+  const own = signOutAndChoose(file, false);
+  const access = signOutAndChoose(carried, true);
+  // The database the older release would use must hold the same people, PINs and devices as the copy.
+  if (access.accessKept && !own.accessKept) {
+    throw new RestoreRefused('Who may get in now could not be written into that backup, so nothing was restored.');
+  }
+  const db = new Database(carried, { fileMustExist: true });
+  try {
+    db.exec('CREATE TABLE restored_as (sha256 TEXT NOT NULL)');
+    db.prepare('INSERT INTO restored_as (sha256) VALUES (?)').run(sha256Of(file));
+  } finally {
+    db.close();
+  }
+  return access;
+}
+
+const sha256Of = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+/** Beside a database restored by hand from an older release's backup: what that release's database has no place for. */
+export const CARRIED = 'restore-carry.db';
+
+/**
+ * At start, before the database opens: the copy kept by a restore by hand, when the database is byte for byte as the
+ * restore left it. Once anything has run on it (the older release, say), what was kept is out of date and is deleted.
+ */
+export function carriedByRestore(dataDir: string, log: Pick<FastifyBaseLogger, 'warn'>): string | null {
+  const carried = path.join(dataDir, CARRIED);
+  if (!present(carried)) return null;
+  try {
+    const name = [DB_FILE_NAME, LEGACY_DB_FILE_NAME].find((n) => present(path.join(dataDir, n)));
+    const db = new Database(carried, { readonly: true, fileMustExist: true });
+    let restored: string | undefined;
+    try {
+      restored = (db.prepare('SELECT sha256 FROM restored_as').get() as { sha256: string } | undefined)?.sha256;
+    } finally {
+      db.close();
+    }
+    const file = name && path.join(dataDir, name);
+    if (file && !((fs.statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) && restored === sha256Of(file)) return carried;
+  } catch (err) {
+    log.warn({ err }, "What a restore by hand kept beside the database can't be read");
+  }
+  fs.rmSync(carried, { force: true });
+  return null;
+}
+
+/** Once the restored database is up to date: take in what the restore kept beside it. */
+export function takeInCarried(db: Database.Database, carried: string): void {
+  keepAccess(db, carried, ACCESS_TABLES);
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  fs.rmSync(carried, { force: true });
+}
+
 async function check(staging: string, opts: RestoreFilesOptions): Promise<Checked> {
   for (const dir of FILE_DIRS) {
     if (present(path.join(staging, dir)) && !fs.statSync(path.join(staging, dir)).isDirectory()) throw new RestoreRefused(`${dir} in that backup is a file, not a folder, so it isn't a complete Homewick backup.`);
@@ -247,6 +477,8 @@ async function check(staging: string, opts: RestoreFilesOptions): Promise<Checke
     try {
       const integrity = db.pragma('integrity_check', { simple: true });
       if (integrity !== 'ok') throw new RestoreRefused(`The database in that backup is damaged (${String(integrity).slice(0, 120)}).`);
+      // Before anything is written to it.
+      if (unknownSchema(db).length) throw new RestoreRefused(NOT_ONLY_DATA);
       const has = (table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
       const count = (table: string) => (has(table) ? (db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n : 0);
       if (!has('_migrations') || !has('members')) throw new RestoreRefused(`${dbName} in that backup isn't a Homewick database.`);
@@ -291,6 +523,38 @@ function missingFiles(db: Database.Database, staging: string, dir: (typeof FILE_
     return 0; // a database from before these columns
   }
   return rel.filter((f) => !((fs.statSync(path.join(staging, dir, f), { throwIfNoEntry: false })?.size ?? 0) > 0)).length;
+}
+
+/**
+ * A backup that was made protected and is not any more is only restored when the person says so: the household being
+ * replaced knows which backups it protected.
+ */
+async function askAboutUnprotected(source: string, staging: string, opts: RestoreFilesOptions): Promise<void> {
+  const names = [path.basename(source).replace(/\.(tar\.gz|tgz|tar)$/, '')];
+  try {
+    names.push(String((JSON.parse(fs.readFileSync(path.join(staging, 'manifest.json'), 'utf8')) as { name?: unknown }).name));
+  } catch {
+    /* no manifest */
+  }
+  const made = names.filter((n) => BACKUP_NAME.test(n));
+  if (!made.length) return;
+  const aside = fs.mkdtempSync(path.join(staging, STAGING));
+  let was: boolean;
+  try {
+    const current = copyCurrent(opts.dataDir, aside);
+    if (!current) return;
+    const db = new Database(current, { fileMustExist: true });
+    try {
+      was = made.some((n) => wasProtected(db, n));
+    } finally {
+      db.close();
+    }
+  } catch {
+    return; // the data being replaced can't be read, so it can't say
+  } finally {
+    fs.rmSync(aside, { recursive: true, force: true });
+  }
+  if (was && !(await opts.confirmUnprotected?.())) throw new RestoreRefused(NO_LONGER_PROTECTED);
 }
 
 /** Left alone in the data folder: Homewick's backups, wherever BACKUP_DIR puts them, and data an earlier restore kept. */
@@ -443,11 +707,13 @@ export async function restoreFiles(opts: RestoreFilesOptions): Promise<FilesRest
     if (link) throw new RestoreRefused(`${LINK}: ${link}`);
     if (!st.isDirectory()) key = await keyFor(staging, opts);
     const damaged = key ? await decryptAll(staging, key, Boolean(opts.ignoreManifest)) : [];
+    if (!key) await askAboutUnprotected(source, staging, opts);
     const { protection, ...found } = await check(staging, opts);
     const changed = protectionWarning(protectionIn(dataDir, staging), protection);
+    const access = keepAccessAsNow(dataDir, staging, st.isDirectory() && wasPutAside(source));
     ownAs(dataDir, staging);
     const kept = swap(dataDir, staging);
-    return { ...found, kept, warnings: [...warnings, ...damaged, ...found.warnings, ...(changed ? [changed] : [])] };
+    return { ...found, kept, accessKept: access.accessKept, wentBack: access.wentBack, warnings: [...warnings, ...damaged, ...found.warnings, ...(changed ? [changed] : []), ...access.warnings] };
   } finally {
     await fsp.rm(staging, { recursive: true, force: true });
   }

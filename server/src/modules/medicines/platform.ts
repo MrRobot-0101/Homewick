@@ -36,10 +36,10 @@ export function forWhom(owner: Member, actorId: ID | null): string {
 export function createMedicinesPlatform(app: FastifyInstance, store: MedicineStore) {
   const db = app.db;
 
-  /** A line in the activity log, seen only by the people who may see the owner's medicines. Never throws. */
-  function record(owner: Member, actor: Actor, entry: Omit<ActivityEntry, 'module' | 'actor' | 'memberIds' | 'adultOnly' | 'adminOnly' | 'hiddenFrom' | 'changes'>): void {
+  /** A line in the activity log, seen only by the people who may see the owner's medicines (or the one it is about). Never throws. */
+  function record(owner: Member, actor: Actor, entry: Omit<ActivityEntry, 'module' | 'actor' | 'memberIds' | 'adultOnly' | 'adminOnly' | 'hiddenFrom' | 'changes'>, about?: MedicineRow): void {
     try {
-      app.services.activity?.record({ module: 'medicines', ...entry, actor, memberIds: store.audience(owner) });
+      app.services.activity?.record({ module: 'medicines', ...entry, actor, memberIds: store.audience(owner, about) });
     } catch (err) {
       app.log.warn({ err }, 'medicines: could not write to the activity log');
     }
@@ -59,7 +59,7 @@ export function createMedicinesPlatform(app: FastifyInstance, store: MedicineSto
       title: `${owner.name}'s ${s.medicine.name}`,
       snapshot: s,
       actor,
-      memberIds: store.audience(owner),
+      memberIds: store.audience(owner, s.medicine),
     });
   }
 
@@ -77,7 +77,7 @@ export function createMedicinesPlatform(app: FastifyInstance, store: MedicineSto
   function restore(s: MedicineSnapshot, by: { role: SessionRole; memberId: ID | null }): void {
     const owner = store.memberById(s.medicine.member_id);
     // Asked again now, not as it was when deleted: someone no longer a carer cannot put it back.
-    if (!owner || !store.canManage(by, owner)) throw notFound('That is no longer in Recently deleted');
+    if (!owner || !store.canManage(by, owner, s.medicine)) throw notFound('That is no longer in Recently deleted');
     if (store.medicineRow(s.medicine.id)) throw httpError(409, 'exists', `${s.medicine.name} is already back`);
     put('medicines', s.medicine as unknown as Record<string, unknown>);
     for (const d of s.doses) put('medicines_doses', d as unknown as Record<string, unknown>);
@@ -89,7 +89,7 @@ export function createMedicinesPlatform(app: FastifyInstance, store: MedicineSto
     if (needle.length < 2 || viewer.role === 'display') return [];
     const hits: SearchHit[] = [];
     for (const owner of store.visiblePeople(viewer)) {
-      for (const r of store.q.medicinesOf.all(owner.id) as MedicineRow[]) {
+      for (const r of store.medicinesFor(viewer, owner)) {
         if (!r.name.toLowerCase().includes(needle)) continue;
         hits.push({
           module: 'medicines',
@@ -98,7 +98,7 @@ export function createMedicinesPlatform(app: FastifyInstance, store: MedicineSto
           title: r.name,
           subtitle: `${owner.id === viewer.memberId ? 'Your' : `${owner.name}'s`} medicine${r.active ? '' : ' · paused'}`,
           url: `/medicines/person/${encodeURIComponent(owner.id)}`,
-          memberIds: store.audience(owner),
+          memberIds: store.audience(owner, r),
         });
       }
     }
@@ -108,6 +108,17 @@ export function createMedicinesPlatform(app: FastifyInstance, store: MedicineSto
   function register(): void {
     app.services.trash?.handler(TRASH_MEDICINE, {
       module: 'medicines',
+      // A deleted medicine follows who may see it now, not who could when it was deleted: someone who is no longer a
+      // carer no longer sees it, and a new one does.
+      membersNow(snap) {
+        const { medicine } = snap as MedicineSnapshot;
+        const owner = store.memberById(medicine.member_id);
+        return owner ? store.audience(owner, medicine) : [];
+      },
+      membersNowDecide: true,
+      logName(snap) {
+        return `a medicine for ${store.memberName((snap as MedicineSnapshot).medicine.member_id) ?? 'someone'}`;
+      },
       restore(snap, by) {
         restore(snap as MedicineSnapshot, by);
         app.bus.publish('medicines');

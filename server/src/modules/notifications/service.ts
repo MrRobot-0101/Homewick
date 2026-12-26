@@ -53,6 +53,8 @@ export interface PushPayload {
   clearOnly?: true;
   /** The member's unread count, for the number on the app's icon. */
   unread?: number;
+  /** The member it is for: only they are shown it in full. A wall display's has none. */
+  to?: ID;
 }
 
 /** One subscription's push: accepted, gone (404/410, deleted), credentials refused (401/403) or another failure. */
@@ -318,7 +320,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       for (const sub of subs) {
         // Anything this device still shows that has since been dealt with goes with it. This is the one moment an iPhone allows.
         const clear = store.leftOn(sub.id, since);
-        jobs.push({ sub, payload: { ...payload(c.id), unread, ...(actions.length ? { actions } : {}), ...(clear.length ? { clear } : {}) } });
+        jobs.push({ sub, payload: { ...payload(c.id), to: c.memberId, unread, ...(actions.length ? { actions } : {}), ...(clear.length ? { clear } : {}) } });
       }
     }
     // Wall displays have no member: they only hear household-wide news, and never a repeat of a deduped one.
@@ -476,7 +478,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       id: row.id,
       clear: rows.map((r) => r.id),
       clearOnly: true,
-      ...(memberId ? { unread: store.unreadCount(memberId) } : {}),
+      ...(memberId ? { to: memberId, unread: store.unreadCount(memberId) } : {}),
     };
   }
 

@@ -9,6 +9,7 @@ import { Button, Field, Modal, Select, Switch, TextInput, confirmDialog, toast, 
 import { useCategories, useDeleteCategory, useDeleteIncome, useDeleteSpend, useSaveCategory, useSaveIncome, useSaveSpend } from './api';
 import { FREQUENCIES, isDate, parseAmount, todayIso } from './format';
 import { AmountInput, PeoplePicker } from './parts';
+import { LAST_CATEGORY_KEY } from '../../lib/sessionOwner';
 
 const EMOJI = ['🛒', '⛽', '🍽️', '🎉', '👕', '☕', '🎬', '💊', '💇', '📚', '🎮', '🏋️', '🧸', '🌱', '🚌', '💷'];
 
@@ -43,7 +44,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
     setRefund(editing ? editing.amount < 0 : false);
     setMore(editing ? editing.amount < 0 : false);
     setKeepPrivate(editing ? editing.private !== false : true);
-    setCategory(editing?.category ?? target.category ?? localStorage.getItem('homewick-money-last-category') ?? 'food');
+    setCategory(editing?.category ?? target.category ?? localStorage.getItem(LAST_CATEGORY_KEY) ?? 'food');
     setDate(editing?.date ?? todayIso());
     setNote(editing?.note ?? '');
     setWho(editing ? (editing.memberId ? [editing.memberId] : []) : me ? [me.id] : []);
@@ -66,7 +67,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
       { id: editing?.id, input: { amount: refund ? -value : value, category: chosen, date, note: note.trim(), memberId: who[0] ?? null, ...privacy } },
       {
         onSuccess: () => {
-          localStorage.setItem('homewick-money-last-category', chosen);
+          localStorage.setItem(LAST_CATEGORY_KEY, chosen);
           toast(editing ? 'Saved' : refund ? 'Refund logged' : 'Added', 'success');
           onClose();
         },

@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import type { SmartAccess, SmartHomeSetup } from '@homewick/shared';
+
+/** Quick changes on the smart home set-up and access pages. */
+
+const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
+type Box = { checked: boolean; disabled?: boolean; onChange(on: boolean): void };
+type Pick = { value: string; disabled?: boolean; onChange(e: { target: { value: string } }): void };
+const seen = vi.hoisted(() => ({ selects: {} as Record<string, unknown>, boxes: {} as Record<string, unknown>, label: '' }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => () => undefined }));
+vi.mock('../../ui', async (original) => ({
+  ...(await original<typeof import('../../ui')>()),
+  Card: ({ children }: { children: ReactNode }) => children,
+  Field: ({ label, children }: { label: string; children: ReactNode }) => ((seen.label = label), children),
+  Select: (p: object) => ((seen.selects[seen.label] = p), null),
+  Checkbox: (p: { label: { props: { children: ReactNode[] } } }) => ((seen.boxes[String(p.label.props.children[0])] = p), null),
+  Button: () => null,
+  toast: () => undefined,
+  toastError: () => undefined,
+}));
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PermissionsCard as AccessPermissions } from './Access';
+import { HistoryCard, PermissionsCard } from './Setup';
+
+let sent: unknown[];
+beforeEach(() => {
+  sent = [];
+  vi.stubGlobal('navigator', { userAgent: 'test' });
+  // Nothing is answered: these are about what happens while a change is on its way.
+  vi.stubGlobal('fetch', (_path: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return new Promise(() => undefined);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const render = (node: ReactNode) => act(async () => createRoot(page.container()).render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>));
+const select = (label: string) => seen.selects[label] as Pick;
+const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
+const permissions = { children: 'lights', display: 'lights_scenes' } as const;
+
+describe('who may control things', () => {
+  for (const [name, node] of [
+    ['the set-up page', <PermissionsCard key="s" setup={{ permissions } as unknown as SmartHomeSetup} />],
+    ['the access page', <AccessPermissions key="a" access={{ permissions } as unknown as SmartAccess} />],
+  ] as const) {
+    it(`sends only the one changed, and waits before the next, on ${name}`, async () => {
+      await render(node);
+      await act(async () => select('Children may control').onChange({ target: { value: 'none' } }));
+      await settle();
+      expect(sent).toEqual([{ children: 'none' }]);
+      expect(select('Children may control')).toMatchObject({ value: 'none', disabled: true });
+      expect(select('Wall displays may').disabled).toBe(true);
+    });
+  }
+});
+
+describe('how long readings are kept', () => {
+  it('takes one change at a time, so a second tick keeps the first', async () => {
+    const setup = { history: { hours: 48, longerDays: 30, longer: ['a'] }, historyCandidates: ['a', 'b', 'c'].map((id) => ({ id, name: id })) };
+    await render(<HistoryCard setup={setup as unknown as SmartHomeSetup} />);
+    const box = (name: string) => seen.boxes[name] as Box;
+    await act(async () => box('b').onChange(true));
+    await settle();
+    expect(sent).toEqual([{ hours: 48, longerDays: 30, longer: ['a', 'b'] }]);
+    expect(box('b')).toMatchObject({ checked: true, disabled: true });
+    expect(box('c').disabled).toBe(true);
+  });
+});

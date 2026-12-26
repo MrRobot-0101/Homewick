@@ -16,6 +16,7 @@ import { useStepUp } from '../auth/StepUpDialog';
 import { petsApi, usePetsAction } from './api';
 import { dayLabel, numberFrom, quantityText } from './format';
 import { Pill, Who } from './parts';
+import { pathId } from '../../lib/apiPath';
 
 /** Minutes from now until "HH:mm" today (negative once it has passed). */
 function minutesUntil(time: string): number {
@@ -60,7 +61,7 @@ export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<vo
       setBusy(true);
       try {
         const done = await stepUp.run({ title: `Give ${target.petName} ${target.name}`, memberIds: target.giverIds }, (client) =>
-          client.post<PetMedication>(`/api/pets/medications/${encodeURIComponent(target.medicationId)}/given`, body),
+          client.post<PetMedication>(`/api/pets/medications/${pathId(target.medicationId)}/given`, body),
         );
         if (done !== undefined) toast(`${target.name} marked as given`, 'success');
       } catch (err) {

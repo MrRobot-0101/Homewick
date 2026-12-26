@@ -35,6 +35,7 @@ import { ErrorNote, Notice, Panel } from './components';
 import { ReorderList, SizePicker } from './ReorderList';
 import { SettingsSection } from './SettingsSection';
 import './dashboards.css';
+import { pathId } from '../../lib/apiPath';
 
 /** The order panels are offered in when they are not on a layout. */
 export const ALL_PANELS: DisplayPanel[] = ['clock', 'weather', 'dinner', 'today', 'upcoming', 'bins', 'home', 'chores', 'pets', 'lists', 'photos', 'suggestions', 'nearby'];
@@ -90,7 +91,7 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
   const [starting, setStarting] = useState(false);
 
   const remove = useMutation({
-    mutationFn: (l: DisplayLayout) => api.delete(`/api/display/layouts/${encodeURIComponent(l.id)}`),
+    mutationFn: (l: DisplayLayout) => api.delete(`/api/display/layouts/${pathId(l.id)}`),
     onSuccess: (_r, l) => {
       toast(`${l.name} removed`, 'success');
       qc.invalidateQueries({ queryKey: ['settings'] });
@@ -267,7 +268,7 @@ function LayoutEditorDialog({ editing, household, onClose }: { editing: Editing;
     mutationFn: async () => {
       const b = body();
       if (editing.kind === 'household') return updateSettings.mutateAsync({ display: { panels: b.panels, panelSizes: b.panelSizes } });
-      if (editing.kind === 'saved') return api.patch<DisplayLayout>(`/api/display/layouts/${encodeURIComponent(editing.layout.id)}`, b);
+      if (editing.kind === 'saved') return api.patch<DisplayLayout>(`/api/display/layouts/${pathId(editing.layout.id)}`, b);
       return api.post<DisplayLayout>('/api/display/layouts', b);
     },
     onSuccess: () => {

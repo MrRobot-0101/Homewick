@@ -7,6 +7,8 @@ import { useAuth } from '../../lib/auth';
 import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal, toastError } from '../../ui';
 import { safeHref } from '../../lib/safeLink';
+import { pathId } from '../../lib/apiPath';
+import { useAlbums } from '../photos/data';
 import { CostSplitView } from '../costs/CostSplitView';
 import { bookingWithPaid } from '../costs/costModel';
 import { poundsShort, toPence } from '../costs/split';
@@ -48,6 +50,22 @@ function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; 
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * The button to an event's photo album, only for someone who can see that album: a private album is never
+ * mentioned to anyone else. Without the albums list (offline, say) the album page decides.
+ */
+export function AlbumRow({ albumId, onOpen }: { albumId: string; onOpen: (path: string) => void }) {
+  const albums = useAlbums();
+  if (!(albums.isError && !albums.data) && !albums.data?.some((a) => a.id === albumId)) return null;
+  return (
+    <DetailRow icon={<Images size={20} />} label="Photos">
+      <Button size="sm" onClick={() => onOpen(`/photos/${pathId(albumId)}`)}>
+        Open the photo album
+      </Button>
+    </DetailRow>
   );
 }
 
@@ -262,13 +280,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           </DetailRow>
         )}
 
-        {occ.albumId && photosOn && (
-          <DetailRow icon={<Images size={20} />} label="Photos">
-            <Button size="sm" onClick={() => navigate(`/photos/${occ.albumId}`)}>
-              Open the photo album
-            </Button>
-          </DetailRow>
-        )}
+        {occ.albumId && photosOn && <AlbumRow albumId={occ.albumId} onOpen={navigate} />}
 
         {occ.source === 'feed' && (
           <p className="cal-detail__source">

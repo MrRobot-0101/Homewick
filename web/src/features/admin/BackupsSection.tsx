@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, CircleAlert, CircleCheck, CircleMinus, Copy, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput, HomeRestore } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
-import { Button, Checkbox, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
-import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
+import { Button, Checkbox, confirmDialog, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
+import { withParentPin, withParentPinIfAsked, type ParentPinOptions } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { copyText, ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
 import { BackupProtection } from './BackupProtection';
@@ -232,7 +232,7 @@ function KeptList({ o }: { o: BackupOverview }) {
 }
 
 /** Restore one of the backups above, confirmed with the admin's PIN. */
-function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
+export function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
   const qc = useQueryClient();
   const m = o.managed;
   const { restoresPerDay, restoresUsed } = (m ?? o.homeRestore)!;
@@ -240,7 +240,7 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
   const locked = isProtected(b);
   const [asking, setAsking] = useState(false);
   const restore = useMutation({
-    mutationFn: (passphrase?: string) =>
+    mutationFn: ({ passphrase, unprotected }: { passphrase?: string; unprotected?: boolean }) =>
       withParentPin(
         {
           title: `Restore the backup from ${whenText(b.startedAt)}?`,
@@ -249,14 +249,14 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
           body: (
             <div className="adm-restore-body">
               <p>Anything added or changed since will be replaced, including photos and documents.</p>
-              <p>Everyone signs in again. PINs, trusted devices, wall displays and your {m ? 'subscription' : 'licence'} are unchanged.</p>
+              <p>Everyone signs in again. PINs, trusted devices, wall displays and your {m ? 'subscription' : 'licence'} are unchanged. Sharing and consents switched off since stay off.</p>
               <p>
                 {m ? 'Support can undo it for 7 days.' : `Homewick is off while it restores. What it replaces is kept on the server for ${o.homeRestore?.keepDays} days.`} {left === 1 ? 'This is your last restore today.' : `${left} restores left today.`}
               </p>
             </div>
           ),
         },
-        (parentPin) => api.post<{ restore: BackupRestore }>('/api/admin/backups/restore', { name: b.name, parentPin, ...(passphrase !== undefined && { passphrase }) }),
+        (parentPin) => api.post<{ restore: BackupRestore }>('/api/admin/backups/restore', { name: b.name, parentPin, ...(passphrase !== undefined && { passphrase }), ...(unprotected && { unprotected }) }),
       ),
     onSuccess: (done) => {
       if (done === null) return;
@@ -264,14 +264,22 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
       toast('Restoring. Homewick is restarting…', 'success');
       void qc.invalidateQueries({ queryKey: KEY });
     },
-    onError: (err) => (wrongPassphrase(err) ? undefined : toastError(err)),
+    onError: async (err) => {
+      if (wrongPassphrase(err)) return;
+      // Made protected, but the copy there now is not: restored only after a clear yes.
+      if (err instanceof ApiRequestError && err.code === 'was_protected') {
+        if (await confirmDialog({ title: 'This backup is no longer protected', body: err.message, confirmLabel: 'Restore it anyway', danger: true })) restore.mutate({ unprotected: true });
+        return;
+      }
+      toastError(err);
+    },
   });
   return (
     <>
-      <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => (locked ? setAsking(true) : restore.mutate(undefined))}>
+      <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => (locked ? setAsking(true) : restore.mutate({}))}>
         Restore
       </Button>
-      {asking && <OpenBackup b={b} busy={restore.isPending} error={wrongPassphrase(restore.error)} onOpen={(typed) => restore.mutate(typed)} onClose={() => setAsking(false)} />}
+      {asking && <OpenBackup b={b} busy={restore.isPending} error={wrongPassphrase(restore.error)} onOpen={(typed) => restore.mutate({ passphrase: typed })} onClose={() => setAsking(false)} />}
     </>
   );
 }
@@ -416,17 +424,21 @@ function ManagedSchedule({ keepDays, time }: { keepDays: number; time: string })
   );
 }
 
+/** What the PIN dialog says for a change to the schedule that needs the PIN. */
+export const pinPrompt = (patch: BackupSettingsInput): ParentPinOptions =>
+  patch.enabled === false
+    ? { title: 'Turn off nightly backups?', body: 'Homewick makes no new nightly backups until you turn them on again. Other admins are told.', confirmLabel: 'Turn off', danger: true }
+    : { title: 'Keep fewer backups?', body: 'Older backups are deleted after the next backup. Other admins are told.', confirmLabel: 'Keep fewer', danger: true };
+
 function ScheduleSettings({ o }: { o: BackupOverview }) {
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
   const [time, setTime] = useState(o.settings.time);
   useEffect(() => setTime(o.settings.time), [o.settings.time]);
   const save = useMutation({
-    // The server asks for the PIN only when this turns backups off.
+    // The server asks for the PIN only when this turns backups off or keeps fewer of them.
     mutationFn: (patch: BackupSettingsInput) =>
-      withParentPinIfAsked({ title: 'Turn off nightly backups?', body: 'Homewick makes no new nightly backups until you turn them on again. Other admins are told.', confirmLabel: 'Turn off', danger: true }, (parentPin) =>
-        api.put<BackupOverview>('/api/admin/backups/settings', parentPin ? { ...patch, parentPin } : patch),
-      ),
+      withParentPinIfAsked(pinPrompt(patch), (parentPin) => api.put<BackupOverview>('/api/admin/backups/settings', parentPin ? { ...patch, parentPin } : patch)),
     onSuccess: (data) => {
       if (!data) return;
       qc.setQueryData(KEY, data);

@@ -48,6 +48,8 @@ export function EmberConsentDialog({ open, onClose, consent, enable }: { open: b
     if (open) setTicked(false);
   }, [open]);
   const d = emberDisclaimer(consent.hosting);
+  // This page may be from before the note changed: nobody agrees to words they have not been shown.
+  const outdated = d.version !== consent.disclaimerVersion;
   return (
     <Modal
       open={open}
@@ -59,12 +61,17 @@ export function EmberConsentDialog({ open, onClose, consent, enable }: { open: b
           <Button variant="ghost" onClick={onClose}>
             {enable ? 'Keep Ember off' : 'Not now'}
           </Button>
-          <Button variant="primary" disabled={!ticked} loading={agree.isPending} onClick={() => agree.mutate({ version: consent.disclaimerVersion, enable }, { onSuccess: onClose })}>
+          <Button variant="primary" disabled={!ticked || outdated} loading={agree.isPending} onClick={() => agree.mutate({ version: d.version, enable }, { onSuccess: onClose })}>
             {enable ? 'Switch Ember on' : 'I have read this'}
           </Button>
         </>
       }
     >
+      {outdated && (
+        <Notice tone="warning" title="Reload Homewick first">
+          The privacy note has changed since this page was opened. Reload the page, then read it again.
+        </Notice>
+      )}
       <EmberDisclaimerText hosting={consent.hosting} />
       <Checkbox checked={ticked} onChange={setTicked} label={enable ? d.confirm : 'I have read this and agree to Ember staying on for this household'} />
       <p className="muted emb-note__small">Homewick records which admin agreed and when. It is kept on your Homewick server.</p>

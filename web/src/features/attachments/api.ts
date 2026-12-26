@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Attachment, AttachmentPatch, ID, StorageUsage } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'attachments' topic so realtime invalidation reaches it. */
 export const keys = {
@@ -13,7 +14,7 @@ export const keys = {
 
 /** One file on its own (the page search results open). */
 export function useAttachment(id: ID) {
-  return useQuery({ queryKey: keys.one(id), queryFn: () => api.get<Attachment>(`/api/attachments/${encodeURIComponent(id)}`), retry: false });
+  return useQuery({ queryKey: keys.one(id), queryFn: () => api.get<Attachment>(`/api/attachments/${pathId(id)}`), retry: false });
 }
 
 /** What the family's files take up, and the limit (admins only). */
@@ -62,7 +63,7 @@ export function useUpdateAttachment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ attachment, patch }: { attachment: Attachment; patch: AttachmentPatch }) =>
-      api.patch<Attachment>(`/api/attachments/${encodeURIComponent(attachment.id)}`, patch),
+      api.patch<Attachment>(`/api/attachments/${pathId(attachment.id)}`, patch),
     onSuccess: (updated) => {
       qc.setQueryData<Attachment[]>(keys.list(updated.ownerType, updated.ownerId), (old) => old?.map((a) => (a.id === updated.id ? updated : a)));
     },
@@ -74,7 +75,7 @@ export function useUpdateAttachment() {
 export function useDeleteAttachment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (attachment: Attachment) => api.delete(`/api/attachments/${encodeURIComponent(attachment.id)}`),
+    mutationFn: (attachment: Attachment) => api.delete(`/api/attachments/${pathId(attachment.id)}`),
     onMutate: async (attachment) => {
       const key = keys.list(attachment.ownerType, attachment.ownerId);
       await qc.cancelQueries({ queryKey: key });

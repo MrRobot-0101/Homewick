@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EnergyComparison, EnergyReference, EnergyTariff, EnergyTariffInput, ID, IsoDate, RenewalInput, RenewalView, RenewedInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'renewals' topic so realtime invalidation reaches it. */
 const ALL = ['renewals'] as const;
@@ -23,7 +24,7 @@ export function useRenewal(id: ID) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: detailKey(id),
-    queryFn: () => api.get<RenewalView>(`/api/renewals/${encodeURIComponent(id)}`),
+    queryFn: () => api.get<RenewalView>(`/api/renewals/${pathId(id)}`),
     // Show what the list already knows while the fresh copy loads.
     placeholderData: () => qc.getQueryData<RenewalView[]>(LIST)?.find((r) => r.id === id),
   });
@@ -41,7 +42,7 @@ export function useCreateRenewal() {
 export function useUpdateRenewal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: ID; patch: Partial<RenewalInput> }) => api.patch<RenewalView>(`/api/renewals/${encodeURIComponent(id)}`, patch),
+    mutationFn: ({ id, patch }: { id: ID; patch: Partial<RenewalInput> }) => api.patch<RenewalView>(`/api/renewals/${pathId(id)}`, patch),
     onMutate: async ({ id, patch }) => {
       if (patch.archived === undefined) return { previous: undefined };
       await qc.cancelQueries({ queryKey: LIST });
@@ -60,7 +61,7 @@ export function useUpdateRenewal() {
 export function useDeleteRenewal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/renewals/${encodeURIComponent(id)}`),
+    mutationFn: (id: ID) => api.delete(`/api/renewals/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: LIST });
       const previous = qc.getQueryData<RenewalView[]>(LIST);
@@ -81,7 +82,7 @@ export function useDeleteRenewal() {
 export function useMarkRenewed() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: ID; input: RenewedInput }) => api.post<RenewalView>(`/api/renewals/${encodeURIComponent(id)}/renewed`, input),
+    mutationFn: ({ id, input }: { id: ID; input: RenewedInput }) => api.post<RenewalView>(`/api/renewals/${pathId(id)}/renewed`, input),
     onSuccess: (renewal) => {
       qc.setQueryData(detailKey(renewal.id), renewal);
       qc.setQueryData<RenewalView[]>(LIST, (old) => old?.map((r) => (r.id === renewal.id ? renewal : r)));

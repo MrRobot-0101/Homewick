@@ -5,13 +5,15 @@ import { KeyRound, LogOut } from 'lucide-react';
 import type { Member, MemberInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { useOutbox, waitingText } from '../../lib/outbox';
+import { useSignOutWarning } from './signOutWarning';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, SWATCHES, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { SettingsSection } from './SettingsSection';
 import { FormGroup, Notice, Panel, Pill, PinField, SaveRow, pinProblem, useDraft } from './components';
 import { DevicesSection } from './DevicesSection';
+import { ForgetChoice } from './ForgetChoice';
 import { useSettings } from '../../lib/hooks';
+import { pathId } from '../../lib/apiPath';
 
 /** Options for a picker, making sure the current value is always among them. */
 export function withCurrent(options: string[], current: string): string[] {
@@ -55,7 +57,7 @@ function DetailsForm({ me }: { me: Member }) {
   const birthdayError = d.birthday && d.birthday > today ? "A birthday can't be in the future." : null;
 
   const save = useMutation({
-    mutationFn: (body: Partial<MemberInput>) => api.patch<Member>(`/api/members/${me.id}`, body),
+    mutationFn: (body: Partial<MemberInput>) => api.patch<Member>(`/api/members/${pathId(me.id)}`, body),
     onSuccess: async (saved) => {
       qc.invalidateQueries({ queryKey: ['members'] });
       await refresh();
@@ -125,7 +127,7 @@ function PinPanel({ me }: { me: Member }) {
   const ready = pin.length >= 4 && pin === again && !problem && (!me.hasPin || current.length >= 4);
 
   const save = useMutation({
-    mutationFn: (next: string | null) => api.patch<Member>(`/api/members/${me.id}`, next === null ? { pin: null, currentPin: current } : { pin: next, ...(me.hasPin ? { currentPin: current } : {}) }),
+    mutationFn: (next: string | null) => api.patch<Member>(`/api/members/${pathId(me.id)}`, next === null ? { pin: null, currentPin: current } : { pin: next, ...(me.hasPin ? { currentPin: current } : {}) }),
     onSuccess: async (_saved, next) => {
       qc.invalidateQueries({ queryKey: ['members'] });
       await refresh();
@@ -227,20 +229,25 @@ function PinPanel({ me }: { me: Member }) {
 
 function SignOutPanel({ me }: { me: Member }) {
   const { logout } = useAuth();
-  const { waiting } = useOutbox();
+  const warning = useSignOutWarning();
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
+    const choice = { forget: false };
     const ok = await confirmDialog({
       title: 'Sign out on this device?',
-      // Changes made offline belong to whoever made them: signing out lets them go.
-      body: waiting ? `${waitingText(waiting)} from this device. Signing out loses them.` : undefined,
+      body: (
+        <>
+          {warning}
+          <ForgetChoice choice={choice} />
+        </>
+      ),
       confirmLabel: 'Sign out',
     });
     if (!ok) return;
     setBusy(true);
     try {
-      await logout();
+      await logout({ forget: choice.forget });
     } catch (err) {
       toastError(err);
       setBusy(false);

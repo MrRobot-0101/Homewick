@@ -1,6 +1,6 @@
 import type { LocalEventStatus } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, localTime, zonedToUtc } from '../../../core/util.js';
-import { decodeEntities, htmlToText, truncate } from '../text.js';
+import { decodeEntities, htmlToText, MAX_URL_LENGTH, truncate } from '../text.js';
 import type { SourcedEvent } from '../sources/types.js';
 import { findTown, statusFromTitle, stripVenueSuffix } from './model.js';
 
@@ -73,9 +73,10 @@ export function parseWhen(value: string, tz: string): { utc: Date; date: string;
 const cleanText = (s: string | null | undefined, max: number): string => truncate(htmlToText(decodeEntities(s ?? '')).replace(/\s+/g, ' ').trim(), max);
 const cleanUrl = (s: string | null | undefined): string | null => {
   const v = (s ?? '').trim();
-  if (!/^https?:\/\//i.test(v)) return null;
+  if (v.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(v)) return null;
   try {
-    return new URL(v).toString();
+    const url = new URL(v).toString();
+    return url.length > MAX_URL_LENGTH ? null : url;
   } catch {
     return null;
   }

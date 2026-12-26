@@ -2,11 +2,16 @@
  * Notes with their own visibility, the children's price limit, the archive of presents for people who have
  * left, and the area's use of the household activity log, Recently deleted and search.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { CostItem, DeletedItem, FormerMemberArchive, GiftIdea, Member, MoneyBudgetMonth, OccasionNote, OccasionsSettings, OccasionView, SearchHit } from '@homewick/shared';
+import type { CostItem, DeletedItem, FormerMemberArchive, GiftIdea, Member, MoneyBudgetMonth, OccasionGiftsView, OccasionNote, OccasionsSettings, OccasionView, SearchHit } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { allRoutes, fillPath } from '../../test/scenario-kit.js';
+import { buildApp } from '../../app.js';
+import { runMigrations } from '../../core/db.js';
 import { moneyState } from '../money/store.js';
 import { occasionCostLines } from './index.js';
 import { migrations, occasionsState } from './state.js';
@@ -128,6 +133,148 @@ describe('notes: who may read each one', () => {
     expect((await as(t, jo.cookie, 'POST', `/api/occasions/${birthday}/notes`, { text: 'mine' })).status).toBe(400);
   });
 
+  it('does not let someone an occasion is about take themselves off it, or make it about everyone', async () => {
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Jo’s promotion', date: '2026-12-20', memberIds: [jo.member.id] });
+    await ok(t, alex.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Balloons in the shed' });
+    for (const patch of [{ memberIds: [] }, { memberIds: [alex.member.id] }, { memberIds: [], personIds: [] }]) {
+      const res = await as(t, jo.cookie, 'PATCH', `/api/occasions/${day.id}`, patch);
+      expect(res.status, JSON.stringify(patch)).toBe(400);
+      expect(res.raw).not.toContain('Balloons');
+    }
+    // Other changes of theirs still work, including adding someone while staying on it.
+    const changed = await ok<OccasionView>(t, jo.cookie, 'PATCH', `/api/occasions/${day.id}`, { title: 'My promotion', memberIds: [jo.member.id, alex.member.id] });
+    expect(changed).toMatchObject({ title: 'My promotion', forEveryone: false, notesList: [] });
+    expect([...changed.memberIds].sort()).toEqual([alex.member.id, jo.member.id].sort());
+  });
+
+  it('keeps the notes already there from someone who is taken off an occasion', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    for (const [next, title] of [
+      [[alex.member.id], 'Moved to someone else'],
+      [[], 'Opened to everyone'],
+    ] as const) {
+      const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title, date: '2026-12-20', memberIds: [jo.member.id], notes: 'Balloons in the shed' });
+      const extra = await ok<OccasionNote>(t, alex.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Cake from the corner shop', visibility: 'everyone' });
+      await ok(t, pat.cookie, 'PATCH', `/api/occasions/${day.id}`, { memberIds: next });
+      const texts = async (cookie: string) => (await ok<OccasionNote[]>(t, cookie, 'GET', `/api/occasions/${day.id}/notes`)).map((n) => n.text);
+      expect(await texts(jo.cookie), title).toEqual([]);
+      expect(await texts(pat.cookie), title).toEqual(['Balloons in the shed', 'Cake from the corner shop']);
+      expect((await as(t, jo.cookie, 'PATCH', `/api/occasions/notes/${extra.id}`, { text: 'mine now' })).status).toBe(404);
+      expect((await as(t, jo.cookie, 'DELETE', `/api/occasions/notes/${extra.id}`)).status).toBe(404);
+      // Changed, or deleted and put back, it is still kept from her; so is the activity about it.
+      await ok(t, pat.cookie, 'PATCH', `/api/occasions/notes/${extra.id}`, { text: 'Cake from the baker' });
+      expect(JSON.stringify(await ok(t, jo.cookie, 'GET', '/api/activity?limit=200'))).not.toContain(extra.id);
+      await ok(t, alex.cookie, 'DELETE', `/api/occasions/${day.id}`);
+      const deleted = await ok<DeletedItem[]>(t, alex.cookie, 'GET', '/api/trash');
+      await ok(t, alex.cookie, 'POST', `/api/trash/${deleted.find((d) => d.recordId === day.id)!.id}/restore`);
+      expect(await texts(jo.cookie), title).toEqual([]);
+      // Alex keeps the note he wrote; the one Pat rewrote while he was on it is no longer his to read.
+      expect(await texts(alex.cookie), title).toEqual(next.length ? ['Balloons in the shed'] : ['Balloons in the shed', 'Cake from the baker']);
+      // A note written afterwards is for her like anyone else.
+      await ok(t, pat.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Thank-you cards' });
+      expect(await texts(jo.cookie), title).toEqual(['Thank-you cards']);
+    }
+  });
+
+  it('gives back what was there before someone was put on an occasion by mistake, and keeps what was written meanwhile', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Pat’s party', date: '2026-12-20', memberIds: [sam.member.id, kit.member.id], notes: 'Hall is booked' });
+    const url = `/api/occasions/${day.id}`;
+    await ok(t, jo.cookie, 'POST', `${url}/notes`, { text: 'Bring the lights' });
+    await ok(t, pat.cookie, 'PUT', `${url}/budget`, { recipient: null, amount: 317 });
+    const texts = async (cookie: string) => (await ok<OccasionNote[]>(t, cookie, 'GET', `${url}/notes`)).map((n) => n.text);
+    const budget = async (cookie: string) => (await ok<OccasionGiftsView>(t, cookie, 'GET', `${url}/gifts`)).overallBudget;
+
+    // Jo is ticked by mistake: her own note stays hers to read, the rest is for the others.
+    await ok(t, pat.cookie, 'PATCH', url, { memberIds: [sam.member.id, kit.member.id, jo.member.id] });
+    expect(await texts(jo.cookie)).toEqual(['Bring the lights']);
+    await ok(t, pat.cookie, 'POST', `${url}/notes`, { text: 'Written while Jo was on it' });
+    await ok(t, pat.cookie, 'PATCH', url, { memberIds: [sam.member.id, kit.member.id] });
+
+    expect(await texts(jo.cookie)).toEqual(['Hall is booked', 'Bring the lights']);
+    expect(await budget(jo.cookie)).toBe(317);
+  });
+
+  it('lets somebody take themself off when nothing is kept from them, and not otherwise', async () => {
+    const party = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'House party', date: '2026-12-20', memberIds: [alex.member.id], notes: 'Borrow chairs' });
+    const off = await ok<OccasionView>(t, alex.cookie, 'PATCH', `/api/occasions/${party.id}`, { memberIds: [] });
+    expect(off.notesList!.map((n) => n.text)).toEqual(['Borrow chairs']);
+
+    for (const keep of [
+      (url: string) => ok(t, jo.cookie, 'POST', `${url}/notes`, { text: 'A surprise' }),
+      (url: string) => ok(t, jo.cookie, 'PUT', `${url}/budget`, { recipient: null, amount: 50 }),
+    ]) {
+      const day = await ok<OccasionView>(t, jo.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Dinner', date: '2026-12-21', memberIds: [alex.member.id, sam.member.id] });
+      await keep(`/api/occasions/${day.id}`);
+      const res = await as(t, alex.cookie, 'PATCH', `/api/occasions/${day.id}`, { memberIds: [sam.member.id] });
+      expect(res.status, res.raw).toBe(400);
+    }
+  });
+
+  it('keeps the overall budget already there from someone who is taken off an occasion', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    for (const [next, title] of [
+      [[sam.member.id, kit.member.id], 'Moved to others'],
+      [[], 'Opened to everyone'],
+    ] as const) {
+      const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title, date: '2026-12-20', memberIds: [jo.member.id, sam.member.id] });
+      const url = `/api/occasions/${day.id}`;
+      const budget = (cookie: string, amount: number | null) => as<OccasionGiftsView>(t, cookie, 'PUT', `${url}/budget`, { recipient: null, amount });
+      expect((await budget(pat.cookie, 317)).status).toBe(200);
+      await ok(t, pat.cookie, 'PATCH', url, { memberIds: next });
+      // A later change of the figure does not open it up.
+      expect((await budget(pat.cookie, 319)).status).toBe(200);
+
+      const hidden = async (when: string) => {
+        const view = await ok<OccasionGiftsView>(t, jo.cookie, 'GET', `${url}/gifts`);
+        expect([view.overallBudget, view.overall?.budget], `${title}: ${when}`).toEqual([null, null]);
+        expect((await ok<OccasionView>(t, jo.cookie, 'GET', url)).gifts!.budget, `${title}: ${when}`).toBeNull();
+        expect((await ok<CostItem[]>(t, jo.cookie, 'GET', '/api/costs')).map((c) => c.amount), `${title}: ${when}`).not.toContain(319);
+        for (const amount of [1, null]) expect((await budget(jo.cookie, amount)).status, `${title}: ${when}`).toBe(404);
+        // Still there for those who may know it.
+        expect((await ok<OccasionGiftsView>(t, alex.cookie, 'GET', `${url}/gifts`)).overallBudget).toBe(319);
+        expect(occasionCostLines(t.app).filter((c) => c.amount === 319).map((c) => c.privateTo!.hiddenFrom!.includes(jo.member.id))).toEqual([true]);
+      };
+      await hidden('after the change');
+      // Deleted and put back, it is still kept from her.
+      await ok(t, alex.cookie, 'DELETE', url);
+      const deleted = await ok<DeletedItem[]>(t, alex.cookie, 'GET', '/api/trash');
+      await ok(t, alex.cookie, 'POST', `/api/trash/${deleted.find((d) => d.recordId === day.id)!.id}/restore`);
+      await hidden('after being put back');
+      // Cleared by someone else and set afresh, the new one is for her like anyone else.
+      expect((await budget(pat.cookie, null)).status).toBe(200);
+      expect((await budget(jo.cookie, 40)).body.overallBudget).toBe(40);
+      await ok(t, alex.cookie, 'DELETE', url);
+    }
+  });
+
+  it('tells someone put on an older occasion later apart from those who were on it', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Party', date: '2026-12-20', memberIds: [jo.member.id, sam.member.id] });
+    const url = `/api/occasions/${day.id}`;
+    await ok(t, alex.cookie, 'POST', `${url}/notes`, { text: 'Hire the hall' });
+    await ok(t, pat.cookie, 'PUT', `${url}/budget`, { recipient: null, amount: 317 });
+    // As saved before who was on it was recorded.
+    for (const table of ['occasions_notes', 'occasions_budgets']) t.app.db.prepare(`UPDATE ${table} SET people_then = NULL WHERE occasion_id = ?`).run(day.id);
+
+    await ok(t, alex.cookie, 'PATCH', url, { memberIds: [jo.member.id, sam.member.id, pat.member.id] });
+    await ok(t, alex.cookie, 'PATCH', url, { memberIds: [sam.member.id, kit.member.id] });
+    const seen = async (cookie: string) => [(await ok<OccasionNote[]>(t, cookie, 'GET', `${url}/notes`)).map((n) => n.text), (await ok<OccasionGiftsView>(t, cookie, 'GET', `${url}/gifts`)).overallBudget];
+    // Pat was added by mistake: everything from before is still theirs to see. Jo was on it all along.
+    expect(await seen(pat.cookie)).toEqual([['Hire the hall'], 317]);
+    expect(await seen(jo.cookie)).toEqual([[], null]);
+  });
+
+  it('lets the only grown-up who ticked themself on an older occasion take themself off again', async () => {
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Outing', date: '2026-12-20', memberIds: [sam.member.id, kit.member.id] });
+    const url = `/api/occasions/${day.id}`;
+    await ok(t, alex.cookie, 'PUT', `${url}/budget`, { recipient: null, amount: 50 });
+    t.app.db.prepare('UPDATE occasions_budgets SET people_then = NULL WHERE occasion_id = ?').run(day.id);
+    await ok(t, alex.cookie, 'PATCH', url, { memberIds: [sam.member.id, kit.member.id, alex.member.id] });
+    await ok(t, alex.cookie, 'PATCH', url, { memberIds: [sam.member.id, kit.member.id] });
+    expect((await ok<OccasionGiftsView>(t, alex.cookie, 'GET', `${url}/gifts`)).overallBudget).toBe(50);
+  });
+
   it('turns an opened-up note into a change everybody can see, and writes no note text to the activity log', async () => {
     const { adults, notJo } = await threeNotes();
     await ok(t, alex.cookie, 'PATCH', `/api/occasions/notes/${adults.id}`, { visibility: 'everyone' });
@@ -151,6 +298,41 @@ describe('notes: who may read each one', () => {
     const list = await ok<OccasionNote[]>(t, alex.cookie, 'GET', '/api/occasions/christmas/notes');
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ text: 'Turkey from Dawsons', visibility: 'adults' });
+  });
+});
+
+describe('starting on data from before budgets had a year', () => {
+  it('starts, and moves each budget to the coming date', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-budgets-up-'));
+    const dbFile = path.join(dir, 'homewick.db');
+    try {
+      const first = await createTestApp({ config: { dbFile, dataDir: dir } });
+      const child = (await first.addMember({ name: 'Robin', role: 'child' })).member.id;
+      await first.app.close();
+
+      // The occasions tables as they were before 0.5, with a budget for everyone and one for a person.
+      const db = new Database(dbFile);
+      db.pragma('foreign_keys = OFF');
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'occasions%'").all() as { name: string }[]) db.exec(`DROP TABLE ${name}`);
+      db.prepare("DELETE FROM _migrations WHERE id LIKE 'occasions-%'").run();
+      runMigrations(db, migrations.slice(0, 1));
+      const budget = db.prepare("INSERT INTO occasions_budgets (occasion_id, recipient_type, recipient_id, amount) VALUES ('christmas', ?, ?, ?)");
+      budget.run('overall', '', 200);
+      budget.run('member', child, 60);
+      db.close();
+
+      const app = await buildApp({ dbFile, dataDir: dir, disableJobs: true, webDist: path.join(dir, 'no-web') });
+      const rows = app.db.prepare('SELECT recipient_type AS type, recipient_id AS id, amount, year > 0 AS dated FROM occasions_budgets ORDER BY amount').all();
+      expect(rows).toEqual([
+        { type: 'member', id: child, amount: 60, dated: 1 },
+        { type: 'overall', id: '', amount: 200, dated: 1 },
+      ]);
+      const page = await app.inject({ method: 'GET', url: '/api/occasions/christmas/gifts', headers: { cookie: first.cookie } });
+      expect((page.json() as OccasionGiftsView).overallBudget).toBe(200);
+      await app.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -397,6 +579,54 @@ describe('costs: the shared budget, and private budgets kept private', () => {
 });
 
 describe('costs and Money: another grown-up learns nothing about a present kept from them', () => {
+  it('gives a grown-up a present is kept from the line as if that present did not exist', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const robin = await t.addMember({ name: 'Robin', role: 'adult' });
+    const dinner = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'anniversary', title: 'Our day', date: '2015-12-30', memberIds: [alex.member.id, jo.member.id] });
+    await ok(t, pat.cookie, 'PUT', '/api/occasions/christmas/budget', { recipient: member(jo.member.id), amount: 200 });
+    await ok(t, pat.cookie, 'PUT', `/api/occasions/${dinner.id}/budget`, { recipient: null, amount: 300 });
+    const lines = () => occasionCostLines(t.app).filter((c) => c.privateTo);
+    const before = lines().map((c) => c.id);
+    expect(before).toHaveLength(2);
+    const money = async (cookie: string) => Promise.all(['/api/money/budget', '/api/money/commitments', '/api/money/upcoming?days=60', '/api/money/forecast', '/api/money/summary'].map(async (url) => withoutIdsOrTimes((await as(t, cookie, 'GET', url)).raw)));
+    const costsOf = async (cookie: string) => (await ok<CostItem[]>(t, cookie, 'GET', '/api/costs')).sort((a, b) => a.amount - b.amount);
+    const patCosts = await costsOf(pat.cookie);
+    const patMoney = await money(pat.cookie);
+    expect(patCosts.map((c) => c.amount)).toEqual([200, 300]);
+
+    // Alex buys Jo something and keeps it from Pat; Jo's anniversary present for Alex is kept from Pat too.
+    await ok(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(jo.member.id), name: 'Scarf', price: 63.21, occasionId: 'christmas', status: 'bought', hiddenFrom: [pat.member.id] });
+    await ok(t, jo.cookie, 'POST', '/api/occasions/gifts', { recipient: member(alex.member.id), name: 'Print', price: 41.07, occasionId: dinner.id, status: 'bought', hiddenFrom: [pat.member.id] });
+
+    // The same ids as before, now with a figure for each set of grown-ups; who a line is for is never sent out.
+    expect([...new Set(lines().map((c) => c.id))]).toEqual(before);
+    // Robin may know both, and sees what is left of each.
+    expect((await costsOf(robin.cookie)).map((c) => c.amount)).toEqual([136.79, 258.93]);
+    // To Pat neither present exists: the same lines, the same figures and the same Money pages as before.
+    expect(await costsOf(pat.cookie)).toEqual(patCosts);
+    expect(await money(pat.cookie)).toEqual(patMoney);
+    for (const c of await costsOf(robin.cookie)) expect(c).not.toHaveProperty('privateTo');
+    // ...and it agrees with the occasion's own page.
+    const page = async (cookie: string) => (await ok<OccasionGiftsView>(t, cookie, 'GET', '/api/occasions/christmas/gifts')).groups.find((g) => g.recipient.id === jo.member.id)!.money!.remaining;
+    expect([await page(pat.cookie), await page(robin.cookie)]).toEqual([200, 136.79]);
+    for (const res of await money(pat.cookie)) for (const figure of ['136.79', '258.93', '395.72', '63.21', '41.07']) expect(res).not.toContain(figure);
+    // "Still worth it" knows nothing of the line for the person it buys presents for.
+    const res = await as(t, jo.cookie, 'POST', `/api/money/commitments/reviewed?ref=${encodeURIComponent(`occasions:${before[0]}`)}`);
+    expect(res.status, res.raw).toBe(404);
+  });
+
+  it('keeps the key of a private line when an earlier one is used up', async () => {
+    await ok(t, alex.cookie, 'PUT', '/api/occasions/christmas/budget', { recipient: member(jo.member.id), amount: 50 });
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    await ok(t, alex.cookie, 'PUT', '/api/occasions/christmas/budget', { recipient: member(pat.member.id), amount: 80 });
+    const before = occasionCostLines(t.app).filter((c) => c.privateTo);
+    expect(before).toHaveLength(2);
+    // Whichever comes first is spent in full.
+    const [first, second] = before;
+    await ok(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(first.privateTo!.hiddenFrom![0]), name: 'Coat', price: first.amount, occasionId: 'christmas', status: 'bought' });
+    expect(occasionCostLines(t.app).filter((c) => c.privateTo).map((c) => [c.id, c.amount])).toEqual([[second.id, second.amount]]);
+  });
+
   it('has no recipient, item name or single price in any /api/costs or /api/money answer for them', async () => {
     const pat = await t.addMember({ name: 'Pat', role: 'adult' });
     // Alex buys Jo (a grown-up) a Kindle and budgets for Jo's presents; buys Sam a drone, kept from Pat too;

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from './api';
 import { queryClient } from './queryClient';
 import './undoToast.css';
+import { pathId } from './apiPath';
 
 /**
  * "Event deleted · Undo": a short message with one Undo button, for deletes that went to Recently deleted.
@@ -49,7 +50,7 @@ export function UndoToastHost() {
   const undo = async () => {
     setState('busy');
     try {
-      await api.post(`/api/trash/${item.trashId}/restore`);
+      await api.post(`/api/trash/${pathId(item.trashId)}/restore`);
       for (const key of [...item.refresh, ['trash']]) void queryClient.invalidateQueries({ queryKey: key });
       setItem(null);
     } catch {

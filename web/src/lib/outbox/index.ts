@@ -12,9 +12,11 @@
  *
  * Everything else (money, PINs, sign-in, devices, settings, uploads, deleting things) is never queued:
  * it fails at once with "This needs a connection".
+ *
+ * A change belongs to the person who made it: only they are shown it, and it is only sent while they are signed in.
  */
 import { useSyncExternalStore } from 'react';
-import { REQUEST_ID_HEADER, type Topic } from '@homewick/shared';
+import { CHANGE_OWNER_HEADER, REQUEST_ID_HEADER, SIGNED_IN_CHANGED, type Topic } from '@homewick/shared';
 import { apiRequest, ApiRequestError, setResponseOverlay } from '../api';
 import { queryClient } from '../queryClient';
 import {
@@ -31,7 +33,7 @@ import {
   type WriteMethod,
 } from './model';
 import { overlayResponse } from './overlay';
-import { loadEntries, removeEntries, saveEntries, saveEntry } from './storage';
+import { isKept, loadEntries, removeEntries, saveEntries, updateEntries } from './storage';
 
 export type { Effect, OutboxEntry } from './model';
 export { addLabel, isTempId, TEMP_PREFIX, problemReason, problemText, waitingText, canReapply } from './model';
@@ -73,6 +75,8 @@ let owner: string | null = null;
 let loading: Promise<void> | null = null;
 let flushing: Promise<void> | null = null;
 let again = false;
+/** The pass in progress stopped only because the person signed in changed: start afresh for whoever is now. */
+let restart = false;
 let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const waiters = new Map<string, { resolve(data: unknown): void; reject(err: unknown): void }>();
@@ -132,6 +136,12 @@ async function put(list: OutboxEntry[], removed: string[] = []): Promise<void> {
   channel?.postMessage('changed');
 }
 
+/** New states for changes already kept: never brings back one that has been discarded. */
+async function update(list: OutboxEntry[]): Promise<void> {
+  await updateEntries(list);
+  channel?.postMessage('changed');
+}
+
 channel?.addEventListener('message', () => {
   // Another tab changed the outbox: read it again (unless this tab is in the middle of sending).
   if (flushing) return;
@@ -143,14 +153,26 @@ channel?.addEventListener('message', () => {
 
 /* ───────────────────────────── Sending ───────────────────────────── */
 
+/** Not to be sent now: it waits, exactly as when nobody is signed in. */
+const HELD_BACK: SendResult = { ok: false, status: 401, code: SIGNED_IN_CHANGED, message: '' };
+
 async function sendOne(entry: OutboxEntry): Promise<SendResult> {
+  // Signing out, or someone else signing in, can happen while the queue is being sent.
+  const stillKept = await isKept(entry.id);
+  if (!stillKept) entries = entries.filter((e) => e.id !== entry.id);
+  if (!stillKept || entry.owner !== owner) {
+    restart = true;
+    return HELD_BACK;
+  }
   try {
     const data = await apiRequest<unknown>(entry.method, entry.path, entry.method === 'DELETE' ? undefined : (entry.body ?? {}), {
-      headers: { [REQUEST_ID_HEADER]: entry.id },
+      headers: { [REQUEST_ID_HEADER]: entry.id, [CHANGE_OWNER_HEADER]: entry.owner },
       timeoutMs: SEND_TIMEOUT_MS,
     });
     return { ok: true, status: 200, data };
   } catch (err) {
+    // Somebody else has signed in from another tab: find out who.
+    if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
     if (err instanceof ApiRequestError) return { ok: false, status: err.status, code: err.code, message: err.message, data: err.data };
     return { ok: false, status: 0, code: 'offline', message: '' };
   }
@@ -173,15 +195,18 @@ function flush(): Promise<void> {
     let stopped: string | undefined;
     do {
       again = false;
+      restart = false;
       if (!owner) break;
       const io: ReplayIO = {
         owner,
         send: sendOne,
         read: () => entries,
         async save(e) {
-          entries = entries.some((x) => x.id === e.id) ? entries.map((x) => (x.id === e.id ? e : x)) : [...entries, e];
+          // Gone means discarded while it was being sent: leave it gone.
+          if (!entries.some((x) => x.id === e.id)) return;
+          entries = entries.map((x) => (x.id === e.id ? e : x));
           emit();
-          await put([e]);
+          await update([e]);
         },
         async remove(id) {
           entries = entries.filter((x) => x.id !== id);
@@ -192,7 +217,7 @@ function flush(): Promise<void> {
           const changed = queue.filter((q) => !entries.includes(q));
           entries = queue;
           emit();
-          await put(changed);
+          await update(changed);
         },
         sent(e, data) {
           touched.push(e.topic);
@@ -218,11 +243,12 @@ function flush(): Promise<void> {
       };
       const summary = await replay(io);
       stopped = summary.stopped;
-    } while (again && !stopped);
+    } while (again && (!stopped || restart));
 
-    // Whatever is still waiting will go later; the screens keep showing it.
+    // Whatever is still waiting will go later; the screens keep showing it. (One discarded elsewhere is done with.)
     for (const [id, w] of [...waiters]) {
-      if (entries.some((e) => e.id === id && (e.state === 'waiting' || e.state === 'sending'))) {
+      const e = entries.find((x) => x.id === id);
+      if (!e || e.state === 'waiting' || e.state === 'sending') {
         waiters.delete(id);
         w.resolve(null);
       }
@@ -263,10 +289,11 @@ export const outbox = {
    * `null` when the change is waiting to be sent. Rejects with `ApiRequestError` when the server refuses it
    * straight away (put the screen back as before), or `HeldChangeError` when it is kept for review.
    */
-  async send<T>(change: Change): Promise<T | null> {
+  async send<T>(change: Change, madeBy?: string | null): Promise<T | null> {
     await ensureLoaded();
-    if (!owner) return apiRequest<T>(change.method, change.path, change.method === 'DELETE' ? undefined : (change.body ?? {}));
-    const entry: OutboxEntry = { ...change, id: newRequestId(), seq: 0, owner, createdAt: new Date().toISOString(), state: 'waiting', attempts: 0 };
+    const who = madeBy ?? owner;
+    if (!who) return apiRequest<T>(change.method, change.path, change.method === 'DELETE' ? undefined : (change.body ?? {}));
+    const entry: OutboxEntry = { ...change, id: newRequestId(), seq: 0, owner: who, createdAt: new Date().toISOString(), state: 'waiting', attempts: 0 };
     const { queue, carrier, removed } = enqueue(entries, entry);
     entries = queue;
     emit();
@@ -275,8 +302,8 @@ export const outbox = {
       waiters.get(id)?.resolve(null);
       waiters.delete(id);
     }
-    if (carrier.id !== entry.id) {
-      // Folded into a change that is already waiting.
+    if (carrier.id !== entry.id || who !== owner) {
+      // Folded into a change that is already waiting, or kept for someone who is no longer signed in.
       void flush();
       return null;
     }
@@ -302,10 +329,27 @@ export const outbox = {
   /** Signing out: this person's unsent changes go (the sign-out screen warns about them first). */
   async discardOwner(who: string): Promise<void> {
     await ensureLoaded();
-    const gone = entries.filter((e) => e.owner === who).map((e) => e.id);
+    // What another tab has added may be on the device without this one having read it.
+    const gone = [...(await loadEntries()), ...entries].filter((e) => e.owner === who).map((e) => e.id);
     entries = entries.filter((e) => e.owner !== who);
+    for (const id of gone) {
+      waiters.get(id)?.resolve(null);
+      waiters.delete(id);
+    }
+    emit();
+    await put([], [...new Set(gone)]);
+  },
+
+  /** This browser is no longer trusted: everyone's changes go. Returns how many there were. */
+  async discardAll(): Promise<number> {
+    await ensureLoaded();
+    const gone = [...new Set([...(await loadEntries()), ...entries].map((e) => e.id))];
+    entries = [];
+    for (const w of waiters.values()) w.resolve(null);
+    waiters.clear();
     emit();
     await put([], gone);
+    return gone.length;
   },
 
   /** Let a problem go: the server's version stays. */

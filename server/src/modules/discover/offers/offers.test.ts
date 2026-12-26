@@ -555,6 +555,18 @@ describe('offers ingest', () => {
     expect(gone.sequence).toBe(2);
   });
 
+  it('keeps a very long id short and leaves out an offer with a very long link', () => {
+    const ingest = createOffersIngest(store, () => TODAY);
+    const long = memberDay({ sourceOfferId: 'i'.repeat(5000), currency: 'GBP'.repeat(100) });
+    const tooLong = memberDay({ sourceOfferId: 'link', url: `https://offers.example/${'p'.repeat(5000)}` });
+    expect(ingest([long, tooLong], meta('member-long'))).toMatchObject({ added: 1 });
+    const [kept] = store.offers("source_id = 'member-long'");
+    expect(kept!.sourceKey.length).toBeLessThanOrEqual(40);
+    expect(kept!.currency).toBe('GBP');
+    // Read again, it is the same offer.
+    expect(ingest([long], meta('member-long'))).toMatchObject({ added: 0, unchanged: 1 });
+  });
+
   it('stores past member days as expired, and expires or withdraws stale offers daily', () => {
     const ingest = createOffersIngest(store, () => TODAY);
     ingest(MEMBER_DAYS, meta('member-past'));
@@ -682,6 +694,7 @@ describe('offers and memberships over HTTP', () => {
     expect((await as(finn.cookie, 'POST', '/api/discover/offers/import/email', { text: SYNTHETIC_BALLOT_EMAIL })).status).toBe(403);
     const before = (await t.api<OfferPage>('GET', '/api/discover/offers?section=free-tickets')).body.total;
     const { notes: _n, ...input } = draft.body;
+    expect((await t.api('POST', '/api/discover/offers', { title: 'No such day', expiresOn: '2026-11-31' })).status).toBe(400);
     const saved = await t.api<Offer>('POST', '/api/discover/offers', { ...input, title: `${input.title} SWITCHON27` });
     expect(saved.status).toBe(200);
     expect(saved.body.verification).toBe('needs-checking');

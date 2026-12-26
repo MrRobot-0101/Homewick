@@ -125,6 +125,26 @@ describe('reset-devices', () => {
     expect((await get(t.app, cookieFrom(joined), '/api/security/devices')).statusCode).toBe(200);
   });
 
+  it('ends the links that have not been used yet; a recovery link made afterwards works', async () => {
+    t = await createTestApp();
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    await t.addMember({ name: 'Robin', role: 'admin' });
+    const codeOf = (url: string) => new URL(url).searchParams.get('code')!;
+    const recovery = codeOf(recoveryLink(t.app.db, 'Robin', ORIGIN).url);
+    const reset = (await t.api<{ code: string }>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body.code;
+    const invite = (await t.api<{ code: string }>('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN })).body.code;
+
+    resetDevices(t.app.db);
+    for (const code of [recovery, reset, invite]) {
+      const res = await t.app.inject({ method: 'POST', url: '/api/auth/join', headers: PHONE, payload: { code, pin: '918273', member: { name: 'Jo' } } });
+      expect(res.statusCode).toBe(410);
+    }
+    expect(t.app.db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status IN ('approved', 'pending')`).get()).toEqual({ n: 0 });
+
+    const after = codeOf(recoveryLink(t.app.db, 'Alex', ORIGIN).url);
+    expect((await t.app.inject({ method: 'POST', url: '/api/auth/join', headers: PHONE, payload: { code: after, pin: '918273' } })).statusCode).toBe(200);
+  });
+
   it('can keep the wall displays', async () => {
     t = await createTestApp();
     const display = await t.pairDisplay('Hall');

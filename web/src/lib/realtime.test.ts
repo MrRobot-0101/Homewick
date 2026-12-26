@@ -49,6 +49,17 @@ describe('when the live stream ends', () => {
     vi.useRealTimers();
   });
 
+  it('reads the albums list again when albums change and this device keeps copies of one', async () => {
+    const asked = vi.fn(async (_url: string) => Response.json([]));
+    vi.stubGlobal('fetch', asked);
+    vi.stubGlobal('caches', { has: async () => true, open: async () => ({ keys: async () => [{ url: 'https://homewick.example/api/albums/a1' }] }) });
+    useRealtime(true);
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    FakeEventSource.last.onmessage!({ data: JSON.stringify({ topic: 'albums' }) });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+    expect(asked.mock.calls.map(([url]) => url)).toEqual(['/api/albums', '/api/albums']);
+  });
+
   it('checks who is signed in once the server refuses it, but not while it is only reconnecting', () => {
     useRealtime(true);
     const stream = FakeEventSource.last;

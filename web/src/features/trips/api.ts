@@ -27,6 +27,7 @@ import type {
   TripTravellerInput,
 } from '@homewick/shared';
 import { api } from '../../lib/api';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'trips' topic so realtime invalidation reaches it. */
 const ALL = ['trips'] as const;
@@ -36,7 +37,7 @@ const DOCUMENTS = ['trips', 'documents'] as const;
 const detailKey = (id: ID) => ['trips', 'detail', id] as const;
 const budgetKey = (id: ID) => ['trips', 'budget', id] as const;
 
-const enc = encodeURIComponent;
+const enc = pathId;
 const tripUrl = (id: ID, rest = '') => `/api/trips/${enc(id)}${rest}`;
 
 /* ─────────────────────────────────── Reads ─────────────────────────────────── */

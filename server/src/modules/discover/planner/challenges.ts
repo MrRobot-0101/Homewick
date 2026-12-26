@@ -4,7 +4,7 @@
  * from outings someone confirmed with "We went" and from manual ticks: a calendar entry alone never counts.
  * Nothing is shared or published automatically. Dismissing hides a challenge; undoing brings it back.
  */
-import { MODES } from './modes.js';
+import { isPrivateKind, MODES } from './modes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Challenge, ChallengeInput, ChallengeTemplate, ID, IsoDate, PlanOption, PlanRequest } from '@homewick/shared';
 import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso } from '../../../core/util.js';
@@ -61,6 +61,7 @@ export function challengeService(app: FastifyInstance) {
         const ids: unknown = JSON.parse(e.shared_with);
         const modes: unknown = JSON.parse(e.request).modes;
         if (!Array.isArray(ids) || !Array.isArray(modes)) return 'An outing';
+        if (r.scope === 'household' && isPrivateKind(modes)) return 'An outing';
         const restricted = modes.some((mode) => MODES.find((m) => m.mode === mode)?.adultsOnly !== false);
         return audience.every((m) => m.id === e.owner_id || (ids.includes(m.id) && !(restricted && m.role === 'child'))) ? e.title : 'An outing';
       } catch {

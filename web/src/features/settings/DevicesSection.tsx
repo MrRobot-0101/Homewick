@@ -4,15 +4,20 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict, format } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import { Globe, LogOut, Monitor, Smartphone, Tv } from 'lucide-react';
 import type { DeviceSession, Member } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, IconButton, LoadingBlock, confirmDialog, toast, toastError } from '../../ui';
+import { withParentPinIfAsked } from '../auth/ParentPin';
+import { ForgetChoice } from './ForgetChoice';
 import { SectionSubhead, SettingsSection } from './SettingsSection';
-import { ErrorNote, Panel, Pill } from './components';
+import { ErrorNote, formatList, Panel, Pill } from './components';
+import { useSignOutWarning } from './signOutWarning';
 import './devices.css';
+import { pathId } from '../../lib/apiPath';
 
 const ICON = { phone: Smartphone, app: Smartphone, browser: Monitor, display: Tv } as const;
 
@@ -57,6 +62,8 @@ function DeviceRow({ d, owner, onSignOut, busy }: { d: DeviceSession; owner: Mem
 
 export function DevicesSection({ mine = false }: { mine?: boolean }) {
   const { me, isAdmin, logout } = useAuth();
+  const navigate = useNavigate();
+  const warning = useSignOutWarning();
   const qc = useQueryClient();
   const members = useMembers();
   const byId = new Map(members.map((m) => [m.id, m]));
@@ -67,22 +74,33 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
   const others = list.filter((d) => !d.current && d.memberId === me?.id);
 
   const signOut = useMutation({
-    mutationFn: (d: DeviceSession) => api.delete(`/api/auth/devices/${d.id}`),
-    onSuccess: async (_r, d) => {
-      if (d.current) {
-        await logout();
-        return;
-      }
+    mutationFn: async ({ d, forget }: { d: DeviceSession; forget: boolean }) => {
+      // This device is signed out the ordinary way, so what was kept here for this person goes with it.
+      if (d.current) return logout({ forget });
+      // The server asks for an admin's PIN when the device forgotten is not one only they have used.
+      return withParentPinIfAsked({ title: 'Forget this device?', confirmLabel: 'Sign out', danger: true }, (parentPin) => apiRequest('DELETE', `/api/auth/devices/${pathId(d.id)}`, { forget, parentPin }));
+    },
+    onSuccess: (done, { d }) => {
+      if (d.current || done === null) return;
       toast('Signed out', 'success');
       qc.invalidateQueries({ queryKey: ['members', 'devices'] });
     },
     onError: toastError,
   });
   const signOutOthers = useMutation({
-    mutationFn: () => api.post<{ signedOut: number }>('/api/auth/devices/sign-out-others'),
-    onSuccess: (r) => {
+    mutationFn: (forget: boolean) => api.post<{ signedOut: number; stillTrusted?: string[] }>('/api/auth/devices/sign-out-others', { forget }),
+    onSuccess: async (r) => {
       toast(r.signedOut ? `Signed out ${r.signedOut} other device${r.signedOut === 1 ? '' : 's'}` : 'No other devices to sign out', 'success');
       qc.invalidateQueries({ queryKey: ['members', 'devices'] });
+      if (!r.stillTrusted?.length) return;
+      // The devices that stay trusted are named.
+      const open = await confirmDialog({
+        title: 'Still trusted',
+        body: `Still trusted: ${formatList(r.stillTrusted)}. A child with no PIN can still sign in on a trusted device. If one is lost or no longer yours, ${isAdmin ? 'remove it in Trusted devices.' : 'ask a family admin to remove it in Trusted devices.'}`,
+        confirmLabel: isAdmin ? 'Open Trusted devices' : 'OK',
+        cancelLabel: isAdmin ? 'Later' : 'Close',
+      });
+      if (open && isAdmin) navigate('/settings/devices');
     },
     onError: toastError,
   });
@@ -90,18 +108,31 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
   async function ask(d: DeviceSession) {
     const owner = d.memberId ? byId.get(d.memberId) : undefined;
     const what = d.kind === 'display' ? `the wall display "${d.displayName ?? 'Wall display'}"` : d.current ? 'this device' : `${owner && owner.id !== me?.id ? `${owner.name}'s ` : ''}${d.device}`;
+    // A device others use too is an admin's to forget, unless it is the one in your hand.
+    const canForget = d.kind !== 'display' && (d.current || d.onlyTheirs || isAdmin);
+    const choice = { forget: !d.current && canForget && Boolean(d.onlyTheirs) };
+    const text =
+      d.kind === 'display'
+        ? 'It restarts. To remove it, use Trusted devices.'
+        : d.current
+          ? (warning ?? "You'll go back to the sign-in screen.")
+          : canForget
+            ? 'It will go back to the sign-in screen.'
+            : 'It will go back to the sign-in screen. Others use it too, so it stays trusted. If it is lost, ask a family admin to remove it in Trusted devices.';
     const ok = await confirmDialog({
       title: `Sign out ${what}?`,
-      body:
-        d.kind === 'display'
-          ? 'It restarts. To remove it, use Trusted devices.'
-          : d.current
-            ? "You'll go back to the sign-in screen."
-            : 'It will need a PIN to sign in again.',
+      body: canForget ? (
+        <>
+          {text}
+          <ForgetChoice choice={choice} />
+        </>
+      ) : (
+        text
+      ),
       confirmLabel: 'Sign out',
       danger: !d.current,
     });
-    if (ok) signOut.mutate(d);
+    if (ok) signOut.mutate({ d, forget: choice.forget });
   }
 
   // Admins: group by person, displays last.
@@ -118,15 +149,22 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
   return (
     <SettingsSection
       title={mine ? 'Your devices' : 'Signed-in devices'}
-      description={mine ? 'Lost one? Sign it out here.' : undefined}
+      description={mine ? 'Lost one? Sign it out here and forget it.' : undefined}
       actions={
         mine && others.length > 0 ? (
           <Button
             icon={<LogOut size={18} />}
             loading={signOutOthers.isPending}
             onClick={async () => {
-              const ok = await confirmDialog({ title: 'Sign out your other devices?', body: 'They will need your PIN again.', confirmLabel: 'Sign out others' });
-              if (ok) signOutOthers.mutate();
+              const choice = { forget: true };
+              const body = (
+                <>
+                  They will go back to the sign-in screen.
+                  <ForgetChoice choice={choice} label="Forget them too" hint="For phones that are lost, sold or handed on. Ones only you have used will need approving again. The rest stay trusted." />
+                </>
+              );
+              const ok = await confirmDialog({ title: 'Sign out your other devices?', body, confirmLabel: 'Sign out others' });
+              if (ok) signOutOthers.mutate(choice.forget);
             }}
           >
             Sign out others

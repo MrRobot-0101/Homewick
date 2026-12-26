@@ -124,6 +124,15 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe('who a push is for', () => {
+  it('names the member it was sent to', async () => {
+    await subscribe(sam.cookie, 'sams-phone');
+    await send({ kind: 'system', title: 'For Sam', body: '', url: '/', memberIds: [sam.member.id] });
+    await settle();
+    expect(pushes().map((p) => (p.payload as { to?: string }).to)).toEqual([sam.member.id]);
+  });
+});
+
 describe('push keys and subscriptions', () => {
   it('generates VAPID keys once and serves the public key', async () => {
     const first = await t.api('GET', '/api/push/key');
@@ -244,7 +253,7 @@ describe('notify.send', () => {
     const alexId = (await feed(t.cookie))[0].id;
     const samId = (await feed(sam.cookie))[0].id;
     for (const p of pushes()) {
-      expect(Object.keys(p.payload).sort()).toEqual(['body', 'id', 'kind', 'title', 'unread', 'url']);
+      expect(Object.keys(p.payload).sort()).toEqual(['body', 'id', 'kind', 'title', 'to', 'unread', 'url']);
       expect(p.payload).toMatchObject({ title: 'Boiler service booked', body: 'Thursday morning', url: '/calendar?date=2026-12-10', kind: 'system' });
       expect(p.payload.id).toBe(p.endpoint.endsWith('sam-phone') ? samId : alexId);
     }
@@ -386,6 +395,21 @@ describe('notify.send', () => {
 });
 
 describe('feed', () => {
+  it('is not to be kept by the device when it mentions a medicine, a place or the smart home', async () => {
+    const insert = t.app.db.prepare('INSERT INTO notifications (id, member_id, kind, title, body, url, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const cacheControl = async () => (await t.app.inject({ method: 'GET', url: '/api/notifications', headers: { cookie: t.cookie } })).headers['cache-control'];
+    insert.run('n1', t.admin.id, 'system', 'Welcome', '', '/', null, '2026-12-01T10:00:00.000Z');
+    expect(await cacheControl()).toBeUndefined();
+    insert.run('n2', t.admin.id, 'system', 'Buy bread', 'You’ve arrived at the shop.', '/', 'place-reminder:r1:2026', '2026-12-02T10:00:00.000Z');
+    expect(await cacheControl()).toBe('no-store');
+    t.app.db.prepare('DELETE FROM notifications WHERE id = ?').run('n2');
+    insert.run('n3', t.admin.id, 'medicine', 'Time for your tablet', '', '/', null, '2026-12-03T10:00:00.000Z');
+    expect(await cacheControl()).toBe('no-store');
+    t.app.db.prepare('DELETE FROM notifications WHERE id = ?').run('n3');
+    insert.run('n4', t.admin.id, 'smarthome', 'Everyone is out and something is open', 'Back door is open.', '/smarthome', 'smarthome:everyone-left:2026', '2026-12-04T10:00:00.000Z');
+    expect(await cacheControl()).toBe('no-store');
+  });
+
   it('lists the caller’s notifications newest first, counts unread and marks read', async () => {
     const insert = t.app.db.prepare('INSERT INTO notifications (id, member_id, kind, title, body, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (let i = 1; i <= 5; i++) insert.run(`n${i}`, t.admin.id, 'system', `Note ${i}`, '', '/', `2026-12-0${i}T10:00:00.000Z`);

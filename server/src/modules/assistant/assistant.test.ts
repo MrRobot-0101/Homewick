@@ -498,7 +498,7 @@ describe('assistant module', () => {
       expect(res.events.find((e) => e.type === 'confirm')).toMatchObject({
         pending: { summary: expect.stringContaining('Music lesson') },
       });
-      expect(JSON.parse(results[2].content).error).toContain('"to" must be');
+      expect(JSON.parse(results[2].content.replace(/^<<<HOMEWICK_DATA\n|\nHOMEWICK_DATA>>>$/g, '')).error).toContain('"to" must be');
       expect(results[3].content).toContain('not available');
     });
 
@@ -949,6 +949,16 @@ describe('assistant module', () => {
       const pairs = findClashes([a, b, c, d, family]).map((x) => `${x.a.id}+${x.b.id}`);
       // a/b share nobody; a/d merely touch; the whole-family event clashes with whoever is busy then.
       expect(pairs.sort()).toEqual(['a+c', 'b+c', 'c+d', 'd+f']);
+    });
+
+    it('lists only so many clashes, however full the calendar is, and counts the days asked for', () => {
+      const tz = 'Europe/London';
+      const at = (id: string, day: string, memberIds: string[]) => toEv(tz, occurrence({ id, title: id, start: `${day}T09:00:00.000Z`, end: `${day}T10:00:00.000Z`, memberIds }));
+      const full = Array.from({ length: 2000 }, (_, i) => at(`e${i}`, '2026-06-08', []));
+      expect(findClashes(full)).toHaveLength(50);
+      // Earlier days, however full, leave room for the days asked for.
+      const later = [at('x', '2026-06-09', ['m1']), at('y', '2026-06-09', ['m1'])];
+      expect(findClashes([...full, ...later], (e) => e.date === '2026-06-09').map((c) => `${c.a.id}+${c.b.id}`)).toEqual(['x+y']);
     });
 
     it('parses the model reply shape and rejects empty ones', () => {

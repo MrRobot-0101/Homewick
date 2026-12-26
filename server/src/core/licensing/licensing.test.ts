@@ -350,6 +350,8 @@ describe('enforcement on Free', () => {
     expect((await t.api('GET', '/api/energy')).status).toBe(403);
     expect((await t.api('PUT', '/api/smarthome/connection', { url: 'http://homeassistant.local:8123', token: 'x'.repeat(40) })).status).toBe(403);
     expect((await t.api('DELETE', '/api/smarthome/connection')).status).not.toBe(403);
+    // "This isn't me" too: nobody is matched here, so there is nothing to undo, but the plan does not refuse it.
+    expect((await t.api('DELETE', '/api/smarthome/presence/match')).status).toBe(404);
     expect((await t.api('GET', '/api/gcal/status')).status).toBe(200);
   });
 

@@ -140,7 +140,7 @@ export interface MedicineRefillInput {
 
 /** Per person. */
 export interface MedicineSettings {
-  /** A grown-up's chosen carers (grown-ups who may see and look after their medicines). Empty for a child. */
+  /** A grown-up's chosen carers (grown-ups who may see and look after their medicines). Empty for a child, unless `keptPrivate`. */
   carerIds: ID[];
   /** A child may log their own doses (set by a grown-up). Always false for a grown-up (they always can). */
   childMayLog: boolean;
@@ -148,8 +148,21 @@ export interface MedicineSettings {
   showNamesInNotifications: boolean;
   /** Minutes after a scheduled time for the one "not logged yet" follow-up. */
   followUpMinutes: number;
+  /**
+   * A child who had medicines as a grown-up: only they and their chosen carers see them. Present only while true;
+   * the person themself may send `false` to let every grown-up see them.
+   */
+  keptPrivate?: boolean;
+  /**
+   * Sent to the person themself only, while true: a child has some medicines added while they were a grown-up, seen
+   * only by them and the carers they chose then. They may send `keptPrivate: false` to let every grown-up see them.
+   */
+  somePrivate?: boolean;
 }
-export type MedicineSettingsInput = Partial<MedicineSettings>;
+export type MedicineSettingsInput = Partial<Omit<MedicineSettings, 'somePrivate'>> & {
+  /** Add or remove one carer; the rest of the list stays as the server has it. */
+  carer?: { id: ID; on: boolean };
+};
 
 export interface MedicinePerson {
   memberId: ID;

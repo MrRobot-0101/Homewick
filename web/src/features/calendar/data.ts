@@ -10,6 +10,7 @@ import { dayKey, isDayString, parseDay, type ViewRange } from './dates';
 import { expandEvent } from './recurrence';
 
 import type { Scope } from './dates';
+import { pathId } from '../../lib/apiPath';
 export type { Scope };
 
 /* ───────── Events ───────── */
@@ -40,7 +41,7 @@ export function prefetchEvents(qc: QueryClient, range: ViewRange): void {
 export function useEvent(id: ID | null, enabled: boolean) {
   return useQuery({
     queryKey: ['events', 'one', id],
-    queryFn: () => api.get<CalendarEvent>(`/api/events/${encodeURIComponent(id ?? '')}`),
+    queryFn: () => api.get<CalendarEvent>(`/api/events/${pathId(id)}`),
     enabled: enabled && Boolean(id),
     retry: false,
   });
@@ -295,7 +296,7 @@ export function useEventMutations(meId: ID | null) {
   });
 
   const update = useMutation({
-    mutationFn: ({ occ, scope, input }: UpdateVars) => api.patch<CalendarEvent>(`/api/events/${encodeURIComponent(occ.id)}${scopeQuery(occ, scope)}`, input),
+    mutationFn: ({ occ, scope, input }: UpdateVars) => api.patch<CalendarEvent>(`/api/events/${pathId(occ.id)}${scopeQuery(occ, scope)}`, input),
     onMutate: async ({ occ, scope, input }) => {
       await qc.cancelQueries({ queryKey: ['events'] });
       const whole = !occ.isRecurring || scope === 'all';
@@ -319,7 +320,7 @@ export function useEventMutations(meId: ID | null) {
   });
 
   const remove = useMutation({
-    mutationFn: ({ occ, scope }: DeleteVars) => api.delete<{ ok: true; trashId?: string | null }>(`/api/events/${encodeURIComponent(occ.id)}${scopeQuery(occ, scope)}`),
+    mutationFn: ({ occ, scope }: DeleteVars) => api.delete<{ ok: true; trashId?: string | null }>(`/api/events/${pathId(occ.id)}${scopeQuery(occ, scope)}`),
     onMutate: async ({ occ, scope }) => {
       await qc.cancelQueries({ queryKey: ['events'] });
       const whole = !occ.isRecurring || scope === 'all';

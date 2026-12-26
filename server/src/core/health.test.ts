@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IntegrationHealth } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
@@ -157,6 +157,13 @@ describe('integration health', () => {
     expect(() => health.report('x', { status: 'bogus' as never, detail: { nested: { a: 1 } as never } })).not.toThrow();
   });
 
+  /** Move the clock past the minute in which no second write is made. */
+  const aMinuteLater = () => {
+    const later = Date.now() + 61_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
   it('reports what it can see of requests arriving through the remote-access proxy', async () => {
     (t.app.config as { publicUrl: string }).publicUrl = 'https://hearth.example.net';
     await t.app.inject({ method: 'GET', url: '/api/health', headers: { 'x-forwarded-host': 'hearth.example.net', 'x-forwarded-proto': 'https' } });
@@ -164,10 +171,37 @@ describe('integration health', () => {
     expect(p.status).toBe('ok');
     expect(p.verified).toBe(false);
     expect(p.detail.lastForwardedAt).toBeTruthy();
+    aMinuteLater();
     await t.app.inject({ method: 'GET', url: '/api/health', headers: { 'x-forwarded-host': 'other.example.net', 'x-forwarded-proto': 'https' } });
     p = find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'pangolin')!;
     expect(p.status).toBe('warning');
     expect(p.message).toContain("doesn't match");
+  });
+
+  it('reads the protocol the nearest proxy added, the last entry, as for the host', async () => {
+    (t.app.config as { publicUrl: string }).publicUrl = 'https://hearth.example.net';
+    const seen = async (proto: string) => {
+      await t.app.inject({ method: 'GET', url: '/api/health', headers: { 'x-forwarded-host': 'hearth.example.net', 'x-forwarded-proto': proto } });
+      return find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'pangolin')!.status;
+    };
+    expect(await seen('http, https')).toBe('ok');
+    aMinuteLater();
+    expect(await seen('https, http')).toBe('warning');
+  });
+
+  it('writes what it sees through the proxy at most once a minute', async () => {
+    (t.app.config as { publicUrl: string }).publicUrl = 'https://hearth.example.net';
+    const seen = async (host: string, proto = 'https') => {
+      await t.app.inject({ method: 'GET', url: '/api/health', headers: { 'x-forwarded-host': host, 'x-forwarded-proto': proto } });
+      return find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'pangolin')!.message;
+    };
+    const first = await seen('a1.example.net');
+    expect(first).toContain('a1.example.net');
+    for (const [host, proto] of [['a2.example.net', 'https'], ['a3.example.net', 'http'], ['hearth.example.net', 'https'], ['hearth.example.net', 'x4']]) {
+      expect(await seen(host!, proto)).toBe(first);
+    }
+    aMinuteLater();
+    expect(await seen('a5.example.net')).toContain('a5.example.net');
   });
 
   it('pangolin is listed as off when PUBLIC_URL is not set', async () => {

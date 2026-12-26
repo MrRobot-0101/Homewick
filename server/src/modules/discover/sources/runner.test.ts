@@ -160,6 +160,30 @@ describe('sources runner', () => {
     expect((await runner.tick())[0].ok).toBe(true);
   });
 
+  it('waits for an ingest that takes its time, and never runs a source twice at once', async () => {
+    const a = double({});
+    const { runner } = make([a]);
+    let inside = 0;
+    let most = 0;
+    let fail = false;
+    runner.setIngest('events', async (items) => {
+      most = Math.max(most, ++inside);
+      for (let i = 0; i < 3; i++) await new Promise<void>((r) => setImmediate(r));
+      inside -= 1;
+      if (fail) throw new Error('could not be stored');
+      return { found: items.length, added: items.length, updated: 0, unchanged: 0, cancelled: 0, duplicatesRemoved: 0 };
+    });
+    const [first, second] = await Promise.all([runner.syncNow('test-source'), runner.syncNow('test-source')]);
+    expect(first[0]).toMatchObject({ ok: true, result: { added: 10 } });
+    expect(second[0]!.skipped).toBe('too-soon');
+    expect(most).toBe(1);
+
+    fail = true;
+    vi.setSystemTime(new Date(START.getTime() + 6 * MIN));
+    expect((await runner.syncNow('test-source'))[0]).toMatchObject({ ok: false, error: 'could not be stored' });
+    expect(runner.isRunning('test-source')).toBe(false);
+  });
+
   it('switched off: never runs', async () => {
     const a = double({});
     const { runner } = make([a]);

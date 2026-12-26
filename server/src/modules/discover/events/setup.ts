@@ -30,7 +30,8 @@ export function setupLocalEvents(app: FastifyInstance): LocalEvents {
     registerFeed: (feed) => routes.registerFeed(feed),
     ingest: (items, meta) => ingest.ingest(items, meta),
     attach(runner) {
-      runner.setIngest('events', (items, meta) => ingest.ingest(items as SourcedEvent[], meta), (sourceId) => service.store.countStoredForSource(sourceId, service.today()));
+      // A collection can be thousands of listings: taken in batches, so the server goes on answering meanwhile.
+      runner.setIngest('events', (items, meta) => ingest.ingestInBatches(items as SourcedEvent[], meta), (sourceId) => service.store.countStoredForSource(sourceId, service.today()));
       runner.afterRuns((outcomes) => {
         // Expired clean-up: events that finished before yesterday go (with their listings and marks).
         const removed = ingest.cleanUp(service.today());

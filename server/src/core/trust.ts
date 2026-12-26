@@ -128,6 +128,22 @@ export const trustMigrations: Migration[] = [
     id: 'core-auth-006-display-place',
     sql: `ALTER TABLE devices ADD COLUMN display_place TEXT;`,
   },
+  {
+    // A new table only: who has signed in on each device (sessions come and go). Starts with who is signed in now.
+    id: 'core-auth-008-device-members',
+    sql: `
+      CREATE TABLE auth_device_members (
+        device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        PRIMARY KEY (device_id, member_id)
+      );
+      CREATE INDEX auth_device_members_member ON auth_device_members(member_id);
+      INSERT OR IGNORE INTO auth_device_members (device_id, member_id)
+        SELECT s.device_id, s.member_id FROM sessions s
+        JOIN devices d ON d.id = s.device_id
+        JOIN members m ON m.id = s.member_id;
+    `,
+  },
 ];
 
 export interface DeviceRow {
@@ -151,6 +167,8 @@ export interface DeviceRow {
   display_link_id: string | null;
   /** Where a display from start.homewick.app was said to be, until its settings are made. */
   display_place: string | null;
+  /** A wall display whose admin has since been removed from the family: their name. */
+  set_up_by_name?: string | null;
   /** A request made by joining with a "someone new" invite: the person that join made (removed if it is turned down). */
   joined_member_id?: string | null;
 }
@@ -161,6 +179,25 @@ export interface DeviceRow {
  */
 export const unverifiedMigrated = (r: Pick<DeviceRow, 'requested_via' | 'status' | 'decided_at'> | null | undefined): boolean =>
   Boolean(r && r.requested_via === 'migrated' && r.status === 'approved' && !r.decided_at);
+
+/**
+ * Trusted phones and computers from which a family admin can approve others: an admin with a PIN asked for it, has
+ * signed in on it or is signed in on it now.
+ */
+export function approvingDevices(db: FastifyInstance['db']): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT d.id FROM devices d
+         WHERE d.status = 'approved' AND d.kind = 'member' AND d.token_hash IS NOT NULL AND EXISTS (
+           SELECT 1 FROM members m WHERE m.role = 'admin' AND m.pin_hash IS NOT NULL AND (
+             m.id = d.requested_by
+             OR EXISTS (SELECT 1 FROM auth_device_members u WHERE u.device_id = d.id AND u.member_id = m.id)
+             OR EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = d.id AND s.member_id = m.id)))`,
+      )
+      .all() as { id: string }[]
+  ).map((r) => r.id);
+}
 
 /** Only the kind of network, never the address: private ranges are "home", loopback (a proxy on the same machine) is unknown. */
 export function networkOf(ip: string): 'home' | 'internet' | '' {
@@ -193,8 +230,35 @@ export interface DeviceStore {
   touch(id: string): void;
   /** Revoke: the device and every session on it stop working at once. */
   revoke(id: string, by: ID | null): void;
+  /** Remember that this person has signed in on this device. */
+  noteSignIn(deviceId: string, memberId: ID): void;
+  /**
+   * Phones and computers, trusted or asking to be, that this person asked for or signed in on. `shared`: a grown-up,
+   * or a child with a PIN, has asked for it or signed in on it too. A child without a PIN does not count.
+   */
+  usedBy(memberId: ID): (DeviceRow & { shared: number })[];
+  /**
+   * Trusted phones that this person added with a code, has not been seen signing in on, and nobody but children
+   * without a PIN uses: theirs, or a child's tablet.
+   */
+  addedByCode(memberId: ID): DeviceRow[];
   setCookie(req: FastifyRequest, reply: FastifyReply, name: string, token: string, days: number): void;
 }
+
+/** Who has to do with each device: signed in on it before or now, or asked for it. */
+const DEVICE_USERS = `used AS (
+  SELECT device_id, member_id FROM auth_device_members
+  UNION SELECT device_id, member_id FROM sessions WHERE device_id IS NOT NULL AND member_id IS NOT NULL
+  UNION SELECT id, requested_by FROM devices WHERE requested_by IS NOT NULL
+)`;
+/**
+ * The one rule for "someone else uses this device too", in removing a person and in forgetting a device: a grown-up,
+ * or a child with a PIN. A child without a PIN does not count. Needs DEVICE_USERS, devices as `d` and @member.
+ */
+const SOMEONE_ELSE = `EXISTS (
+  SELECT 1 FROM used u JOIN members m ON m.id = u.member_id
+  WHERE u.device_id = d.id AND m.id != @member AND (m.role != 'child' OR m.pin_hash IS NOT NULL)
+)`;
 
 export function createDeviceStore(app: FastifyInstance): DeviceStore {
   const db = app.db;
@@ -203,6 +267,20 @@ export function createDeviceStore(app: FastifyInstance): DeviceStore {
     byToken: db.prepare(`SELECT * FROM devices WHERE token_hash = ?`),
     setToken: db.prepare('UPDATE devices SET token_hash = ?, last_active_at = ? WHERE id = ?'),
     touch: db.prepare('UPDATE devices SET last_active_at = ? WHERE id = ?'),
+    noteSignIn: db.prepare('INSERT OR IGNORE INTO auth_device_members (device_id, member_id) VALUES (?, ?)'),
+    usedBy: db.prepare(
+      `WITH ${DEVICE_USERS}
+       SELECT d.*, ${SOMEONE_ELSE} AS shared FROM devices d
+       WHERE d.kind = 'member' AND d.status IN ('approved', 'pending') AND d.id IN (SELECT device_id FROM used WHERE member_id = @member)
+       ORDER BY d.requested_at`,
+    ),
+    addedByCode: db.prepare(
+      `WITH ${DEVICE_USERS}
+       SELECT d.* FROM devices d
+       WHERE d.kind = 'member' AND d.status = 'approved' AND d.requested_via = 'code' AND d.decided_by = @member
+         AND d.id NOT IN (SELECT device_id FROM used WHERE member_id = @member) AND NOT ${SOMEONE_ELSE}
+       ORDER BY d.requested_at`,
+    ),
   };
   const setCookie: DeviceStore['setCookie'] = (req, reply, name, token, days) =>
     reply.setCookie(name, token, {
@@ -240,6 +318,9 @@ export function createDeviceStore(app: FastifyInstance): DeviceStore {
       setCookie(req, reply, DEVICE_COOKIE, token, DEVICE_COOKIE_DAYS);
     },
     touch: (id) => void q.touch.run(nowIso(), id),
+    noteSignIn: (deviceId, memberId) => void q.noteSignIn.run(deviceId, memberId),
+    usedBy: (memberId) => q.usedBy.all({ member: memberId }) as (DeviceRow & { shared: number })[],
+    addedByCode: (memberId) => q.addedByCode.all({ member: memberId }) as DeviceRow[],
     revoke(id, by) {
       db.transaction(() => {
         db.prepare(`UPDATE devices SET status = 'revoked', decided_by = ?, decided_at = ?, token_hash = NULL, request_hash = NULL, pair_code_hash = NULL WHERE id = ?`).run(by, nowIso(), id);
@@ -281,6 +362,11 @@ export interface Trust {
   verifyMigrated(device: DeviceRow, memberId: ID): void;
   /** Mark requests, and devices from before trusted devices, whose time is up as expired. */
   expireOld(): void;
+  /**
+   * End this person's sign-in and invite requests that have not been collected yet, approved or not: they were made
+   * with a PIN that has since changed.
+   */
+  cancelRequestsOf(memberId: ID): void;
   /** Throws 429 if `request` would be refused for this device right now. Changes nothing. */
   ensureCanRequest(req: FastifyRequest): void;
   /** Approve a device for setup or recovery (the household's own server vouched for it) and issue its credential. */
@@ -590,7 +676,11 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   app.post('/api/auth/device/start-ticket', { config: { public: true } }, async (req, reply): Promise<DeviceTrust> => {
     const ip = clientKey(String(req.ip ?? ''));
     if (tooMany(`ticket:${ip}`, 20, 3_600_000) || tooMany('ticket:all', 600, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
-    const { ticket } = parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }), req.body);
+    const { ticket, replaceSession } = parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/), replaceSession: z.boolean().optional() }), req.body);
+    // As with an invite link: a phone or computer somebody uses is only turned into a display when they agree.
+    if ((req.auth?.memberId || req.homewickDevice?.kind === 'member') && replaceSession !== true) {
+      throw httpError(409, 'session_in_use', 'This device is already in use. Open the set-up link again and choose Continue.');
+    }
     expireOld();
     const hash = sha256(ticket);
     const r = db.prepare(`SELECT * FROM devices WHERE request_hash = ? AND requested_via = 'start' AND status = 'approved' AND token_hash IS NULL AND expires_at >= ?`).get(hash, nowIso()) as DeviceRow | undefined;
@@ -640,6 +730,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     network: r.network === 'home' || r.network === 'internet' ? r.network : null,
     approvedAt: r.approved_at,
     decidedBy: ref(r.decided_by),
+    ...(!ref(r.decided_by) && r.set_up_by_name ? { setUpByName: r.set_up_by_name } : {}),
     decidedAt: r.decided_at,
     lastActiveAt: r.last_active_at,
     displayLinkId: r.display_link_id,
@@ -891,6 +982,18 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   return {
     standing,
     expireOld,
+    cancelRequestsOf(memberId) {
+      // The request token is kept, so the asking device is told once that its request ran out (see `standing`).
+      const res = db
+        .prepare(
+          `UPDATE devices SET status = 'expired', pair_code_hash = NULL
+           WHERE requested_by = ? AND requested_via IN ('sign-in', 'invite') AND (status = 'pending' OR (status = 'approved' AND token_hash IS NULL))`,
+        )
+        .run(memberId);
+      if (!res.changes) return;
+      deviceWait.look();
+      app.bus.publish('members');
+    },
     adoptMigrated(req, reply, device) {
       const token = randomToken();
       const res = db.prepare(`UPDATE devices SET request_hash = ? WHERE id = ? AND status = 'pending' AND requested_via = 'migrated' AND request_hash IS NULL`).run(sha256(token), device.id);

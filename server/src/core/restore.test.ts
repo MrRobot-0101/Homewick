@@ -15,8 +15,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, deviceOnly, pairDisplayOn, pinFor, TEST_PIN } from '../test/helpers.js';
 import { cloudLicence, TEST_KEYS } from '../test/licence-fixtures.js';
-import { backupControl, CLOUD_MANUAL_PER_DAY, scanBackups } from './backup.js';
-import { applyPendingRestore, readHistory, RESTORES_PER_DAY, restoreRoot, stageRestore } from './restore.js';
+import { backupControl, CLOUD_MANUAL_PER_DAY, scanBackups, sha256File } from './backup.js';
+import { applyPendingRestore, readHistory, RESTORES_PER_DAY, restoreRoot, stageRestore, unknownSchema } from './restore.js';
 import type { CloudOptions } from './licensing/service.js';
 
 const HOUSE = '0b5e8c1a-7d2f-4e3a-9c1b-2a3d4e5f6a7b';
@@ -83,7 +83,7 @@ async function household(opts: { cloud?: boolean; restore?: boolean } = {}): Pro
   return h;
 }
 
-const api = async (h: House, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown, cookie = h.cookie) => {
+const api = async (h: House, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown, cookie = h.cookie) => {
   const res = await h.app.inject({ method, url, payload: payload as object, headers: { cookie } });
   return { status: res.statusCode, body: res.json() as any };
 };
@@ -220,11 +220,29 @@ describe('Homewick Cloud: restoring a local backup', () => {
     expect(readHistory(h.dataDir)).toEqual([]);
   });
 
+  it('looks the admin up again once the backup has been checked, and stages nothing if they no longer are one', async () => {
+    const { h, backup } = await prepared();
+    // The role changes after the PIN is confirmed, while the backup is still being checked.
+    const confirm = h.app.homewickAuth.confirmParent;
+    h.app.homewickAuth.confirmParent = (req, pin) => {
+      const who = confirm(req, pin);
+      h.app.db.prepare("UPDATE members SET role = 'adult' WHERE id = ?").run(who.id);
+      return who;
+    };
+    const res = await api(h, 'POST', '/api/admin/backups/restore', { name: backup, parentPin: TEST_PIN });
+    expect(res.status).toBe(403);
+    expect(fs.existsSync(path.join(h.dataDir, 'restore', 'pending.json'))).toBe(false);
+    await waitForRestart();
+    expect(h.restarts).toBe(0);
+  });
+
   it('restores the backup, keeps the replaced data, and keeps the licence, identity and security settings', async () => {
     const { h: before, backup } = await prepared();
     const pinHash = (before.app.db.prepare('SELECT pin_hash FROM members WHERE id = ?').get(before.adminId) as { pin_hash: string }).pin_hash;
     const displays = before.app.db.prepare('SELECT id, key_hash FROM display_links ORDER BY id').all();
     const devices = before.app.db.prepare('SELECT id, status FROM devices ORDER BY id').all();
+    const used = before.app.db.prepare('SELECT device_id, member_id FROM auth_device_members ORDER BY 1, 2').all();
+    expect(used.length).toBeGreaterThan(0);
     const licenceRows = () => before.app.db.prepare(`SELECT * FROM licence_state WHERE key != 'clock_high_water' ORDER BY key`).all();
     const licence = licenceRows();
     const tokens = before.app.db.prepare('SELECT jti FROM licence_tokens ORDER BY jti').all();
@@ -248,6 +266,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     // What a restore never changes.
     expect((h.app.db.prepare('SELECT pin_hash FROM members WHERE id = ?').get(h.adminId) as { pin_hash: string }).pin_hash).toBe(pinHash);
     expect(h.app.db.prepare('SELECT id, key_hash FROM display_links ORDER BY id').all()).toEqual(displays);
+    expect(h.app.db.prepare('SELECT device_id, member_id FROM auth_device_members ORDER BY 1, 2').all()).toEqual(used);
     expect(h.app.db.prepare('SELECT id, status FROM devices ORDER BY id').all()).toEqual(devices);
     expect(h.app.db.prepare(`SELECT * FROM licence_state WHERE key != 'clock_high_water' ORDER BY key`).all()).toEqual(licence);
     expect(licence).toContainEqual({ key: 'restore_marker', value: 'kept' });
@@ -273,14 +292,18 @@ describe('Homewick Cloud: restoring a local backup', () => {
     const ex = await api(h, 'POST', '/api/members', { name: 'Ex', role: 'admin', color: '#336699', avatar: '🙂', pin: pinFor('admin')!, parentPin: TEST_PIN });
     expect(ex.status).toBe(200);
     const exId = (ex.body as Member).id;
+    // Also at the time of the backup: a grown-up who has been made a child since.
+    const teen = await api(h, 'POST', '/api/members', { name: 'Teen', role: 'adult', color: '#336699', avatar: '🙂', pin: pinFor('adult')!, parentPin: TEST_PIN });
+    const teenId = (teen.body as Member).id;
     const setToken = h.app.db.prepare(`INSERT INTO calendar_meta (key, value) VALUES ('ical_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
     setToken.run('address-at-backup-time');
     const ctl = backupControl(h.app);
     expect((await ctl.run('nightly')).state).toBe('verified');
     const [backup] = await scanBackups(ctl.dir);
-    // Since then: the address was replaced, and Ex was removed.
-    setToken.run('address-now');
+    // Since then: Ex was removed, and the address was replaced.
     expect((await api(h, 'DELETE', `/api/members/${exId}`, { parentPin: TEST_PIN })).status).toBe(200);
+    setToken.run('address-now');
+    expect((await api(h, 'PATCH', `/api/members/${teenId}`, { role: 'child', parentPin: TEST_PIN })).status).toBe(200);
     // And somebody had been guessing a PIN.
     h.app.db.prepare("INSERT INTO auth_pin_limits (key, fails, first_at, last_at, level, lock_until, day_fails, day_start, blocked_until) VALUES ('m:someone|d:tablet', 0, 1, 1, 3, 0, 12, 1, 0)").run();
 
@@ -294,9 +317,182 @@ describe('Homewick Cloud: restoring a local backup', () => {
     const login = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: exId, pin: pinFor('admin')! } });
     expect(login.statusCode).not.toBe(200);
     expect(readHistory(h.dataDir)[0]!.message).toMatch(/Ex had been removed since this backup/);
+    // Still marked as someone who was a grown-up, so their PIN stays their own.
+    expect(h.app.getMember(teenId)).toMatchObject({ role: 'child', wasGrownUp: true });
     // Wrong-PIN counts are as they were just before the restore.
     expect((h.app.db.prepare("SELECT day_fails FROM auth_pin_limits WHERE key = 'm:someone|d:tablet'").get() as { day_fails: number }).day_fails).toBe(12);
   });
+
+  it('keeps what a change between grown-up and child closed', async () => {
+    let h = await household();
+    const add = async (name: string, role: 'adult' | 'child') => {
+      const made = await api(h, 'POST', '/api/members', { name, role, color: '#336699', avatar: '🙂', pin: role === 'child' ? '583014' : pinFor(role)!, parentPin: TEST_PIN });
+      expect(made.status).toBe(200);
+      return (made.body as Member).id;
+    };
+    const role = async (id: string, next: 'adult' | 'child') => expect((await h.app.inject({ method: 'PATCH', url: `/api/members/${id}`, headers: { cookie: h.cookie }, payload: { role: next, parentPin: TEST_PIN } })).statusCode).toBe(200);
+    // At the time of the backup: Jo is a grown-up with medicines; Kim and Max are children. All share where they are.
+    const jo = await add('Jo', 'adult');
+    const kim = await add('Kim', 'child');
+    const max = await add('Max', 'child');
+    for (const id of [jo, kim, max]) {
+      h.app.db.prepare("INSERT INTO location_prefs (member_id, sharing, visible_to_family, travel_mode, updated_at) VALUES (?, 1, 1, 'drive', '2026-12-01T00:00:00Z')").run(id);
+      h.app.db.prepare("INSERT INTO location_last (member_id, latitude, longitude, recorded_at, received_at) VALUES (?, 0, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')").run(id);
+    }
+    h.app.db.prepare("INSERT INTO medicines (id, member_id, name, start_date, created_at, updated_at) VALUES ('m1', ?, 'Tablets', '2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')").run(jo);
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+    // Since then: Jo was made a child, Kim a grown-up and then a child again, and Max a grown-up.
+    await role(jo, 'child');
+    await role(kim, 'adult');
+    await role(kim, 'child');
+    await role(max, 'adult');
+    const notes = () =>
+      ['location_own_say', 'assistant_kept_private', 'discover_kept_private', 'occasions_wishlist_own_say'].map((table) => [
+        table,
+        (h.app.db.prepare(`SELECT member_id AS id FROM ${table} ORDER BY member_id`).all() as { id: string }[]).map((r) => r.id),
+      ]);
+    const asNow = notes();
+    for (const [table, ids] of asNow) expect(ids, table as string).toContain(jo);
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(notes()).toEqual(asNow);
+    expect(h.app.db.prepare('SELECT member_id AS id FROM location_prefs WHERE sharing = 1').all()).toEqual([]);
+    expect(h.app.db.prepare('SELECT member_id AS id FROM location_last').all()).toEqual([]);
+    expect(h.app.db.prepare('SELECT member_id AS id, kept_private AS kept FROM medicines_people').all()).toEqual([{ id: jo, kept: 1 }]);
+    const former = JSON.parse((h.app.db.prepare("SELECT value FROM smarthome_kv WHERE key = 'formerGrownUps'").get() as { value: string }).value) as string[];
+    expect(former).toContain(jo);
+  }, 30_000);
+
+  it('gives nobody a grown-up’s own say who was only a grown-up by mistake', async () => {
+    let h = await household();
+    const added = await api(h, 'POST', '/api/members', { name: 'Kim', role: 'child', color: '#336699', avatar: '🙂', parentPin: TEST_PIN });
+    const kim = (added.body as Member).id;
+    const made = await api(h, 'POST', '/api/members', { name: 'Finn', role: 'adult', color: '#336699', avatar: '🙂', parentPin: TEST_PIN });
+    const finn = (made.body as Member).id;
+    const role = async (id: string, next: 'adult' | 'child') => expect((await h.app.inject({ method: 'PATCH', url: `/api/members/${id}`, headers: { cookie: h.cookie }, payload: { role: next, parentPin: TEST_PIN } })).statusCode).toBe(200);
+    // At the time of the backup both are grown-ups, by mistake.
+    await role(kim, 'adult');
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+    await role(kim, 'child');
+    await role(finn, 'child');
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    for (const table of ['location_own_say', 'assistant_kept_private', 'occasions_wishlist_own_say']) {
+      expect(h.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+    }
+    for (const id of [kim, finn]) expect(h.app.getMember(id).wasGrownUp).toBeUndefined();
+    expect(h.app.services.members!.grownUpTimes!(kim)).toHaveLength(1);
+  }, 30_000);
+
+  it('leaves the childhood of someone who grew up here readable, while their own say stays theirs', async () => {
+    let h = await household();
+    const made = await api(h, 'POST', '/api/members', { name: 'Kit', role: 'child', color: '#336699', avatar: '🙂', pin: '739164', parentPin: TEST_PIN });
+    const kit = (made.body as Member).id;
+    const role = async (next: 'adult' | 'child') => expect((await h.app.inject({ method: 'PATCH', url: `/api/members/${kit}`, headers: { cookie: h.cookie }, payload: { role: next, parentPin: TEST_PIN } })).statusCode).toBe(200);
+    h.app.db.prepare("INSERT INTO medicines (id, member_id, name, start_date, created_at, updated_at) VALUES ('m1', ?, 'Tablets', '2020-01-01', '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z')").run(kit);
+    // At the time of the backup Kit is a grown-up who has signed in as one.
+    await role('adult');
+    const login = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: kit, pin: '739164' } });
+    expect(login.statusCode).toBe(200);
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+    await role('child');
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(h.app.getMember(kit)).toMatchObject({ role: 'child', wasGrownUp: true });
+    expect(h.app.db.prepare('SELECT used_as_grown_up_at IS NOT NULL AS used FROM members WHERE id = ?').get(kit)).toEqual({ used: 1 });
+    expect(h.app.db.prepare('SELECT member_id AS id FROM location_own_say').all()).toEqual([{ id: kit }]);
+    for (const table of ['assistant_kept_private', 'discover_kept_private']) expect(h.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+    expect(h.app.db.prepare('SELECT COUNT(*) AS n FROM medicines_people WHERE kept_private = 1').get()).toEqual({ n: 0 });
+  }, 30_000);
+
+  it('keeps a phone trusted when the person who joined with it did so after the backup', async () => {
+    let { h, backup } = await prepared();
+    h.app.db.prepare("INSERT INTO members (id, name, color, avatar, role, created_at) VALUES ('later', 'Later', '#000000', 'x', 'child', '2026-12-01T00:00:00Z')").run();
+    h.app.db.prepare("INSERT INTO devices (id, kind, status, requested_via, requested_at, joined_member_id) VALUES ('later-phone', 'member', 'approved', 'code', '2026-12-01T00:00:00Z', 'later')").run();
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored' });
+    expect(h.app.db.prepare("SELECT status, joined_member_id AS joined FROM devices WHERE id = 'later-phone'").get()).toEqual({ status: 'approved', joined: null });
+  }, 30_000);
+
+  it('does not turn location, presence or a consent back on that has been switched off since', async () => {
+    let h = await household();
+    const jo = (await api(h, 'POST', '/api/members', { name: 'Jo', role: 'adult', color: '#336699', avatar: '🙂', pin: pinFor('adult')!, parentPin: TEST_PIN })).body.id as string;
+    const value = (key: string, v: unknown) => h.app.db.prepare('INSERT OR REPLACE INTO ember_settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(v));
+    h.app.db.prepare("INSERT INTO location_prefs (member_id, sharing, visible_to_family, travel_mode, share_with, updated_at) VALUES (?, 1, 1, 'drive', 'everyone', '2026-12-01T00:00:00Z')").run(jo);
+    h.app.db.prepare("INSERT INTO location_last (member_id, latitude, longitude, recorded_at, received_at) VALUES (?, 0, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')").run(jo);
+    h.app.db.prepare("INSERT INTO smarthome_presence_shown (member_id, created_at) VALUES (?, '2026-12-01T00:00:00Z')").run(jo);
+    value('consent', { kind: 'accepted' });
+    value('dietaryConsents', { [jo]: { memberId: jo, withdrawnAt: null } });
+    const people = (h.app.db.prepare('SELECT id FROM members WHERE id != ?').all(jo) as { id: string }[]).map((r) => r.id);
+    const carers = (ids: string[]) => h.app.db.prepare("INSERT OR REPLACE INTO medicines_people (member_id, carer_ids, updated_at) VALUES (?, ?, '2026-12-01T00:00:00Z')").run(jo, JSON.stringify(ids));
+    carers([people[0]!, 'other']);
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+    // Since then, all of it has been switched off.
+    h.app.db.prepare('UPDATE location_prefs SET sharing = 0 WHERE member_id = ?').run(jo);
+    h.app.db.prepare('DELETE FROM location_last WHERE member_id = ?').run(jo);
+    h.app.db.prepare('DELETE FROM smarthome_presence_shown WHERE member_id = ?').run(jo);
+    h.app.db.prepare("DELETE FROM ember_settings WHERE key = 'consent'").run();
+    value('dietaryConsents', { [jo]: { memberId: jo, withdrawnAt: '2026-12-02T00:00:00Z' } });
+    carers([people[0]!, 'new']);
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'restored', message: expect.stringMatching(/switched off stay off/) });
+    expect(h.app.db.prepare('SELECT sharing FROM location_prefs WHERE member_id = ?').get(jo)).toEqual({ sharing: 0 });
+    for (const table of ['location_last', 'smarthome_presence_shown']) expect(h.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+    expect(h.app.db.prepare("SELECT value FROM ember_settings WHERE key = 'consent'").get()).toBeUndefined();
+    const { at } = h.app.db.prepare("SELECT json_extract(value, ?) AS at FROM ember_settings WHERE key = 'dietaryConsents'").get(`$."${jo}".withdrawnAt`) as { at: string };
+    expect(at).toBe('2026-12-02T00:00:00Z');
+    // A carer taken off since does not come back; one who is still chosen stays.
+    expect(JSON.parse((h.app.db.prepare('SELECT carer_ids AS ids FROM medicines_people WHERE member_id = ?').get(jo) as { ids: string }).ids)).toEqual([people[0]]);
+  }, 30_000);
+
+  /** Puts a trigger into the copy of the database in a backup, with the checksums to match. */
+  async function addTrigger(folder: string): Promise<void> {
+    const file = path.join(folder, 'homewick.db');
+    const copy = new Database(file);
+    copy.exec("CREATE TRIGGER more AFTER DELETE ON sessions BEGIN UPDATE members SET pin_hash = 'other'; END");
+    copy.close();
+    const database = { path: 'homewick.db', sha256: await sha256File(file), bytes: fs.statSync(file).size };
+    const edit = (name: string, change: (v: any) => object) => fs.writeFileSync(path.join(folder, name), JSON.stringify(change(JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')))));
+    edit('manifest.json', (m) => ({ ...m, database: { ...m.database, ...database } }));
+    edit('verified.json', (v) => ({ ...v, sha256: database.sha256 }));
+  }
+
+  it('refuses a backup whose database holds a trigger of its own, when asked and again when it is carried out', async () => {
+    let { h, backup } = await prepared();
+    const folder = path.join(backupControl(h.app).dir, backup);
+    // A new household's own database holds nothing that would be refused.
+    expect(unknownSchema(h.app.db)).toEqual([]);
+    // The copy changes between the request and the restart.
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup, parentPin: TEST_PIN })).status).toBe(200);
+    await addTrigger(folder);
+    await waitForRestart();
+    h = await restart(h);
+    expect(readHistory(h.dataDir)[0]).toMatchObject({ state: 'failed', message: expect.stringMatching(/holds something Homewick never puts there/) });
+    const again = await api(h, 'POST', '/api/admin/backups/restore', { name: backup, parentPin: TEST_PIN });
+    expect([again.status, again.body.error, again.body.message]).toEqual([409, 'not_restorable', expect.stringMatching(/holds something Homewick never puts there/)]);
+  }, 30_000);
 
   it('limits restores to three a day, counted outside the database', async () => {
     const { h, backup } = await prepared();
@@ -391,7 +587,7 @@ describe('self-hosted households are unchanged', () => {
     const o = (await api(h, 'GET', '/api/admin/backups')).body as BackupOverview;
     expect(o.managed).toBeNull();
     expect(o.settings).toMatchObject({ enabled: true, keepNightly: 7, keepWeekly: 4 });
-    expect((await api(h, 'PUT', '/api/admin/backups/settings', { keepWeekly: 2 })).status).toBe(200);
+    expect((await api(h, 'PUT', '/api/admin/backups/settings', { keepWeekly: 2, parentPin: TEST_PIN })).status).toBe(200);
     const ctl = backupControl(h.app);
     expect((await ctl.run('manual')).state).toBe('verified');
     const [b] = await scanBackups(ctl.dir);

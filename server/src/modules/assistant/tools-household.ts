@@ -21,6 +21,7 @@ import type {
   ChargePlan,
   DateIdea,
   DateNightPlan,
+  EmberToolGroup,
   GiftIdea,
   GiftRecipient,
   HouseEmergencyInfo,
@@ -51,6 +52,7 @@ import type {
   MoneySummary,
   MovingState,
   MoneyUpcomingPayments,
+  MoveAddressSource,
   OccasionPerson,
   OccasionSearchResult,
   OccasionView,
@@ -85,6 +87,8 @@ import type {
   Wishlist,
 } from '@homewick/shared';
 import { addDays, weekday } from '../../core/util.js';
+import { MODULE_KEYS } from '../../core/modules.js';
+import { AREA_GROUPS, groupOpen, policyRefusal } from './tool-policy.js';
 import { daysBetween, isoLocal, oneLine, plural, shortDate } from './format.js';
 import { DIETARY_NOT_SHARED, dietaryPartlyShared, plainDislike } from './minimise.js';
 import { dietarySharers } from './consent.js';
@@ -173,6 +177,18 @@ const link = (label: string, url: string, kind: AssistantAction['kind'] = 'link'
 
 /** How Occasions words an age ("Turning 9"). With the birthday's day it would give away the year of birth. */
 const TURNING = /^Turning \d+$/;
+
+/** May this area's records go with another area's answer to this person? Ember's switches hold for every tool. */
+const areaOpen = (ctx: ToolContext, group: EmberToolGroup): boolean => !ctx.policy || groupOpen(group, ctx.policy);
+
+/** May event titles from the calendar go with another area's answer? Not when reading the calendar is switched off. */
+const calendarOpen = (ctx: ToolContext): boolean => !ctx.policy || policyRefusal('get_events', ctx.policy) === null;
+
+/** The house's own dated lines about the mortgage: money, to Ember's switches. */
+const MORTGAGE_LINE = /^(?:fix-end|fix-window|term-end):/;
+
+/** A flight's check-in line names its booking reference: that stays in Homewick. */
+const withoutReference = (detail: string): string => detail.split(' · ').filter((part) => !part.startsWith('Ref ')).join(' · ');
 
 /**
  * Whose allergies and diets Ember may be told: only the people with their own current yes (consent.ts,
@@ -397,6 +413,39 @@ function chargePlanLite(ctx: ToolContext, p: ChargePlan): Record<string, unknown
   };
 }
 
+/** Which parts of a car's battery status came from Home Assistant and, with Ember's smart home switch off, stay at home. */
+function keptReadings(ctx: ToolContext, b: VehicleBatteryStatus | null) {
+  const closed = !areaOpen(ctx, 'smarthome') && b !== null;
+  const level = closed && b.source === 'home-assistant';
+  // 'ok' says Home Assistant gave a level or a charging state: with a level from elsewhere, it was the charging state.
+  const charging = closed && b.homeAssistant === 'ok';
+  // A range that was not worked out here was read from the car.
+  const range = closed && b.rangeMiles !== null && !b.rangeEstimated;
+  return { level, charging, range, any: level || charging || range };
+}
+
+const READINGS_KEPT = 'The car’s live readings are not shared with Ember (Smart home is switched off for it). The Vehicles page shows them.';
+
+/** A car's battery and tonight's charging plan, as far as Ember may be told them. */
+function powerLite(ctx: ToolContext, battery: VehicleBatteryStatus | null, tonight: ChargePlan | null): { battery?: Record<string, unknown>; chargingTonight?: Record<string, unknown>; liveReadings?: string } {
+  const kept = keptReadings(ctx, battery);
+  let shown: Record<string, unknown> | undefined;
+  if (battery && !kept.level && !(battery.percent === null && kept.any)) {
+    shown = batteryLite(ctx, { ...battery, ...(kept.charging ? { charging: 'unknown' as const } : {}), ...(kept.range ? { rangeMiles: null } : {}) });
+  }
+  return {
+    ...(shown ? { battery: shown } : {}),
+    ...(tonight && !kept.level ? { chargingTonight: planWithout(chargePlanLite(ctx, tonight), kept.charging) } : {}),
+    ...(kept.any ? { liveReadings: READINGS_KEPT } : {}),
+  };
+}
+
+/** A plan's headline says whether the car is plugged in or charging. */
+function planWithout(plan: Record<string, unknown>, charging: boolean): Record<string, unknown> {
+  if (charging) delete plan.headline;
+  return plan;
+}
+
 const keyDateLite = (ctx: ToolContext, d: VehicleKeyDate) => ({
   what: oneLine(d.title, 60),
   ...(d.effectiveDate ? dated(ctx, d.effectiveDate) : { when: 'no date' }),
@@ -468,7 +517,14 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const to = input.to ? requireDate(input.to, 'to') : addDays(from, 14);
       if (to < from) throw new ToolError('"to" must be the same day as "from" or later');
       if (daysBetween(from, to) > 400) throw new ToolError('That range is too long — ask for at most about a year at a time');
-      const items = arr(need(await call<AgendaItem[]>(ctx, 'GET', '/api/agenda', { query: { from, to } }), 'the household agenda'));
+      // Areas Ember's switches close for this person are left out before the same bill from two areas becomes one line.
+      const policy = ctx.policy;
+      const without = policy ? MODULE_KEYS.filter((m) => !AREA_GROUPS[m] || !groupOpen(AREA_GROUPS[m], policy)).join(',') : '';
+      const items = arr(need(await call<AgendaItem[]>(ctx, 'GET', '/api/agenda', { query: { from, to, without } }), 'the household agenda')).filter(
+        (i) =>
+          // Past occasions are not "coming up": only birthdays from today on are listed.
+          !(i.module === 'occasions' && i.date < ctx.today) && !(i.module === 'house' && MORTGAGE_LINE.test(i.id) && !areaOpen(ctx, 'money')),
+      );
       const names = memberNames(ctx);
       const LIMIT = 60;
       return {
@@ -482,7 +538,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(i.time ? { time: i.time } : {}),
             what: oneLine(i.title, 120),
             // "Turning 9" beside the day would add up to a date of birth: left out (minimise.ts).
-            ...(i.detail && !TURNING.test(i.detail) ? { detail: oneLine(i.detail, 120) } : {}),
+            ...(i.detail && !TURNING.test(i.detail) ? { detail: oneLine(i.module === 'trips' ? withoutReference(i.detail) : i.detail, 120) } : {}),
             area: AREA_LABELS[i.module as ModuleKey] ?? i.module,
             ...(i.memberIds.length ? { who: i.memberIds.map((id) => names.get(id) ?? 'someone') } : {}),
           })),
@@ -638,7 +694,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           evenings: arr(c.evenings).map((e) => ({
             date: e.date,
             weekday: e.weekday,
-            ...(e.busy ? { busy: true, on: e.events.slice(0, 3).map((ev) => oneLine(ev.title, 50)) } : {}),
+            ...(e.busy ? { busy: true, ...(calendarOpen(ctx) ? { on: e.events.slice(0, 3).map((ev) => oneLine(ev.title, 50)) } : {}) } : {}),
           })),
           ...(arr(c.requests).length ? { askedFor: c.requests.slice(0, 15).map((r) => requestLite(r, memberNames(ctx), dietary)) } : {}),
         },
@@ -712,7 +768,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         const proposal = need(await call<PlanProposal>(ctx, 'POST', '/api/meals/plan/propose', { body: { weekStart, replace } }), 'meal planning');
         plannerNotes = arr(proposal.notes).filter(sayable).map((n) => oneLine(n, 200));
         drafts = arr(proposal.meals).map((m) => {
-          if (m.reason && sayable(m.reason)) reasons.set(`${m.date}|${m.slot}`, m.reason);
+          // "…a busy evening — <event>" names what is on.
+          if (m.reason && sayable(m.reason) && (calendarOpen(ctx) || !m.reason.includes('busy evening'))) reasons.set(`${m.date}|${m.slot}`, m.reason);
           return { date: m.date, slot: m.slot, servings: m.servings, ...(m.recipeId ? { recipeId: m.recipeId } : { title: m.title }), ...(m.cookId ? { cookId: m.cookId } : {}) };
         });
         costLine = {
@@ -1446,7 +1503,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
               time: s.kind === 'evening' ? 'evening' : 'daytime',
               start: isoLocal(ctx.tz, s.start),
               end: isoLocal(ctx.tz, s.end),
-              ...(s.alsoThatDay.length ? { alsoThatDay: s.alsoThatDay.slice(0, 4).map((x) => oneLine(x, 60)) } : {}),
+              ...(s.alsoThatDay.length && calendarOpen(ctx) ? { alsoThatDay: s.alsoThatDay.slice(0, 4).map((x) => oneLine(x, 60)) } : {}),
               suggestions: s.suggestions.slice(0, 4).map((x) =>
                 x.kind === 'idea'
                   ? ideaLite(x.idea)
@@ -1499,7 +1556,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     adultOnly: true,
     label: 'Checking on the house…',
     description:
-      'For grown-ups: what needs attention around the home right now (overdue jobs, warranties running out, the mortgage deal ending, meters to read, contracts ending), the maintenance jobs that are overdue or due soon and the next few after that, the mortgage headline, and what the bills and upkeep come to.',
+      'For grown-ups: what needs attention around the home right now (overdue jobs, warranties running out, the mortgage deal ending, meters to read, contracts ending), the maintenance jobs that are overdue or due soon and the next few after that, the mortgage headline (only while Money is switched on for Ember), and what the bills and upkeep come to.',
     schema: NO_INPUT,
     async run(_input, ctx) {
       const s = need(await call<HouseSummary>(ctx, 'GET', '/api/house/summary'), 'Our home');
@@ -1507,9 +1564,11 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const byDate = (a: HouseJob, b: HouseJob) => (a.nextDue ?? '9999').localeCompare(b.nextDue ?? '9999');
       const due = jobs.filter((j) => j.status === 'overdue' || j.status === 'soon').sort(byDate);
       const later = jobs.filter((j) => j.status === 'ok').sort(byDate);
+      const money = areaOpen(ctx, 'money');
       return {
         data: {
           needsAttention: arr(s.attention)
+            .filter((a) => money || a.kind !== 'mortgage')
             .slice(0, 12)
             .map((a) => ({
               what: oneLine(a.title, 100),
@@ -1523,7 +1582,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             comingLater: later.slice(0, 5).map((j) => jobLite(ctx, j)),
             ...(jobs.some((j) => j.status === 'unscheduled') ? { withNoDate: jobs.filter((j) => j.status === 'unscheduled').map((j) => oneLine(j.title, 60)) } : {}),
           },
-          mortgage: s.mortgage
+          mortgage: !money
+            ? 'Not shared with Ember (Money is switched off for it). It is under Our home → Mortgage.'
+            : s.mortgage
             ? {
                 ...(s.mortgage.lender ? { lender: s.mortgage.lender } : {}),
                 ...(s.mortgage.balance !== null ? { balance: gbp(s.mortgage.balance) } : {}),
@@ -1565,6 +1626,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const job = pick(jobs, input.job, (j) => j.title, 'maintenance job');
       const body: Record<string, unknown> = {};
       if (input.date) body.date = requireDate(input.date, 'date');
+      if (input.date && input.date > ctx.today) throw new ToolError('date is in the future: record a job once it has been done');
       if (input.cost !== undefined) body.cost = input.cost;
       if (input.who) body.who = input.who.trim();
       if (input.notes) body.notes = input.notes.trim();
@@ -1814,19 +1876,24 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     schema: NO_INPUT,
     async run(_input, ctx) {
       const e = need(await call<HouseEmergencyInfo>(ctx, 'GET', '/api/house/emergency'), 'the emergency page');
+      const numbers = arr(e.numbers).filter((n) => n.number);
+      const places = arr(e.places).filter((p) => p.where);
+      // Lines the family keeps to grown-ups (alarm codes, spare keys) stay on the page: Ember is only told there are more.
+      const kept = [...numbers, ...places].some((x) => x.adultsOnly);
       return {
         data: {
           inDanger: 'Ring 999.',
           // The home's address stays in Homewick: the person reads it from the page this links to.
           address: e.address ? 'Saved in Homewick. It is on the In an emergency page (Our home), which the link under your reply opens: tell the person to read it from there.' : 'Not saved yet',
-          numbers: arr(e.numbers)
-            .filter((n) => n.number)
+          numbers: numbers
+            .filter((n) => !n.adultsOnly)
             .slice(0, 25)
             .map((n) => ({ who: oneLine(n.label, 60), number: n.number, ...(n.note ? { note: oneLine(n.note, 100) } : {}) })),
-          whereThingsAre: arr(e.places)
-            .filter((p) => p.where)
+          whereThingsAre: places
+            .filter((p) => !p.adultsOnly)
             .slice(0, 25)
             .map((p) => ({ what: oneLine(p.label, 60), where: oneLine(p.where, 160) })),
+          ...(kept ? { more: 'The page has more for grown-ups only. You are not given it: tell the person to open the In an emergency page, from the link under your reply.' } : {}),
         },
         actions: [link('Open In an emergency', '/house/emergency')],
       };
@@ -1848,6 +1915,12 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const quote = (q: { from: string; termTotal: number; averageMonthly: number | null } | null) =>
         q ? { from: oneLine(q.from || 'unnamed', 60), total: gbp(q.termTotal), ...(q.averageMonthly !== null ? { perMonthOnAverage: gbp(q.averageMonthly) } : {}) } : undefined;
       const todo = arr(m.steps).filter((s) => !s.done);
+      // An address is named only when an area Ember may use knows it: Money's payees and the mortgage lender follow
+      // the Money switch.
+      const mayName = (source: MoveAddressSource): boolean =>
+        source.area === 'money' || (source.area === 'house' && source.label === 'Mortgage')
+          ? areaOpen(ctx, 'money')
+          : source.area !== 'renewals' || areaOpen(ctx, 'renewals');
       return {
         data: {
           moving: true,
@@ -1859,7 +1932,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           late: todo.filter((s) => s.daysLeft !== null && s.daysLeft < 0).slice(0, 10).map((s) => ({ step: oneLine(s.title, 100), ...dated(ctx, s.dueDate!) })),
           comingUp: todo.filter((s) => s.daysLeft !== null && s.daysLeft >= 0).slice(0, 8).map((s) => ({ step: oneLine(s.title, 100), ...dated(ctx, s.dueDate!) })),
           ...(todo.some((s) => !s.dueDate) ? { noDateYet: todo.filter((s) => !s.dueDate).map((s) => oneLine(s.title, 80)) } : {}),
-          stillToTellAboutTheAddress: arr(m.addresses).filter((a) => !a.done && !a.skipped).slice(0, 30).map((a) => oneLine(a.name, 60)),
+          stillToTellAboutTheAddress: arr(m.addresses)
+            .filter((a) => !a.done && !a.skipped && a.sources.some(mayName))
+            .slice(0, 30)
+            .map((a) => oneLine(a.name, 60)),
           quotes: arr(m.jobs).map((j) => ({
             job: oneLine(j.name, 60),
             quotes: j.quotes,
@@ -2073,8 +2149,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           car: [v.year, v.make, v.model].filter(Boolean).join(' ') || undefined,
           // The registration is not sent: the nickname, make and model are enough to tell the cars apart.
           fuel: v.fuel,
-          ...(v.battery ? { battery: batteryLite(ctx, v.battery) } : {}),
-          ...(v.tonight ? { chargingTonight: chargePlanLite(ctx, v.tonight) } : {}),
+          ...powerLite(ctx, v.battery, v.tonight),
           nextDates: arr(v.nextDates)
             .slice(0, 5)
             .map((d) => keyDateLite(ctx, d)),
@@ -2095,11 +2170,17 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       if (whatIf) {
         if (input.readyBy !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.readyBy)) throw new ToolError('readyBy must be a 24-hour time like 07:00');
         const v = shown.length === 1 ? shown[0] : await findVehicle(ctx, input.vehicle);
-        const plan = need(
-          await call<ChargePlan>(ctx, 'GET', `/api/vehicles/${enc(v.id)}/plan`, { query: { current: input.chargeFrom, target: input.chargeTo, readyBy: input.readyBy } }),
-          'vehicles',
-        );
-        data.whatIf = { vehicle: v.nickname, ...chargePlanLite(ctx, plan), saved: 'Nothing was changed — this is only a what-if.' };
+        const kept = keptReadings(ctx, v.battery);
+        if (kept.level && input.chargeFrom === undefined) {
+          // With the car's readings not shared, the plan needs a level from the person.
+          data.whatIf = { vehicle: v.nickname, needs: 'Ask what the battery level is now and pass it as chargeFrom.' };
+        } else {
+          const plan = need(
+            await call<ChargePlan>(ctx, 'GET', `/api/vehicles/${enc(v.id)}/plan`, { query: { current: input.chargeFrom, target: input.chargeTo, readyBy: input.readyBy } }),
+            'vehicles',
+          );
+          data.whatIf = { vehicle: v.nickname, ...planWithout(chargePlanLite(ctx, plan), kept.charging), saved: 'Nothing was changed — this is only a what-if.' };
+        }
       }
       return { data };
     },
@@ -2158,8 +2239,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         await attempt(problems, async () => {
           const body = { percent: input.batteryPercent, ...(input.charging ? { charging: input.charging } : {}) };
           const detail = need(await call<VehicleDetail>(ctx, 'PUT', `${path}/battery`, { body }), 'vehicles');
-          recorded.battery = detail.battery ? batteryLite(ctx, detail.battery) : { percent: input.batteryPercent };
-          if (detail.tonight) recorded.chargingTonight = oneLine(detail.tonight.headline, 200);
+          const power = powerLite(ctx, detail.battery, detail.tonight);
+          recorded.battery = power.battery ?? { percent: input.batteryPercent };
+          if (power.chargingTonight?.headline) recorded.chargingTonight = power.chargingTonight.headline;
           actions.push(link(`Set ${v.nickname}'s battery to ${input.batteryPercent}%`, url));
         });
       }
@@ -2273,7 +2355,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(l.confirmation === 'pending' ? { lastChange: 'waiting for Home Assistant to confirm' } : l.confirmation === 'unsuccessful' ? { lastChange: 'did not happen' } : l.confirmation === 'unknown' ? { lastChange: 'could not be confirmed' } : {}),
           })),
         open: open.map((o) => ({ name: o.name, state: o.stateText, ...(o.since ? { since: isoLocal(ctx.tz, o.since) } : {}) })),
-        ...(arr(v.openings).length && open.length === 0 ? { doorsAndWindows: 'All closed and locked.' } : {}),
+        ...(arr(v.openings).some((o) => !o.available) ? { noSignal: arr(v.openings).filter((o) => !o.available).map((o) => o.name) } : {}),
+        ...(arr(v.openings).length && arr(v.openings).every((o) => o.available && !o.open) ? { doorsAndWindows: 'All closed and locked.' } : {}),
         appliances: arr(v.appliances).map((a) => ({
           name: a.name,
           state: a.state,

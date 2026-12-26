@@ -27,7 +27,7 @@ import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Chore, ChoreOccurrence, ID, IsoDate, LeaderboardEntry, Member } from '@homewick/shared';
 import type { AuthContext, HomewickModule } from '../../core/types.js';
-import { addDays, badRequest, forbidden, httpError, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, isCalendarDay, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
 import { daysBetween, dueDates, dueOn, isRealDate, normaliseRRule, type DueDate } from './recurrence.js';
 import { choresPlatform } from './platform.js';
@@ -83,7 +83,7 @@ const fields = {
   assigneeIds: z.array(z.string().min(1)).max(50),
   rotation: z.enum(['fixed', 'rotate', 'anyone']),
   rrule: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().max(500).nullable()),
-  startDate: isoDate,
+  startDate: isoDate.refine((d) => isCalendarDay(d), 'Pick a start date between 1900 and 2200'),
   active: z.boolean(),
 };
 
@@ -113,6 +113,10 @@ const rangeQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() }
 /** How far back a tick may be for: a week for children and the wall display (the week view), a month for grown-ups correcting the record. */
 const CHILD_LOOKBACK_DAYS = 7;
 const ADULT_LOOKBACK_DAYS = 31;
+
+/** How far either side of today the rota can be asked about. */
+const SCHEDULE_YEARS = 10;
+const RANGE_MESSAGE = `pick a date within ${SCHEDULE_YEARS} years of today`;
 
 const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0);
 
@@ -147,6 +151,11 @@ function register(app: FastifyInstance): void {
   };
 
   const today = (): IsoDate => localDate(app.settings.get().timezone);
+  const inRota = (date: string): boolean => {
+    const t = today();
+    const year = Number(t.slice(0, 4));
+    return isCalendarDay(date, `${year - SCHEDULE_YEARS}${t.slice(4)}`, `${year + SCHEDULE_YEARS}${t.slice(4)}`);
+  };
   const platform = choresPlatform(app);
 
   /* ───────────────────────────── Chore rows ───────────────────────────── */
@@ -242,7 +251,7 @@ function register(app: FastifyInstance): void {
   }
 
   function schedule(from: IsoDate, to: IsoDate): ChoreOccurrence[] {
-    if (!isRealDate(from) || !isRealDate(to) || to < from) return [];
+    if (!isRealDate(from) || !isRealDate(to) || to < from || !inRota(from) || !inRota(to)) return [];
     if (daysBetween(from, to) > MAX_SERVICE_DAYS) to = addDays(from, MAX_SERVICE_DAYS);
 
     const members = memberIdSet();
@@ -440,7 +449,9 @@ function register(app: FastifyInstance): void {
   app.get('/api/chores/schedule', async (req): Promise<ChoreOccurrence[]> => {
     const range = parse(rangeQuery, req.query);
     const from = range.from ?? today();
+    if (!inRota(from)) throw badRequest(`from: ${RANGE_MESSAGE}`);
     const to = range.to ?? addDays(from, 6);
+    if (!inRota(to)) throw badRequest(`to: ${RANGE_MESSAGE}`);
     if (to < from) throw badRequest('to: must not be before from');
     if (daysBetween(from, to) > MAX_SCHEDULE_DAYS) throw badRequest(`Ask for at most ${MAX_SCHEDULE_DAYS} days at a time`);
     return schedule(from, to);
@@ -478,6 +489,7 @@ function register(app: FastifyInstance): void {
       const auth = req.auth as AuthContext;
       const chore = getChore(req.params.id);
       const query = parse(undoQuery, req.query);
+      if (!inRota(query.date)) throw badRequest(`date: ${RANGE_MESSAGE}`);
       const due = requireDue(chore, query.date);
       const slots = slotsFor(chore, due.index);
       let rows = completionsOn(chore.id, query.date);

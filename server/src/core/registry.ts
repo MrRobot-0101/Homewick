@@ -15,7 +15,7 @@ import { handleSubject, type NotificationAbout } from './notification-subjects.j
 import { displayMayUse } from './devices.js';
 import { entitled, requirementFor } from './licensing/index.js';
 import { isModuleKey } from './modules.js';
-import { addDays, badRequest, isIsoDate, localDate, localTime, notFound } from './util.js';
+import { LAST_CALENDAR_DAY, addDays, badRequest, isCalendarDay, isIsoDate, localDate, localTime, notFound } from './util.js';
 
 export interface AgendaViewer {
   role: SessionRole;
@@ -29,8 +29,11 @@ export interface Registry {
   agenda(module: string, list: (from: IsoDate, to: IsoDate) => AgendaItem[]): void;
   /** Every module's costs. */
   allCosts(): CostItem[];
-  /** Every module's agenda items overlapping [from, to], soonest first; filtered for `viewer` when given. */
-  allAgenda(from: IsoDate, to: IsoDate, viewer?: AgendaViewer): AgendaItem[];
+  /**
+   * Every module's agenda items overlapping [from, to], soonest first; filtered for `viewer` when given. Areas in
+   * `without` are left out, and a bill another area also has is then told by that area.
+   */
+  allAgenda(from: IsoDate, to: IsoDate, viewer?: AgendaViewer, without?: ReadonlySet<string>): AgendaItem[];
   /**
    * What a button on this module's agenda reminders can do. The reminder itself goes away on its own once the module
    * stops listing the item on that date; only the button needs this. `item` is always freshly read, never remembered.
@@ -85,8 +88,9 @@ const GENERAL_AREAS = new Set(['renewals', 'money']);
  * Renewals) becomes one item: one line on Today and the wall, one set of reminders. The item kept is
  * the one on the calendar, else the one from the area it belongs to. Privacy only ever tightens: the
  * merged item is grown-ups only if either was, and hidden from everyone either was hidden from.
+ * An area in `without` is one the caller does not want: it is only kept when no other area has the thing.
  */
-export function mergeSameThing(items: AgendaItem[]): AgendaItem[] {
+export function mergeSameThing(items: AgendaItem[], without: ReadonlySet<string> = new Set()): AgendaItem[] {
   const groups = new Map<string, AgendaItem[]>();
   const out: AgendaItem[] = [];
   for (const item of items) {
@@ -99,7 +103,7 @@ export function mergeSameThing(items: AgendaItem[]): AgendaItem[] {
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
-  const rank = (i: AgendaItem) => (i.eventId ? 0 : 2) + (GENERAL_AREAS.has(i.module) ? 1 : 0);
+  const rank = (i: AgendaItem) => (without.has(i.module) ? 4 : 0) + (i.eventId ? 0 : 2) + (GENERAL_AREAS.has(i.module) ? 1 : 0);
   for (const group of groups.values()) {
     const modules = new Set(group.map((i) => i.module));
     if (group.length === 1 || modules.size === 1) {
@@ -130,7 +134,7 @@ export function createRegistry(app: FastifyInstance): Registry {
    * Every item (`items`: a bill two areas both keep is one of them; `each`: as every area reported it), and the areas that
    * could not be read, so nobody takes silence from them for "nothing there".
    */
-  function collect(from: IsoDate, to: IsoDate): { items: AgendaItem[]; each: AgendaItem[]; failed: Set<string> } {
+  function collect(from: IsoDate, to: IsoDate, without?: ReadonlySet<string>): { items: AgendaItem[]; each: AgendaItem[]; failed: Set<string> } {
     const out: AgendaItem[] = [];
     const failed = new Set<string>();
     for (const [module, list] of agendaProviders) {
@@ -151,7 +155,7 @@ export function createRegistry(app: FastifyInstance): Registry {
         app.log.error({ err, module }, 'registry: agenda provider failed');
       }
     }
-    return { items: mergeSameThing(out), each: out, failed };
+    return { items: mergeSameThing(out, without), each: out, failed };
   }
 
   /** Who a reminder about this goes to. */
@@ -252,9 +256,9 @@ export function createRegistry(app: FastifyInstance): Registry {
     agendaActions(module, actions) {
       agendaActions.set(module, actions);
     },
-    allAgenda(from, to, viewer) {
-      return collect(from, to)
-        .items.filter((item) => !viewer || visible(item, viewer))
+    allAgenda(from, to, viewer, without) {
+      return collect(from, to, without)
+        .items.filter((item) => !without?.has(item.module) && (!viewer || visible(item, viewer)))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));
     },
     async sendDueReminders(now = new Date()) {
@@ -295,13 +299,16 @@ export function createRegistry(app: FastifyInstance): Registry {
 /** Routes and the reminder job. Call after auth is registered. */
 export function registerRegistry(app: FastifyInstance): void {
   app.get('/api/agenda', async (req): Promise<AgendaItem[]> => {
-    const q = req.query as { from?: string; to?: string };
-    const today = localDate(app.settings.get().timezone);
-    const from = q.from ?? today;
-    const to = q.to ?? addDays(from, 30);
-    if (!isIsoDate(from) || !isIsoDate(to) || to < from) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
+    const q = req.query as { from?: string; to?: string; without?: string };
+    const from = q.from ?? localDate(app.settings.get().timezone);
+    const refused = () => badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
+    if (!isCalendarDay(from)) throw refused();
+    const month = addDays(from, 30);
+    const to = q.to ?? (month < LAST_CALENDAR_DAY ? month : LAST_CALENDAR_DAY);
+    if (!isCalendarDay(to) || to < from) throw refused();
     if (dayDiff(from, to) > 800) throw badRequest('That range is too long');
-    const items = app.registry.allAgenda(from, to, { role: req.auth!.role, memberId: req.auth!.memberId });
+    const without = new Set(typeof q.without === 'string' ? q.without.split(',').filter(Boolean) : []);
+    const items = app.registry.allAgenda(from, to, { role: req.auth!.role, memberId: req.auth!.memberId }, without);
     // A wall display set up to show only some areas gets nothing from the others (their routes already refuse it).
     if (req.auth!.role !== 'display') return items;
     return items.filter((item) => !isModuleKey(item.module) || displayMayUse(req, item.module));

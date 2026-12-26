@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AssistantAction, ChatMessage, ConversationWithMessages, EmberPendingAction, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
+import { onSessionOwner, sessionOwner } from '../../lib/sessionOwner';
 import { assistantKeys } from './data';
 import { ChatStreamError, isAbortError, streamChat } from './stream';
+import { pathId } from '../../lib/apiPath';
 
 /** idle → waiting (sent, nothing back yet) → tool ("Checking the calendar…") ⇄ streaming (text arriving) → idle */
 export type ChatPhase = 'idle' | 'waiting' | 'tool' | 'streaming';
@@ -59,6 +61,9 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
 
   const conversationId = useRef<ID | null>(null);
   const adopted = useRef<ID | null>(null);
+  /** A conversation belongs to one person: somebody else signing in starts again. */
+  const who = useSyncExternalStore(onSessionOwner, sessionOwner, sessionOwner);
+  const openedFor = useRef(who);
   const controller = useRef<AbortController | null>(null);
   /** Identifies the live turn; callbacks from an abandoned turn are ignored. */
   const turn = useRef(0);
@@ -74,7 +79,9 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
 
   /* Follow the URL: open the conversation it names, or start afresh. */
   useEffect(() => {
-    if (routeId && routeId === adopted.current) return; // we created it in this session; state is already right
+    const samePerson = openedFor.current === who;
+    openedFor.current = who;
+    if (routeId && routeId === adopted.current && samePerson) return; // we created it in this session; state is already right
     abandon();
     adopted.current = null;
     conversationId.current = routeId;
@@ -93,7 +100,7 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
       };
     }
     setState({ ...EMPTY, loading: true });
-    qc.fetchQuery({ queryKey: assistantKeys.conversation(routeId), queryFn: () => api.get<ConversationWithMessages>(`/api/assistant/conversations/${encodeURIComponent(routeId)}`), staleTime: 0 })
+    qc.fetchQuery({ queryKey: assistantKeys.conversation(routeId), queryFn: () => api.get<ConversationWithMessages>(`/api/assistant/conversations/${pathId(routeId)}`), staleTime: 0 })
       .then((c) => {
         if (cancelled) return;
         setState({ ...EMPTY, messages: c.messages });
@@ -103,7 +110,7 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
     return () => {
       cancelled = true;
     };
-  }, [routeId, qc, abandon]);
+  }, [routeId, who, qc, abandon]);
 
   useEffect(() => abandon, [abandon]);
 
@@ -211,7 +218,7 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
     async (id: ID) => {
       setCard(id, { state: 'working' });
       try {
-        const r = await api.post<{ ok: boolean; message: string; actions: AssistantAction[] }>(`/api/assistant/pending/${encodeURIComponent(id)}/confirm`);
+        const r = await api.post<{ ok: boolean; message: string; actions: AssistantAction[] }>(`/api/assistant/pending/${pathId(id)}/confirm`);
         setCard(id, { state: r.ok ? 'done' : 'failed', message: r.message });
         if (r.ok) setCelebrations((n) => n + 1);
         // Whatever changed (an event, a list, a memory) should show everywhere.
@@ -224,7 +231,7 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
   );
   const cancel = useCallback(async (id: ID) => {
     setCard(id, { state: 'cancelled', message: 'Cancelled. Nothing was changed.' });
-    await api.post(`/api/assistant/pending/${encodeURIComponent(id)}/cancel`).catch(() => undefined);
+    await api.post(`/api/assistant/pending/${pathId(id)}/cancel`).catch(() => undefined);
   }, []);
   const retry = useCallback(() => {
     if (state.failure) void run(state.failure.retryText, true);

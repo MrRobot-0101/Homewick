@@ -4,6 +4,7 @@ import { api } from '../../../lib/api';
 import type { RegionalStatus } from '@homewick/shared';
 import { Button, Card, Field, SectionTitle, Select, Switch, TextInput, toast, toastError } from '../../../ui';
 import { usePlannerInfo } from './data';
+import { pathId } from '../../../lib/apiPath';
 
 /** Discover settings → Plan my day (admins): the household switches and defaults. */
 export function PlannerSettings() {
@@ -25,7 +26,7 @@ export function PlannerSettings() {
   // Each child, and whether an admin has turned learning and suggestions on for them (off to begin with).
   const children = useQuery({ queryKey: ['discover', 'planner', 'children'], queryFn: () => api.get<ChildLearning[]>('/api/discover/planner/children'), staleTime: 60_000 });
   const setChild = useMutation({
-    mutationFn: (v: { memberId: string; learning: boolean }) => api.put<ChildLearning[]>(`/api/discover/planner/children/${encodeURIComponent(v.memberId)}`, { learning: v.learning }),
+    mutationFn: (v: { memberId: string; learning: boolean }) => api.put<ChildLearning[]>(`/api/discover/planner/children/${pathId(v.memberId)}`, { learning: v.learning }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['discover'] }),
     onError: toastError,
   });

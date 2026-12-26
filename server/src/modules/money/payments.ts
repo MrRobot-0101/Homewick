@@ -161,10 +161,11 @@ export function registerPayments(engine: Engine): Payments {
   }
 
   /** A payment can only stand in for a cost that exists, is not one of Money's own, and is not already covered. */
-  function checkLinked(linked: { module: string; id: string } | null | undefined, selfId: string | null): { module: string; id: string } | null {
+  function checkLinked(linked: { module: string; id: string } | null | undefined, selfId: string | null, viewer: string | null): { module: string; id: string } | null {
     if (!linked) return null;
     if (linked.module === 'money') throw badRequest('linked: choose something from another part of Homewick');
-    const target = engine.find(refOf(linked.module, linked.id));
+    const ref = refOf(linked.module, linked.id);
+    const target = seenBy(viewer).find((c) => c.ref === ref);
     if (!target) throw badRequest('linked: that cost is not there any more');
     if (target.coveredBy && target.coveredBy !== (selfId ? paymentRef(selfId) : null)) throw badRequest('linked: another regular payment is already linked to that');
     return linked;
@@ -190,11 +191,31 @@ export function registerPayments(engine: Engine): Payments {
     return occurrences(schedule, today, addDays(anchor, -1)).length > 0 ? anchor : null;
   }
 
-  const findOr404 = (ref: unknown): Cmt => {
-    const c = typeof ref === 'string' && ref ? engine.find(ref) : undefined;
+  /** The costs this grown-up may see on their own line. To them, the rest do not exist. */
+  const seenBy = (viewer: string | null): Cmt[] => engine.all().filter((c) => visibleTo(c.privateTo, viewer));
+
+  const findOr404 = (ref: unknown, list: Cmt[]): Cmt => {
+    const c = typeof ref === 'string' && ref ? list.find((x) => x.ref === ref) : undefined;
     if (!c) throw notFound('That cost is not there any more');
     return c;
   };
+
+  /** One cost as this grown-up gets it: nothing in it points at a cost they may not see. */
+  function viewFor(ref: string, viewer: string | null): MoneyCommitment {
+    const list = seenBy(viewer);
+    return engine.view(findOr404(ref, list), list);
+  }
+
+  /**
+   * For an activity line naming these costs: everyone (undefined), or only the grown-ups who may see them all. One
+   * cost can be listed more than once, for different grown-ups: seeing any of those is seeing it.
+   */
+  function audienceFor(...costs: (Cmt | undefined)[]): string[] | undefined {
+    const hidden = costs.filter((c): c is Cmt => !!c?.privateTo);
+    if (!hidden.length) return undefined;
+    const refs = [...new Set(hidden.map((c) => c.ref))];
+    return engine.adultIds().filter((id) => refs.every((ref) => hidden.some((c) => c.ref === ref && visibleTo(c.privateTo, id))));
+  }
 
   /* ──────────────────────────── Regular payments ──────────────────────────── */
 
@@ -211,7 +232,7 @@ export function registerPayments(engine: Engine): Payments {
     const today = engine.today();
     const { anchor, day } = scheduleFrom(freq, input.nextDate, input.paymentDay, today);
     if (freq === 'one-off' && !anchor) throw badRequest('nextDate: a one-off payment needs its date');
-    const linked = checkLinked(input.linked, null);
+    const linked = checkLinked(input.linked, null, req.auth!.memberId);
     const now = nowIso();
     const row: PaymentRow = {
       id: newId(),
@@ -270,7 +291,7 @@ export function registerPayments(engine: Engine): Payments {
     if (freq === 'one-off' && !anchor) throw badRequest('nextDate: a one-off payment needs its date');
     // Sending back the link the payment already has (as the form does) is no change, even when that cost has gone.
     const sameLink = patch.linked !== undefined && (patch.linked === null ? !current.linked_module : patch.linked.module === current.linked_module && patch.linked.id === current.linked_id);
-    const linked = patch.linked === undefined || sameLink ? keptLink(current.linked_module, current.linked_id) : checkLinked(patch.linked, current.id);
+    const linked = patch.linked === undefined || sameLink ? keptLink(current.linked_module, current.linked_id) : checkLinked(patch.linked, current.id, req.auth!.memberId);
     const amountPence = patch.amount === undefined ? current.amount_pence : toPence(patch.amount);
     const next: PaymentRow = {
       ...current,
@@ -377,11 +398,8 @@ export function registerPayments(engine: Engine): Payments {
   });
 
   app.get('/api/money/commitments/detail', { config: { adult: true } }, async (req): Promise<MoneyCommitmentDetail> => {
-    const list = engine.all();
-    const ref = (req.query as { ref?: string }).ref;
-    const c = list.find((x) => x.ref === ref && visibleTo(x.privateTo, req.auth!.memberId));
-    if (!c) throw notFound('That cost is not there any more');
-    return engine.detail(c, list);
+    const list = seenBy(req.auth!.memberId);
+    return engine.detail(findOr404((req.query as { ref?: string }).ref, list), list);
   });
 
   function savePrefs(c: Cmt, patch: z.infer<typeof prefsSchema>, list?: Cmt[]): void {
@@ -447,14 +465,13 @@ export function registerPayments(engine: Engine): Payments {
             ? `${name} said ${c.label} is a different bill${other ? ` from ${other.label}` : ''}`
             : `${name} counted ${c.label} on its own again`,
       url: '/money/costs',
+      onlyFor: audienceFor(c, other),
     });
   }
 
   app.put('/api/money/commitments/prefs', { config: { adult: true } }, async (req): Promise<MoneyCommitment> => {
-    const list = engine.all();
-    const ref = (req.query as { ref?: string }).ref;
-    const c = list.find((x) => x.ref === ref && visibleTo(x.privateTo, req.auth!.memberId));
-    if (!c) throw notFound('That cost is not there any more');
+    const list = seenBy(req.auth!.memberId);
+    const c = findOr404((req.query as { ref?: string }).ref, list);
     const input = parse(prefsSchema, req.body);
     // Money's own payments keep their details on the payment itself; only "same bill or not" is kept here
     // (two payments typed in twice, say).
@@ -463,7 +480,7 @@ export function registerPayments(engine: Engine): Payments {
     savePrefs(c, input, list);
     noteDecision(req, c, before, list);
     engine.changed();
-    return engine.view(findOr404(c.ref));
+    return viewFor(c.ref, req.auth!.memberId);
   });
 
   /* ────────────────────── "Same bill?" decisions and undoing them ────────────────────── */
@@ -486,17 +503,21 @@ export function registerPayments(engine: Engine): Payments {
   }
   const latestFor = (ref: string): string | null => (q.latestMergeFor.get(ref) as { id: string } | undefined)?.id ?? null;
 
-  app.get('/api/money/merges', { config: { adult: true } }, async (req): Promise<MoneyMergeEntry[]> => {
-    const viewer = req.auth!.memberId;
-    // A decision about a cost the viewer may not see on its own (someone's private present) is not listed.
-    const list = engine.all();
-    const hiddenRefs = new Set(list.filter((c) => !visibleTo(c.privateTo, viewer)).map((c) => c.ref));
-    return (q.merges.all() as MergeRow[]).filter((r) => !hiddenRefs.has(r.ref) && !(r.other_ref && hiddenRefs.has(r.other_ref))).map((r) => mergeView(r, latestFor));
-  });
+  /** A decision about a cost the viewer may not see on its own (someone's private present) is not there for them. */
+  function decisionsFor(viewer: string | null): (r: MergeRow) => boolean {
+    const all = engine.all();
+    const seen = new Set(all.filter((c) => visibleTo(c.privateTo, viewer)).map((c) => c.ref));
+    const hiddenRefs = new Set(all.filter((c) => !seen.has(c.ref)).map((c) => c.ref));
+    return (r) => !hiddenRefs.has(r.ref) && !(r.other_ref && hiddenRefs.has(r.other_ref));
+  }
+
+  app.get('/api/money/merges', { config: { adult: true } }, async (req): Promise<MoneyMergeEntry[]> =>
+    (q.merges.all() as MergeRow[]).filter(decisionsFor(req.auth!.memberId)).map((r) => mergeView(r, latestFor)),
+  );
 
   app.post('/api/money/merges/:id/undo', { config: { adult: true } }, async (req): Promise<MoneyMergeEntry> => {
     const row = q.merge.get((req.params as { id: string }).id) as MergeRow | undefined;
-    if (!row) throw notFound('No such decision');
+    if (!row || !decisionsFor(req.auth!.memberId)(row)) throw notFound('No such decision');
     if (row.undone_at !== null) throw badRequest('That has already been undone');
     if (latestFor(row.ref) !== row.id) throw badRequest('A later decision about this cost has replaced that one — undo that first');
     const current = q.prefs.get(row.ref) as PrefsRow | undefined;
@@ -521,6 +542,7 @@ export function registerPayments(engine: Engine): Payments {
       recordId: row.ref,
       summary: `${nameOf(app, req)} undid “${row.action === 'merged' ? 'count once' : row.action === 'separated' ? 'different bills' : 'count separately'}” for ${row.label}`,
       url: '/money/costs',
+      onlyFor: audienceFor(...engine.all().filter((c) => c.ref === row.ref || c.ref === row.other_ref)),
     });
     engine.changed();
     return mergeView(q.merge.get(row.id) as MergeRow, latestFor);
@@ -528,20 +550,20 @@ export function registerPayments(engine: Engine): Payments {
 
   /** "Still worth it" for any subscription, wherever it lives. */
   app.post('/api/money/commitments/reviewed', { config: { adult: true } }, async (req): Promise<MoneyCommitment> => {
-    const c = findOr404((req.query as { ref?: string }).ref);
+    const c = findOr404((req.query as { ref?: string }).ref, seenBy(req.auth!.memberId));
     const today: IsoDate = engine.today();
     if (c.kind === 'payment' && c.sourceId) q.setReviewed.run(today, nowIso(), c.sourceId);
     else if (c.module === 'money') throw badRequest('Only subscriptions and regular payments can be reviewed');
     else savePrefs(c, { lastReviewed: today });
     engine.changed();
-    return engine.view(findOr404(c.ref));
+    return viewFor(c.ref, req.auth!.memberId);
   });
 
   /* ────────────────────────────── Price changes ───────────────────────────── */
 
   app.post('/api/money/price-changes', { config: { adult: true } }, async (req): Promise<MoneyPriceChange> => {
     const input = parse(changeSchema, req.body);
-    const c = findOr404(input.ref);
+    const c = findOr404(input.ref, seenBy(req.auth!.memberId));
     if (c.kind !== 'payment' && c.kind !== 'renewal') throw badRequest('ref: price changes can be tracked on regular payments and renewals');
     if (c.coveredBy) {
       // The payment is what leaves the account; a change kept on the renewal behind it would change nothing.
@@ -584,7 +606,7 @@ export function registerPayments(engine: Engine): Payments {
       if (!future && !laterApplied) engine.setPrice(c, newPence);
     })();
     engine.changed(c.kind === 'renewal');
-    return engine.priceChangeView(findOr404(c.ref), row, base);
+    return engine.priceChangeView(findOr404(c.ref, seenBy(req.auth!.memberId)), row, base);
   });
 
   app.delete('/api/money/price-changes/:id', { config: { adult: true } }, async (req): Promise<{ ok: true }> => {

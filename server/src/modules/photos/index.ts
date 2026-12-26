@@ -6,8 +6,9 @@ import { z } from 'zod';
 import type { Album, AlbumWithPhotos, Photo, SearchHit, SessionRole, Visibility } from '@homewick/shared';
 import { whoDid } from '../../core/platform/names.js';
 import type { Actor, HomewickModule } from '../../core/types.js';
-import { addDays, badRequest, forbidden, httpError, isIsoDate, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
+import { HttpError, ID_FORM, addDays, badRequest, forbidden, httpError, isIsoDate, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import { withoutLocation } from '../attachments/location.js';
+import { prepareOriginal } from '../attachments/originals.js';
 import { storageQuota } from '../attachments/quota.js';
 import { importImage, MEDIUM_MAX, mediumCopy, SUPPORTED_FORMATS_LABEL, UnsupportedImageError, type ImportedImage } from './imaging.js';
 import { dayDistance, MEMORY_LIMIT, memoryWindows, pickSlideshow, seededDraw, SLIDESHOW_BLOCK_MS } from './selection.js';
@@ -161,7 +162,7 @@ const albumFields = {
   keepLocation: z.boolean(),
   description: z.string().trim().max(2000),
   date: z.string().refine(isRealDate, 'Expected a date like 2024-08-17').nullable(),
-  eventId: z.string().trim().min(1).max(64).nullable(),
+  eventId: z.string().trim().max(64).regex(ID_FORM, 'That is not an event id').nullable(),
   coverPhotoId: z.string().trim().min(1).max(64).nullable(),
 };
 const albumCreateSchema = z.object({
@@ -290,6 +291,21 @@ const mod: HomewickModule = {
           PRIMARY KEY (kind, id)
         );
         CREATE INDEX photos_uploader_idx ON photos(uploaded_by);
+      `,
+    },
+    {
+      // Whether the album was private, and whose, for a photo waiting in Recently deleted whose album has been
+      // deleted too. Photos already waiting take it from their album's own entry there.
+      id: 'photos-003-held-privacy',
+      sql: `
+        ALTER TABLE photos_held ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE photos_held ADD COLUMN private_to TEXT;
+        UPDATE photos_held SET
+          private = COALESCE((SELECT json_extract(t.snapshot, '$.album.private') FROM platform_trash t
+                               WHERE t.record_type = 'photos.album' AND t.record_id = photos_held.album_id), 0),
+          private_to = (SELECT json_extract(t.snapshot, '$.album.private_to') FROM platform_trash t
+                         WHERE t.record_type = 'photos.album' AND t.record_id = photos_held.album_id)
+        WHERE kind = 'photo' AND album_id NOT IN (SELECT id FROM albums);
       `,
     },
   ],
@@ -466,6 +482,8 @@ const mod: HomewickModule = {
       db.transaction(() => {
         db.prepare('DELETE FROM albums WHERE id = ?').run(album.id); // photos cascade
         if (trash) hold.run('album', album.id, album.id, photos.reduce((n, p) => n + (p.bytes ?? 0), 0), nowIso());
+        // Photos deleted from it earlier stay as private as the album was.
+        db.prepare("UPDATE photos_held SET private = ?, private_to = ? WHERE kind = 'photo' AND album_id = ?").run(album.private, album.private_to, album.id);
       })();
       if (trash) {
         trash.put({
@@ -565,6 +583,9 @@ const mod: HomewickModule = {
         outcomes = await Promise.all(tasks);
         const failed = outcomes.find((o) => o.kind === 'failed');
         if (failed && failed.kind === 'failed') throw failed.error;
+        // Once the photos are in, who is asking and what they may see are looked up again.
+        app.homewickAuth.checkStillAllowed(req);
+        mustAlbum(req, album.id);
       } catch (err) {
         await cleanUp();
         if ((err as { code?: string }).code === 'FST_FILES_LIMIT') {
@@ -722,6 +743,16 @@ const mod: HomewickModule = {
 
     app.services.trash?.handler(PHOTO_RECORD, {
       module: 'photos',
+      // A photo deleted from a family album that has been made private since is as private as the rest of it, and
+      // stays so once the album has been deleted.
+      membersNow(snapshot) {
+        const { photo } = snapshot as PhotoSnapshot;
+        const album =
+          albumRow(photo?.album_id ?? '') ??
+          (db.prepare("SELECT private, private_to FROM photos_held WHERE kind = 'photo' AND id = ?").get(photo?.id ?? '') as Pick<AlbumRow, 'private' | 'private_to'> | undefined);
+        if (!album || album.private !== 1) return null;
+        return album.private_to && memberExists(album.private_to) ? [album.private_to] : app.listMembers().filter((m) => m.role === 'admin').map((m) => m.id);
+      },
       restore(snapshot) {
         const { photo, albumTitle } = snapshot as PhotoSnapshot;
         if (!photo?.id) throw badRequest('That photo can’t be put back');
@@ -865,8 +896,14 @@ const mod: HomewickModule = {
       }
 
       const isOriginal = variant === 'original';
-      // Only the owner of a private album who chose it gets the original's location back; everyone else never does.
-      const keep = isOriginal && album.private === 1 && album.keep_location === 1 && album.private_to !== null && album.private_to === req.auth!.memberId;
+      // Only the owner of a private album who chose it gets the location back, and only in photos they added themselves.
+      const keep =
+        isOriginal &&
+        album.private === 1 &&
+        album.keep_location === 1 &&
+        album.private_to !== null &&
+        album.private_to === req.auth!.memberId &&
+        photo.uploaded_by === req.auth!.memberId;
       // A rendition's bytes never change, but who may see it can (an album made private, a device removed), so a browser
       // keeps one for an hour at most, and asks every time for a private album's. An original can come with or without
       // its location as the album's setting changes, so the browser must ask again.
@@ -881,7 +918,7 @@ const mod: HomewickModule = {
       let body: Buffer | fs.ReadStream;
       if (isOriginal && !keep) {
         try {
-          const clean = await withoutLocation(await fsp.readFile(file));
+          const clean = await prepareOriginal(app, req, reply, async () => withoutLocation(await fsp.readFile(file)));
           body = clean.data;
           size = clean.data.length;
           if (clean.ext && clean.mime) {
@@ -889,6 +926,7 @@ const mod: HomewickModule = {
             type = clean.mime;
           }
         } catch (err) {
+          if (err instanceof HttpError) throw err; // the queue's own answer: busy, try again
           app.log.error({ err, id: photo.id }, 'photos: could not take the location out of an original');
           throw httpError(500, 'location', 'This photo could not be made safe to share. Try the full-size copy instead.');
         }

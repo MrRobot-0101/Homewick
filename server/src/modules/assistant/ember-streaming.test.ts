@@ -305,9 +305,13 @@ describe('Nobody else sees part of a reply', () => {
   it('a child is asked to confirm only with the reply, and only in words that pass the check', async () => {
     const kid = await t.addMember({ name: 'Sam', role: 'child' });
     approve(kid.member.id);
+    // A card is offered only for something that can be ticked off.
+    const pet = (await t.api<{ id: string }>('POST', '/api/pets', { name: 'Biscuit', species: 'dog' })).body;
+    expect((await t.api('POST', `/api/pets/${pet.id}/medications`, { name: 'Metacam', dose: '1 tablet', times: ['08:00'] })).status).toBe(200);
     const reply = await ask(kid.cookie);
     const first = await provider.call(0);
-    first.tool('mark_pet_care', { what: 'medicine', which: RUDE });
+    // The medicine is found by name inside these words. A card shows only words that pass the output check.
+    first.tool('mark_pet_care', { what: 'medicine', which: `${RUDE} Metacam` });
     first.end();
     const second = await provider.call(1);
     second.tool('mark_pet_care', { what: 'medicine', which: 'Metacam' });

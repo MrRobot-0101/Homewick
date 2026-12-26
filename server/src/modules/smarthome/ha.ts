@@ -142,14 +142,14 @@ export const STABLE_MS = 60_000;
 export const BAD_TOKEN_RETRY_MS = 20 * 60_000;
 
 /**
- * Tidy what someone typed into "address": add http:// when missing and keep only the origin
- * (scheme, host and port). Any path, query or fragment is dropped — Home Assistant's API is
- * always at the root of its address.
+ * Tidy what someone typed into "address": add http:// when missing (https:// on Homewick Cloud)
+ * and keep only the origin (scheme, host and port). Any path, query or fragment is dropped —
+ * Home Assistant's API is always at the root of its address.
  */
-export function normaliseHaUrl(input: string): string | null {
+export function normaliseHaUrl(input: string, scheme: 'http' | 'https' = 'http'): string | null {
   let text = input.trim();
   if (!text) return null;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `http://${text}`;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `${scheme}://${text}`;
   let url: URL;
   try {
     url = new URL(text);

@@ -16,6 +16,7 @@ import { AUDIENCE_LABEL, KIND_COLOR, KIND_EMOJI, KIND_LABEL, isIsoDate, shortDay
 import { QueryError } from './states';
 import { oneOf, useUrlState } from './urlState';
 import { WeatherOutlook } from './WeatherOutlook';
+import { pathId } from '../../lib/apiPath';
 
 type AudienceFilter = 'all' | Exclude<SuggestionAudience, 'anyone'>;
 const AUDIENCE_FILTERS: readonly AudienceFilter[] = ['all', 'family', 'couple', 'kids'];
@@ -39,7 +40,7 @@ const KIND_TINT: Record<SuggestionKind, CoverTint> = {
 const UNDO_MS = 5000;
 const MAX_LINKS = 3;
 
-const dismissPath = (id: string) => `/api/discover/suggestions/${encodeURIComponent(id)}/dismiss`;
+const dismissPath = (id: string) => `/api/discover/suggestions/${pathId(id)}/dismiss`;
 
 export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => void; onPickDay: (date: IsoDate) => void }) {
   const tap = useIdeaTap();

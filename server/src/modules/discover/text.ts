@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
 /** Short stable hex digest used for ids and cache keys. */
+/** The longest web address kept from a feed. */
+export const MAX_URL_LENGTH = 2000;
+
 export function hash(input: string, length = 16): string {
   return createHash('sha1').update(input).digest('hex').slice(0, length);
 }
@@ -167,7 +170,10 @@ export function truncate(text: string, max: number): string {
   const slice = text.slice(0, max - 1);
   const lastSpace = slice.lastIndexOf(' ');
   const cut = lastSpace > max * 0.6 ? slice.slice(0, lastSpace) : slice;
-  return `${cut.replace(/[\s,;:.–—-]+$/, '')}…`;
+  // Trimmed from the end one character at a time: a pattern would rescan a long run of punctuation.
+  let end = cut.length;
+  while (end > 0 && /[\s,;:.–—-]/.test(cut[end - 1]!)) end -= 1;
+  return `${cut.slice(0, end)}…`;
 }
 
 const IMG_SRC = new RegExp(`<img\\b[^<>]{0,${MAX_TAG}}?\\bsrc\\s*=\\s*(?:"([^"]{1,${MAX_TAG}})"|'([^']{1,${MAX_TAG}})'|([^\\s<>]{1,${MAX_TAG}}))`, 'i');

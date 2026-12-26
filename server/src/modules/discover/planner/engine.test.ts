@@ -4,7 +4,7 @@ import { entryCost, summarise } from './costs.js';
 import { buildTimeline, dayWord, plan, underRepresented, type EngineInput, type GroupTaste } from './engine.js';
 import { BLACKPOOL, fixturePlaces } from './fixtures.js';
 import { hoursOn } from './hours.js';
-import { readIntent } from './intent.js';
+import { partyFromIntent, readIntent } from './intent.js';
 import { modeEffects } from './modes.js';
 import { applyEdit } from './edits.js';
 import type { PlannerPlace } from './model.js';
@@ -51,6 +51,64 @@ describe('reading a request without AI', () => {
     const i = readIntent('this weekend with the dog, step-free please, indoors if it rains', TODAY, [], null, 'car');
     expect(i.patch.requirements).toMatchObject({ dog: true, stepFree: true, indoorOnly: true });
     expect(i.ambiguousDay).toEqual([SATURDAY, '2026-12-20']);
+  });
+
+  it('takes a headcount from the sentence only within the limits of the form', () => {
+    const head = (text: string) => partyFromIntent(readIntent(text, TODAY, [], 'me', 'car'));
+    expect(head('2 adults and 3 kids on Saturday')).toEqual({ adults: 2, kids: 3 });
+    expect(head('20 adults and 20 children')).toEqual({ adults: 20, kids: 20 });
+    expect(head('1 adult')).toEqual({ adults: 1, kids: 0 });
+    for (const text of ['1 adult and 100000000 kids', '100000000 adults', '21 adults and 1 child', '2 adults and half kids', 'half adults']) {
+      expect(head(text), text).toBeNull();
+    }
+  });
+
+  it('takes money, journey times, days and times only as the form would', () => {
+    const read = (text: string) => readIntent(text, TODAY, [], 'me', 'car');
+    const taken = (text: string, key: 'budgetMinor' | 'maxTravelMinutes' | 'date' | 'window') => read(text).patch[key];
+
+    expect(taken('£10000 all in', 'budgetMinor')).toBe(10_000_00);
+    expect(taken('£1,000 all in', 'budgetMinor')).toBe(1_000_00);
+    expect(taken('about 1,200 pounds', 'budgetMinor')).toBe(1_200_00);
+    for (const text of ['£10001 all in', '£20,000 all in', '99999999999 quid', `£${'9'.repeat(400)}`]) {
+      expect(taken(text, 'budgetMinor'), text).toBeUndefined();
+      expect(read(text).said.has('budget'), text).toBe(false);
+    }
+
+    expect(taken('under 4 hours', 'maxTravelMinutes')).toBe(240);
+    expect(taken('within 5 minutes', 'maxTravelMinutes')).toBe(5);
+    for (const text of ['within 2 minutes', 'under 0 minutes', 'up to 5 hours', 'no more than 100000000 minutes', 'within 5000 miles']) {
+      expect(taken(text, 'maxTravelMinutes'), text).toBeUndefined();
+      expect(read(text).said.has('travel'), text).toBe(false);
+      expect(read(text).distanceKm, text).toBeNull();
+    }
+    // A journey time the form cannot take leaves a distance in the same sentence to be read.
+    expect(read('under 900 minutes and within 10 miles').distanceKm).toBeCloseTo(16.09, 1);
+
+    expect(taken('on 3 january', 'date')).toBe('2027-01-03');
+    expect(taken('on 2027-12-15', 'date')).toBe('2027-12-15');
+    for (const text of ['31 april', '0 may', '99 december', '29 february', '2026-13-45', '2020-01-01', '2027-12-16', '9999-01-01']) {
+      expect(taken(text, 'date'), text).toBeUndefined();
+      expect(read(text).said.has('date'), text).toBe(false);
+    }
+    expect(taken('31 april, or saturday', 'date')).toBe(SATURDAY);
+
+    expect(taken('home by 17:30', 'window')).toEqual({ start: '09:30', end: '17:30' });
+    expect(taken('from 7pm', 'window')).toEqual({ start: '19:00', end: '22:30' });
+    for (const text of ['home by 17:99', 'until 24', 'back by half 24', 'from 8pm until 5pm', 'back by 8am', 'from 11pm']) {
+      expect(taken(text, 'window'), text).toBeUndefined();
+      expect(read(text).said.has('window'), text).toBe(false);
+    }
+  });
+
+  it('takes no more people or styles than the form holds', () => {
+    const head = (text: string, me: string | null) => partyFromIntent(readIntent(text, TODAY, [], me, 'car'));
+    expect(head('21 of us', 'me')).toEqual({ adults: 21, kids: 0 });
+    expect(head('22 of us', 'me')).toBeNull();
+    expect(head('20 of us', null)).toEqual({ adults: 20, kids: 0 });
+    expect(head('21 of us', null)).toBeNull();
+    const many = readIntent('surprise me with a hidden gem, a date night, a road trip, a mystery, somewhere we have been before, on a budget and indoors', TODAY, [], 'me', 'car');
+    expect(many.patch.modes).toHaveLength(6);
   });
 
   it('reads distances as an estimate and free as no spending', () => {

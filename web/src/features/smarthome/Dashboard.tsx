@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BatteryCharging, CircleAlert, Droplets, Flame, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Rocket, Settings2, ShieldCheck, Sun, UtilityPole, Zap } from 'lucide-react';
+import { BatteryCharging, CircleAlert, CircleHelp, Droplets, Flame, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Rocket, Settings2, ShieldCheck, Sun, UtilityPole, Zap } from 'lucide-react';
 import { labelInName } from '@homewick/shared';
 import type { ID, SmartAppliance, SmartHeatingZone, SmartHomeCan, SmartHomeView, SmartHotWater, SmartLight, SmartOpening, SmartRoom, SmartScene, SmartConfirmation } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { isPlusRequired } from '../../lib/licence';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
-import { Avatar, Button, Card, EmptyState, LoadingBlock, Modal, Page, Switch } from '../../ui';
-import { useActivateScene, useAllOff, useHeatingCommand, useHotWaterCommand, useLightCommand, usePresencePref, useSmartHome } from './api';
+import { Avatar, Button, Card, EmptyState, LoadingBlock, Modal, Page, Switch, confirmDialog } from '../../ui';
+import { useActivateScene, useAllOff, useHeatingCommand, useHotWaterCommand, useLightCommand, useNotTheirs, usePresencePref, useReleaseMatch, useSmartHome } from './api';
 import { Pill, Section, Slider, Sparkline, Stepper, agoText, degrees, formatPower, kwh, listOf, pounds, powerText } from './parts';
 import { SimulatedTag } from '../demo';
 
@@ -31,12 +31,30 @@ function staleText(stale: boolean | undefined, at: string | null | undefined): s
 
 /* ───────────── At home now ───────────── */
 
-function PresenceSection({ view }: { view: SmartHomeView }) {
+export function PresenceSection({ view }: { view: SmartHomeView }) {
   const members = useMemberMap();
   const pref = usePresencePref();
-  if (!view.presence.length && !view.me) return null;
+  const release = useReleaseMatch();
+  const answer = useNotTheirs();
+  const nameOf = (id: ID) => members.get(id)?.name ?? 'someone';
+  const questions = view.matchQuestions ?? [];
+  const notTheirs = async (q: NonNullable<SmartHomeView['matchQuestions']>[number]) => {
+    const ok = await confirmDialog({
+      title: q.own ? 'Not yours?' : 'Not theirs?',
+      body: `${nameOf(q.memberId)} will be able to show the family whether “${q.name}” is home. Only say yes if it is ${nameOf(q.memberId)}’s phone.`,
+      confirmLabel: q.own ? 'It isn’t mine' : 'It isn’t theirs',
+    });
+    if (ok) answer.mutate(q.id);
+  };
+  const notMe = async () => {
+    const ok = await confirmDialog({ title: 'Not you?', body: 'Home Assistant will no longer be matched to you, and the other grown-ups are told. An admin can match it again in the Smart home set-up.', confirmLabel: 'This isn’t me' });
+    if (ok) release.mutate();
+  };
+  if (!view.presence.length && !view.me && !questions.length) return null;
   const home = view.presence.filter((p) => p.home === true);
-  const headline = !view.presence.length ? '' : home.length === view.presence.length ? 'Everyone is home' : !home.length ? 'Nobody is home' : `${listOf(home.map((p) => p.name))} ${home.length === 1 ? 'is' : 'are'} home`;
+  // "Nobody" only when it is known that each of them is out.
+  const allOut = view.presence.every((p) => p.home === false);
+  const headline = !view.presence.length ? '' : home.length === view.presence.length ? 'Everyone is home' : allOut ? 'Nobody is home' : !home.length ? 'Not sure who is home' : `${listOf(home.map((p) => p.name))} ${home.length === 1 ? 'is' : 'are'} home`;
   return (
     <Section title="At home now" id="sh-presence">
       <Card className="sh-card">
@@ -67,12 +85,27 @@ function PresenceSection({ view }: { view: SmartHomeView }) {
               label="Show whether I’m home"
               description={
                 view.me.presenceShown
-                  ? 'Grown-ups can see if you’re in.'
-                  : 'Hidden from everyone.'
+                  ? 'Grown-ups can see if you’re in, or the name of the place you’re at.'
+                  : 'Hidden from everyone. Turn on to let grown-ups see if you’re in, or the name of the place you’re at (such as School or Work).'
               }
             />
+            {view.canReleaseMatch && (
+              <Button size="sm" variant="ghost" onClick={() => void notMe()}>
+                This isn’t me
+              </Button>
+            )}
           </div>
         )}
+        {questions.map((q) => (
+          <div key={q.id} className="sh-divided">
+            <p className="muted">
+              “{q.name}” in Home Assistant is matched to {nameOf(q.memberId)} now, and was matched to {q.own ? 'you' : listOf(q.earlier.map(nameOf))} before.
+            </p>
+            <Button size="sm" variant="ghost" onClick={() => void notTheirs(q)}>
+              {q.own ? 'It isn’t mine' : 'It isn’t theirs'}
+            </Button>
+          </div>
+        ))}
       </Card>
     </Section>
   );
@@ -383,7 +416,7 @@ function ZoneCard({ zone, canControl, compact, offline }: { zone: SmartHeatingZo
           <Button size="sm" variant={zone.on ? 'secondary' : 'primary'} icon={<Power size={16} />} disabled={locked} onClick={() => send({ on: !zone.on })}>
             {zone.on ? 'Turn off' : 'Turn on'}
           </Button>
-          {zone.boost.available && zone.on && (
+          {zone.boost.available && zone.on && (zone.boost.active || !zone.boost.blocked) && (
             <Button size="sm" variant={zone.boost.active ? 'primary' : 'secondary'} icon={<Rocket size={16} />} disabled={locked} onClick={() => send({ boost: !zone.boost.active })}>
               {zone.boost.active ? 'Stop boost' : 'Boost for an hour'}
             </Button>
@@ -439,9 +472,9 @@ function HeatingSection({ view }: { view: SmartHomeView }) {
 
 /* ───────────── Rooms ───────────── */
 
-function RoomTile({ room, onOpen }: { room: SmartRoom; onOpen: () => void }) {
+function RoomTile({ room, silentLight, onOpen }: { room: SmartRoom; silentLight: boolean; onOpen: () => void }) {
   const bits: string[] = [];
-  if (room.lightsTotal) bits.push(room.lightsOn ? `${room.lightsOn} ${room.lightsOn === 1 ? 'light' : 'lights'} on` : 'Lights off');
+  if (room.lightsTotal) bits.push(room.lightsOn ? `${room.lightsOn} ${room.lightsOn === 1 ? 'light' : 'lights'} on` : silentLight ? 'A light is not responding' : 'Lights off');
   if (room.humidity !== null) bits.push(`${room.humidity}% humidity`);
   const old = staleText(room.stale, room.readingAt);
   const temp = room.temperature !== null ? degrees(room.temperature) : '';
@@ -530,13 +563,13 @@ function RoomSheet({ view, roomId, onClose }: { view: SmartHomeView; roomId: ID 
   );
 }
 
-function RoomsSection({ view, onRoom }: { view: SmartHomeView; onRoom: (id: ID) => void }) {
+export function RoomsSection({ view, onRoom }: { view: SmartHomeView; onRoom: (id: ID) => void }) {
   if (!view.rooms.length) return null;
   return (
     <Section title="Rooms" id="sh-rooms">
       <div className="sh-rooms">
         {view.rooms.map((r) => (
-          <RoomTile key={r.id} room={r} onOpen={() => onRoom(r.id)} />
+          <RoomTile key={r.id} room={r} silentLight={view.lights.some((l) => l.roomId === r.id && l.kind === 'light' && !l.available)} onOpen={() => onRoom(r.id)} />
         ))}
       </div>
     </Section>
@@ -597,7 +630,7 @@ function OpeningRow({ opening }: { opening: SmartOpening }) {
   return (
     <li className={clsx('sh-opening', opening.open && 'is-open', !opening.available && 'is-off-air')}>
       <span className="sh-opening__icon" aria-hidden>
-        {opening.kind === 'lock' ? opening.open ? <LockOpen size={18} /> : <Lock size={18} /> : OPENING_ICON[opening.kind]}
+        {opening.kind !== 'lock' ? OPENING_ICON[opening.kind] : !opening.available ? <CircleHelp size={18} /> : opening.open ? <LockOpen size={18} /> : <Lock size={18} />}
       </span>
       <span className="sh-opening__name">{opening.name}</span>
       <span className="sh-opening__state">
@@ -608,17 +641,21 @@ function OpeningRow({ opening }: { opening: SmartOpening }) {
   );
 }
 
-function OpeningsSection({ view }: { view: SmartHomeView }) {
+export function OpeningsSection({ view }: { view: SmartHomeView }) {
   if (!view.openings.length) return null;
   const countable = view.openings.filter((o) => o.kind !== 'alarm');
   const open = countable.filter((o) => o.open);
-  const summary = !countable.length ? null : !open.length ? 'Everything is closed.' : open.length === 1 ? `${open[0].name} is ${open[0].kind === 'lock' ? 'unlocked' : 'open'}.` : `${open.length} things are open: ${listOf(open.map((o) => o.name))}.`;
+  // No signal is not the same as shut.
+  const silent = countable.filter((o) => !o.available);
+  const openWords = !open.length ? null : open.length === 1 ? `${open[0].name} is ${open[0].kind === 'lock' ? 'unlocked' : 'open'}.` : `${open.length} things are open: ${listOf(open.map((o) => o.name))}.`;
+  const silentWords = silent.length ? `No signal from ${listOf(silent.map((o) => o.name))}.` : null;
+  const summary = !countable.length ? null : openWords || silentWords ? [openWords ?? 'Nothing is open that Homewick can see.', silentWords].filter(Boolean).join(' ') : 'Everything is closed.';
   return (
     <Section title="Doors and windows" id="sh-openings">
       <Card className="sh-card" padded={false}>
         {summary && (
           <p className={clsx('sh-openings__summary', open.length > 0 && 'is-open')}>
-            {open.length > 0 && <CircleAlert size={18} aria-hidden />} {summary}
+            {(open.length > 0 || silent.length > 0) && <CircleAlert size={18} aria-hidden />} {summary}
           </p>
         )}
         <ul className="sh-openings">

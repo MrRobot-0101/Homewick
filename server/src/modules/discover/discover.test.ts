@@ -471,6 +471,13 @@ describe('Ticketmaster mapping', () => {
       expect(callsTo(fetchMock, TM_HOST).map((u) => u.searchParams.get('page'))).toEqual([null, '1']);
     });
 
+    it('takes no more than a page of events from one answer, and marks the window as partial', async () => {
+      stubFetch({ [TM_HOST]: () => json(page(0, 1, 5000)) });
+      const result = await fetchTicketmasterEvents(query);
+      expect(result.events).toHaveLength(100);
+      expect(result.complete).toBe(false);
+    });
+
     it('stops after three pages and marks the window as partial', async () => {
       const fetchMock = stubFetch({ [TM_HOST]: (url) => json(page(Number(url.searchParams.get('page') ?? 0), 9, 100)) });
       const result = await fetchTicketmasterEvents(query);
@@ -535,6 +542,16 @@ describe('deal price parsing', () => {
   it('uses the default currency only when none is stated', () => {
     expect(parsePrice('A lovely walk', 'EUR').currency).toBe('EUR');
     expect(parsePrice('Entry 12 USD', 'GBP')).toMatchObject({ price: 12, currency: 'USD' });
+  });
+
+  it('reads a very long run of figures quickly, and still ignores enormous amounts', () => {
+    const figures = `1${',111'.repeat(50_000)}`;
+    const started = performance.now();
+    expect(parsePrice(figures).price).toBeNull();
+    expect(parsePrice(`${figures} tickets £12`).price).toBe(12);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(parsePrice('A £1,000,000 prize draw, tickets £5').price).toBe(5);
+    expect(parsePrice('Jackpot of 1,000,000 GBP, entry 2 GBP').price).toBe(2);
   });
 });
 
@@ -601,6 +618,16 @@ describe('deal feed parsing', () => {
     expect(garden).toMatchObject({ kind: 'other', price: null, wasPrice: null });
   });
 
+  it('leaves out an item whose link is very long, and a very long picture address', () => {
+    const long = 'p'.repeat(5000);
+    const xml = `<rss version="2.0"><channel><title>T</title>
+      <item><title>Too long £5</title><link>https://offers.example.org/${long}</link></item>
+      <item><title>Fine £5</title><link>https://offers.example.org/a</link><enclosure url="https://offers.example.org/${long}.jpg" type="image/jpeg"/></item>
+    </channel></rss>`;
+    const feed = parseDealFeed(xml, { feedUrl: RSS_URL, timezone: 'Europe/London' });
+    expect(feed.deals.map((d) => [d.title, d.imageUrl])).toEqual([['Fine £5', null]]);
+  });
+
   it('parses Atom with html titles, xhtml content and enclosure links', () => {
     const feed = parseDealFeed(ATOM_FIXTURE, { feedUrl: ATOM_URL, timezone: 'Europe/London' });
     expect(feed.title).toBe('West Country Offers');
@@ -654,6 +681,14 @@ describe('deal feed parsing', () => {
     expect(locationFromTitle('Two nights in the Lake District from £149')).toBe('the Lake District');
     expect(locationFromTitle('Sale ends in January')).toBe('');
     expect(locationFromTitle('Half-price pizza')).toBe('');
+  });
+
+  it('cuts a very long title before looking for a place in it', () => {
+    const started = performance.now();
+    expect(locationFromTitle(`Stay in A${'.'.repeat(100_000)}x`)).toBe('');
+    expect(locationFromTitle(`Two nights in Bath${'.'.repeat(100_000)}x`)).toBe('Bath');
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(locationFromTitle(`Two nights in Bath, ${'with breakfast '.repeat(100)}`)).toBe('Bath');
   });
 });
 

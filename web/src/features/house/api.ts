@@ -49,10 +49,11 @@ import type {
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { toast, toastError } from '../../ui';
+import { pathId, pathKey } from '../../lib/apiPath';
 
 /* Every key starts with the 'house' topic so realtime invalidation reaches it. */
 const ALL = ['house'] as const;
-const e = encodeURIComponent;
+const e = pathId;
 const B = '/api/house';
 
 /* ───────── Reading ───────── */
@@ -194,8 +195,8 @@ export const houseApi = {
   updateStep: (id: ID, stepId: ID, patch: MoveStepPatch) => api.patch<MoveView>(`${B}/moving/${e(id)}/steps/${e(stepId)}`, patch),
   deleteStep: (id: ID, stepId: ID) => api.delete<MoveView>(`${B}/moving/${e(id)}/steps/${e(stepId)}`),
   addAddress: (id: ID, name: string) => api.post<MoveView>(`${B}/moving/${e(id)}/addresses`, { name }),
-  updateAddress: (id: ID, key: string, patch: MoveAddressPatch) => api.patch<MoveView>(`${B}/moving/${e(id)}/addresses/${e(key)}`, patch),
-  deleteAddress: (id: ID, key: string) => api.delete<MoveView>(`${B}/moving/${e(id)}/addresses/${e(key)}`),
+  updateAddress: (id: ID, key: string, patch: MoveAddressPatch) => api.patch<MoveView>(`${B}/moving/${e(id)}/addresses/${pathKey(key)}`, patch),
+  deleteAddress: (id: ID, key: string) => api.delete<MoveView>(`${B}/moving/${e(id)}/addresses/${pathKey(key)}`),
 
   /** "Add to calendar": an ordinary event through the calendar's own API. */
   addEvent: (input: EventInput) => api.post('/api/events', input),

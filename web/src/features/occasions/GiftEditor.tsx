@@ -18,6 +18,9 @@ export type GiftEditorTarget = {
   occasionId?: ID | null;
 } | null;
 
+/** Choosing Christmas hides a grown-up's present from the children; they can still turn that off below. */
+export const hiddenAfterChoosing = (occasionId: string, hidden: boolean, isAdult: boolean): boolean => hidden || (isAdult && occasionId === 'christmas');
+
 /** Add a gift idea or change one: what, for whom, how much, who is buying, and who must not see it. */
 export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onClose: () => void }) {
   const { me, isAdult } = useAuth();
@@ -161,7 +164,13 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <TextInput value={link} onChange={(e) => setLink(e.target.value)} placeholder="Paste a web address" inputMode="url" autoCapitalize="none" maxLength={600} />
           </Field>
           <Field label="For which occasion?">
-            <Select value={occasionId} onChange={(e) => setOccasionId(e.target.value)}>
+            <Select
+              value={occasionId}
+              onChange={(e) => {
+                setOccasionId(e.target.value);
+                setHideFromChildren((hidden) => hiddenAfterChoosing(e.target.value, hidden, isAdult));
+              }}
+            >
               <option value="">Any time — just an idea</option>
               {choices.map((o) => (
                 <option key={o.id} value={o.id}>

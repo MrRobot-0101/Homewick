@@ -4,9 +4,11 @@
  * THE RULE for notes lives in `canSee()` here, and every route, search hit and activity line about a note
  * goes through it:
  *   - never a wall display;
+ *   - your own notes are never hidden from you (but see `authorOf` for one somebody else rewrites);
  *   - never anyone the occasion is about (a birthday's notes are kept from the birthday person), unless
  *     the occasion is about the whole family (Christmas);
  *   - never anyone the note is about (`adults-except`);
+ *   - never anyone taken off the occasion, for a note written or changed while they were on it;
  *   - `everyone` notes may be read by children too; the rest by grown-ups only.
  * A note the viewer may not see behaves exactly as if it did not exist.
  *
@@ -33,7 +35,20 @@ export interface NoteRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Members the occasion was about when they were taken off it: this note stays kept from them. */
+  kept_from: string;
+  /** Members the occasion was about when this was written or changed; null (or absent) when that is not known. */
+  people_then?: string | null;
 }
+
+/** Whether `memberId` may have been on the occasion while this was written (yes, when that is not known). */
+export const writtenWhileOn = (row: { people_then?: string | null }, memberId: ID): boolean => row.people_then == null || jsonStrings(row.people_then).includes(memberId);
+
+/** Who was on the occasion while something was written: as before, plus these. Not known stays not known. */
+export const peopleThen = (before: string | null | undefined, now: ID[]): string | null => (before == null ? null : JSON.stringify([...new Set([...jsonStrings(before), ...now])]));
+
+/** The people an occasion is kept from for now: those it is about, unless it is about everyone. */
+const peopleOn = (occasion: OccasionCore): ID[] => (occasion.forEveryone ? [] : occasion.memberIds);
 
 const visibilityOf = (r: NoteRow): OccasionNoteVisibility => ((NOTE_VISIBILITIES as readonly string[]).includes(r.visibility) ? (r.visibility as OccasionNoteVisibility) : 'adults');
 
@@ -54,11 +69,21 @@ export interface NoteStore {
   rowsFor(occasionId: ID): NoteRow[];
   /** Every note row — only for housekeeping and the archive. */
   allRows(): NoteRow[];
-  /** The old single "notes" field: set the main note's text ('' removes it). Ignored for anyone who may not see it. */
-  setMain(occasion: OccasionCore, text: string, viewer: Viewer): void;
+  /**
+   * The old single "notes" field: set the main note's text ('' removes it). Ignored for anyone who may not see it.
+   * `alsoOn`: people the same save puts on the occasion, who count as on it while this is written.
+   */
+  setMain(occasion: OccasionCore, text: string, viewer: Viewer, alsoOn?: ID[]): void;
+  /** `row` with new words or visibility, as `by` leaves it on this occasion. */
+  revised(row: NoteRow, patch: Pick<NoteRow, 'text' | 'visibility' | 'about_ids'>, occasion: OccasionCore, by: ID | null, alsoOn?: ID[]): NoteRow;
+  save(row: NoteRow): void;
   insertRow(row: NoteRow): void;
   removeForOccasion(occasionId: ID): number;
   removeRow(id: ID): number;
+  /** People are about to be put on an occasion: record on notes that do not say yet that these were on it until now. */
+  noteWhoWasOn(occasionId: ID, on: ID[]): void;
+  /** Keep from these members what was written on an occasion while they were on it, whoever it is about from now on. */
+  keepFrom(occasionId: ID, ids: ID[]): void;
   /** The people a note is kept from, for activity lines and search hits (the occasion's people + the note's). */
   hiddenFrom(row: NoteRow, occasion: OccasionCore): ID[];
 }
@@ -69,10 +94,14 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
     forOccasion: db.prepare("SELECT * FROM occasions_notes WHERE occasion_id = ? ORDER BY CASE WHEN slot = 'main' THEN 0 ELSE 1 END, created_at, rowid"),
     all: db.prepare('SELECT * FROM occasions_notes ORDER BY created_at, rowid'),
     insert: db.prepare(
-      `INSERT INTO occasions_notes (id, occasion_id, text, visibility, about_ids, slot, created_by, created_at, updated_at)
-       VALUES (@id, @occasion_id, @text, @visibility, @about_ids, @slot, @created_by, @created_at, @updated_at)`,
+      `INSERT INTO occasions_notes (id, occasion_id, text, visibility, about_ids, slot, created_by, created_at, updated_at, kept_from, people_then)
+       VALUES (@id, @occasion_id, @text, @visibility, @about_ids, @slot, @created_by, @created_at, @updated_at, @kept_from, @people_then)`,
     ),
-    update: db.prepare('UPDATE occasions_notes SET text = @text, visibility = @visibility, about_ids = @about_ids, updated_at = @updated_at WHERE id = @id'),
+    setKeptFrom: db.prepare('UPDATE occasions_notes SET kept_from = ? WHERE id = ?'),
+    update: db.prepare(
+      'UPDATE occasions_notes SET text = @text, visibility = @visibility, about_ids = @about_ids, created_by = @created_by, people_then = @people_then, updated_at = @updated_at WHERE id = @id',
+    ),
+    fillPeopleThen: db.prepare('UPDATE occasions_notes SET people_then = ? WHERE occasion_id = ? AND people_then IS NULL'),
     remove: db.prepare('DELETE FROM occasions_notes WHERE id = ?'),
     removeForOccasion: db.prepare('DELETE FROM occasions_notes WHERE occasion_id = ?'),
   };
@@ -81,11 +110,38 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
 
   function canSee(row: NoteRow, occasion: OccasionCore, viewer: Viewer): boolean {
     if (viewer.isDisplay || !viewer.memberId) return false;
-    if (!occasion.forEveryone && occasion.memberIds.includes(viewer.memberId)) return false;
     const vis = visibilityOf(row);
-    if (vis === 'adults-except' && jsonStrings(row.about_ids).includes(viewer.memberId)) return false;
+    if (row.created_by !== viewer.memberId) {
+      if (peopleOn(occasion).includes(viewer.memberId)) return false;
+      if (jsonStrings(row.kept_from).includes(viewer.memberId)) return false;
+      if (vis === 'adults-except' && jsonStrings(row.about_ids).includes(viewer.memberId)) return false;
+    }
     return vis === 'everyone' || viewer.isAdult;
   }
+
+  /**
+   * Whose note it is once `by` has changed its words. Somebody else rewriting a note while its writer is on the
+   * occasion, or among the people it is about, makes it their own note: the writer does not read what was put in it.
+   */
+  function authorOf(row: NoteRow, patch: Pick<NoteRow, 'text' | 'visibility' | 'about_ids'>, occasion: OccasionCore, by: ID | null): ID | null {
+    const author = row.created_by;
+    if (!author || !by || author === by || patch.text === row.text) return author;
+    const keptFromAuthor = peopleOn(occasion).includes(author) || (patch.visibility === 'adults-except' && jsonStrings(patch.about_ids).includes(author));
+    return keptFromAuthor ? by : author;
+  }
+
+  function revised(row: NoteRow, patch: Pick<NoteRow, 'text' | 'visibility' | 'about_ids'>, occasion: OccasionCore, by: ID | null, alsoOn: ID[] = []): NoteRow {
+    return {
+      ...row,
+      ...patch,
+      created_by: authorOf(row, patch, occasion, by),
+      people_then: peopleThen(row.people_then, [...peopleOn(occasion), ...alsoOn]),
+      updated_at: nowIso(),
+    };
+  }
+
+  const save = (row: NoteRow): void =>
+    void q.update.run({ id: row.id, text: row.text, visibility: row.visibility, about_ids: row.about_ids, created_by: row.created_by, people_then: row.people_then ?? null, updated_at: row.updated_at });
 
   const toNote = (row: NoteRow, known: Set<ID>): OccasionNote => {
     const vis = visibilityOf(row);
@@ -115,26 +171,38 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
   function hiddenFrom(row: NoteRow, occasion: OccasionCore): ID[] {
     const out = new Set<ID>(occasion.forEveryone ? [] : occasion.memberIds);
     if (visibilityOf(row) === 'adults-except') for (const id of jsonStrings(row.about_ids)) out.add(id);
+    for (const id of jsonStrings(row.kept_from)) out.add(id);
+    if (row.created_by) out.delete(row.created_by);
     return [...out];
   }
 
-  function setMain(occasion: OccasionCore, text: string, viewer: Viewer): void {
+  function setMain(occasion: OccasionCore, text: string, viewer: Viewer, alsoOn: ID[] = []): void {
     const main = rowsFor(occasion.id).find((r) => r.slot === 'main');
     const clean = text.trim();
+    const on = [...new Set([...peopleOn(occasion), ...alsoOn])];
     if (main && !canSee(main, occasion, viewer)) {
       // The main note is kept from this person: what they wrote becomes a note of its own, never a change to that one.
-      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], null, viewer.memberId));
+      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], null, viewer.memberId, on));
       return;
     }
     if (!main) {
-      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], 'main', viewer.memberId));
+      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], 'main', viewer.memberId, on));
       return;
     }
     if (!clean) q.remove.run(main.id);
-    else if (clean !== main.text) q.update.run({ id: main.id, text: clean, visibility: main.visibility, about_ids: main.about_ids, updated_at: nowIso() });
+    else if (clean !== main.text) save(revised(main, { text: clean, visibility: main.visibility, about_ids: main.about_ids }, occasion, viewer.memberId, alsoOn));
   }
 
-  const insertRow = (row: NoteRow): void => void q.insert.run(row);
+  // A note kept in Recently deleted before `kept_from` or `people_then` existed has none.
+  const insertRow = (row: NoteRow): void => void q.insert.run({ ...row, kept_from: row.kept_from ?? '[]', people_then: row.people_then ?? null });
+
+  function keepFrom(occasionId: ID, ids: ID[]): void {
+    if (!ids.length) return;
+    for (const row of rowsFor(occasionId)) {
+      const add = ids.filter((id) => id !== row.created_by && writtenWhileOn(row, id));
+      if (add.length) q.setKeptFrom.run(JSON.stringify([...new Set([...jsonStrings(row.kept_from), ...add])]), row.id);
+    }
+  }
 
   return {
     canSee,
@@ -142,16 +210,20 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
     rowsFor,
     allRows: () => q.all.all() as NoteRow[],
     setMain,
+    revised,
+    save,
     insertRow,
     removeForOccasion: (id) => q.removeForOccasion.run(id).changes,
     removeRow: (id) => q.remove.run(id).changes,
+    noteWhoWasOn: (occasionId, on) => void q.fillPeopleThen.run(JSON.stringify(on), occasionId),
+    keepFrom,
     hiddenFrom,
   };
 }
 
-function newRow(occasionId: ID, text: string, visibility: OccasionNoteVisibility, aboutIds: ID[], slot: string | null, by: ID | null): NoteRow {
+function newRow(occasionId: ID, text: string, visibility: OccasionNoteVisibility, aboutIds: ID[], slot: string | null, by: ID | null, on: ID[]): NoteRow {
   const now = nowIso();
-  return { id: newId(), occasion_id: occasionId, text, visibility, about_ids: JSON.stringify(aboutIds), slot, created_by: by, created_at: now, updated_at: now };
+  return { id: newId(), occasion_id: occasionId, text, visibility, about_ids: JSON.stringify(aboutIds), slot, created_by: by, created_at: now, updated_at: now, kept_from: '[]', people_then: JSON.stringify(on) };
 }
 
 /* ─────────────────────────────────── Routes ────────────────────────────────── */
@@ -159,7 +231,6 @@ function newRow(occasionId: ID, text: string, visibility: OccasionNoteVisibility
 export function registerNoteRoutes(app: FastifyInstance, notes: NoteStore, occasions: OccasionStore): void {
   const db = app.db;
   const getRow = db.prepare('SELECT * FROM occasions_notes WHERE id = ?');
-  const update = db.prepare('UPDATE occasions_notes SET text = @text, visibility = @visibility, about_ids = @about_ids, updated_at = @updated_at WHERE id = @id');
 
   const changed = () => app.bus.publish('occasions');
 
@@ -223,7 +294,7 @@ export function registerNoteRoutes(app: FastifyInstance, notes: NoteStore, occas
     const occasion = writable((req.params as { id: string }).id, viewer);
     const input = parse(noteCreate, req.body);
     const { visibility, about } = settle(input.visibility ?? 'adults', checkAbout(input.aboutIds ?? [], viewer));
-    const row = newRow(occasion.id, input.text, visibility, about, null, viewer.memberId);
+    const row = newRow(occasion.id, input.text, visibility, about, null, viewer.memberId, peopleOn(occasion));
     notes.insertRow(row);
     record(viewer, 'created', [row], occasion, req);
     changed();
@@ -236,8 +307,8 @@ export function registerNoteRoutes(app: FastifyInstance, notes: NoteStore, occas
     const patch = parse(notePatch, req.body);
     const about = patch.aboutIds !== undefined ? checkAbout(patch.aboutIds, viewer) : jsonStrings(row.about_ids);
     const settled = settle(patch.visibility ?? visibilityOf(row), about);
-    const next: NoteRow = { ...row, text: patch.text ?? row.text, visibility: settled.visibility, about_ids: JSON.stringify(settled.about), updated_at: nowIso() };
-    update.run(next);
+    const next = notes.revised(row, { text: patch.text ?? row.text, visibility: settled.visibility, about_ids: JSON.stringify(settled.about) }, occasion, viewer.memberId);
+    notes.save(next);
     // The line about it is kept as tightly as before AND after, so a note that was opened up says nothing to anyone new.
     record(viewer, 'updated', [row, next], occasion, req);
     changed();

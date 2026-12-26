@@ -147,13 +147,15 @@ export async function prepareDatabaseFile(dataDir: string, opts: { log: Log; app
         `${LEGACY_DB_FILE_NAME} in ${dataDir} has changed since it was copied to ${DB_FILE_NAME} on ${record.copiedAt.slice(0, 10)} ` +
           `(an earlier version of Homewick has used it since), so Homewick can't tell which file holds the household you want. ` +
           `To carry on from ${LEGACY_DB_FILE_NAME}: move ${DB_FILE_NAME} out of that folder and start again, and it is copied afresh. ` +
+          `Everyone is then signed out, and trusted devices, family members, roles and PINs are as ${LEGACY_DB_FILE_NAME} has them, so check them afterwards. ` +
           `To carry on from ${DB_FILE_NAME}: move ${LEGACY_DB_FILE_NAME} out of that folder instead. See "The database file" in docs/BACKUP.md.`,
       );
     }
     return 'current-after-copy';
   }
 
-  // Only hearth.db: copy it.
+  // Only hearth.db: copy it. With a record of an earlier copy, everyone is signed out of the new one.
+  const again = readRecord(dataDir) !== null;
   removeWorking(dataDir);
   const needed = fs.statSync(legacy).size + (exists(`${legacy}-wal`) ? fs.statSync(`${legacy}-wal`).size : 0);
   const free = freeBytes(dataDir);
@@ -195,6 +197,8 @@ export async function prepareDatabaseFile(dataDir: string, opts: { log: Log; app
       }
       if (Object.keys(counts).length !== Object.keys(tables).length) throw new Error('the copy has different tables');
       if (appliedMigrations(copy).join('\n') !== migrations.join('\n')) throw new Error('the copy has a different list of updates');
+      // After the checks, which compare it with hearth.db row for row.
+      if (again && 'sessions' in counts) copy.exec('DELETE FROM sessions');
     } finally {
       copy.close();
     }
@@ -226,5 +230,11 @@ export async function prepareDatabaseFile(dataDir: string, opts: { log: Log; app
     `Copied ${LEGACY_DB_FILE_NAME} to ${DB_FILE_NAME} in ${dataDir} and checked the copy (${Object.keys(tables).length} tables, ${rows} rows). ` +
       `${LEGACY_DB_FILE_NAME} is kept unchanged for going back to an earlier version.`,
   );
+  if (again) {
+    opts.log.warn(
+      `${LEGACY_DB_FILE_NAME} had been copied before, so everyone was signed out. Trusted devices, family members, roles and PINs are as ${LEGACY_DB_FILE_NAME} has them: ` +
+        'check Settings → Trusted devices and Settings → Family, remove any person or device that should no longer get in, and change any PIN that others may know.',
+    );
+  }
   return 'copied';
 }

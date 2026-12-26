@@ -20,6 +20,29 @@ const RRule = lib.RRule;
 /** Most occurrences one series contributes to a single query. */
 export const MAX_OCCURRENCES_PER_SERIES = 5000;
 
+/** The longest repeat rule taken in, as long as the event form sends. */
+export const MAX_RULE_LENGTH = 500;
+/**
+ * A rule already stored may be a little longer (splitting a series adds an end date). Past this it is not walked: the
+ * event shows on its first date only.
+ */
+export const MAX_WALKED_LENGTH = MAX_RULE_LENGTH + 40;
+const walkable = (rule: string): boolean => rule.length <= MAX_WALKED_LENGTH;
+
+/** The most different values each BY list may hold. */
+const BY_LIMITS: Record<string, number> = { BYDAY: 100, BYMONTHDAY: 62, BYMONTH: 12, BYSETPOS: 366, BYYEARDAY: 366, BYWEEKNO: 53 };
+
+/** A BY list with each value once ("1", "+1" and "01" are the same value), in the order first written. */
+function withoutRepeats(list: string): string[] {
+  const seen = new Map<string, string>();
+  for (const item of list.split(',')) {
+    const [, number, day] = /^([+-]?\d*)(.*)$/.exec(item)!;
+    const key = `${number ? Number(number) : ''}${day}`;
+    if (!seen.has(key)) seen.set(key, item);
+  }
+  return [...seen.values()];
+}
+
 const FREQS = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
 const WEEKDAY = '(MO|TU|WE|TH|FR|SA|SU)';
 const intList = (min: number, max: number, allowZero: boolean) => (value: string) =>
@@ -84,6 +107,7 @@ const without = (parts: Parts, ...keys: string[]): Parts => parts.filter(([k]) =
  */
 export function normaliseRule(input: string): string {
   const raw = input.trim().replace(/^RRULE:/i, '').replace(/\s+/g, '').toUpperCase();
+  if (raw.length > MAX_RULE_LENGTH) throw badRequest('That repeat rule is too long');
   const parts = split(raw);
   if (parts.length === 0) throw badRequest('The repeat rule is empty');
   const seen = new Set<string>();
@@ -95,7 +119,14 @@ export function normaliseRule(input: string): string {
     seen.add(key);
   }
   if (!seen.has('FREQ')) throw badRequest('The repeat rule needs a FREQ');
-  const rule = join(parts);
+  const tidied = parts.map(([key, value]): [string, string] => {
+    const limit = BY_LIMITS[key];
+    if (limit === undefined) return [key, value];
+    const values = withoutRepeats(value);
+    if (values.length > limit) throw badRequest(`The repeat rule has a bad ${key} value`);
+    return [key, values.join(',')];
+  });
+  const rule = join(tidied);
   try {
     RRule.parseString(join(without(parts, 'UNTIL')));
   } catch {
@@ -110,6 +141,172 @@ const WALKED_FAR_ENOUGH = Symbol('rrule step budget spent');
 /** Shortest possible length of one FREQ period, in days. */
 const PERIOD_DAYS: Record<string, number> = { DAILY: 1, WEEKLY: 7, MONTHLY: 28, YEARLY: 365 };
 
+/* ─────────────────────────── Keeping the work small ─────────────────────── */
+
+/**
+ * The most one import or feed sync may spend working through repeat rules, counted in steps of a daily rule (a few
+ * microseconds each, so a few seconds at most). Thousands of weekly events fit.
+ */
+export const REPEAT_BUDGET = 750_000;
+/** How much longer one step of each frequency takes than a daily step, and what each date it gives costs. */
+const STEP_COST: Record<string, number> = { DAILY: 1, WEEKLY: 2, MONTHLY: 3, YEARLY: 15 };
+const DATE_COST = 0.5;
+/** The same for one read of the calendar. A very busy family's read costs a small part of it. */
+export const READ_BUDGET = 750_000;
+
+/**
+ * rrule looks through the BY lists on every step, so a rule that names more than a week of days costs more per step.
+ */
+function stepCost(freq: string, parts: Parts): number {
+  const values = parts.reduce((n, [key, value]) => (key in BY_LIMITS ? n + value.split(',').length : n), 0);
+  return (STEP_COST[freq] ?? 1) * (1 + Math.max(0, values - 7) / 16);
+}
+
+export class TooMuchRepeating extends Error {
+  constructor() {
+    super('This calendar has more repeating events than Homewick can work through, so nothing was changed.');
+  }
+}
+
+/** The budget being spent, when something is counting. Expansion never waits for anything, so one at a time is enough. */
+let meter: { left: number; counted: Set<string>; chargeKept: boolean } | null = null;
+
+function spend(units: number): void {
+  if (!meter) return;
+  meter.left -= units;
+  if (meter.left < 0) throw new TooMuchRepeating();
+}
+
+/** Run `work`, throwing TooMuchRepeating once the repeat rules in it have cost more than `budget`. */
+export function withRepeatBudget<T>(work: () => T, budget = REPEAT_BUDGET): T {
+  const outer = meter;
+  const mine = (meter = { left: budget, counted: new Set<string>(), chargeKept: true });
+  try {
+    const out = work();
+    // Something along the way may have caught the error: it still counts.
+    if (mine.left < 0) throw new TooMuchRepeating();
+    return out;
+  } finally {
+    meter = outer;
+  }
+}
+
+/**
+ * Run `work` for a read of the calendar, stopping quietly where the repeat rules in it have cost more than `budget`:
+ * what it had gathered by then is kept. Walking done earlier and remembered is free here.
+ */
+export function withReadBudget(work: () => void, budget = READ_BUDGET): void {
+  const outer = meter;
+  meter = { left: budget, counted: new Set<string>(), chargeKept: false };
+  try {
+    work();
+  } catch (err) {
+    if (!(err instanceof TooMuchRepeating)) throw err;
+  } finally {
+    meter = outer;
+  }
+}
+
+/**
+ * Give `visit` the rule's dates within [from, to] until it says stop, stepping no further than the window needs.
+ * Returns what it cost.
+ */
+function walk(r: RRuleType, cost: number, periodMs: number, start: number, from: number, to: number, visit: (ms: number) => boolean): number {
+  const steps = Math.ceil((to - start) / periodMs) + 2;
+  // rrule reads the interval twice per step today; allow double that before calling time.
+  const budget = steps * 4 + 16;
+  let reads = 0;
+  let dates = 0;
+  const realInterval = r.options.interval;
+  Object.defineProperty(r.options, 'interval', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      if (++reads > budget) throw WALKED_FAR_ENOUGH;
+      spend(cost / 2);
+      return realInterval;
+    },
+  });
+  try {
+    r.between(new Date(from), new Date(to), true, (d) => {
+      dates++;
+      spend(DATE_COST);
+      return visit(d.getTime());
+    });
+  } catch (err) {
+    if (err !== WALKED_FAR_ENOUGH) throw err;
+  }
+  return (reads * cost) / 2 + dates * DATE_COST;
+}
+
+/** Nothing is ever asked about past here. */
+const END_OF_TIME = Date.UTC(MAX_YEAR + 2, 0, 1);
+/** A window this many periods past the first date is reached by jumping, not walking. */
+const FAR_PERIODS = 200;
+
+interface CountEnd {
+  /** The last date the walk reached, or null when it reached none. */
+  last: number | null;
+  /** True when the COUNT was used up, so `last` is where the series ends. */
+  done: boolean;
+  units: number;
+}
+
+/**
+ * Where a series with a COUNT ends, as kept with a stored event so that it is not walked again. It stands only for the
+ * rule and first date it was worked out from.
+ */
+export interface CountBound {
+  rule: string;
+  /** The first date, in whole seconds on the floating clock. */
+  from: number;
+  /** The last date, or null when the COUNT is never used up (within the years kept, or before UNTIL). */
+  last: number | null;
+}
+
+const wholeSeconds = (ms: number): number => ms - (((ms % 1000) + 1000) % 1000);
+const stands = (known: CountBound | null | undefined, rule: string, first: number): known is CountBound => !!known && known.rule === rule && known.from === first;
+
+const countEnds = new Map<string, CountEnd>();
+const COUNT_ENDS_MAX = 50_000;
+
+/**
+ * Where a series with a COUNT ends. Only walking it from its first date can tell, so it is done once and remembered:
+ * reading the calendar can then jump straight to the dates it wants. `first` is in whole seconds.
+ */
+function countEnd(rule: string, first: number): CountEnd {
+  const key = `${first}|${rule}`;
+  const known = countEnds.get(key);
+  if (known) {
+    if (meter?.chargeKept && !meter.counted.has(key)) {
+      meter.counted.add(key);
+      spend(known.units);
+    }
+    return known;
+  }
+  meter?.counted.add(key);
+  const parts = split(rule);
+  const options: Partial<Options> = RRule.parseString(join(without(parts, 'UNTIL')));
+  const until = get(parts, 'UNTIL');
+  const parsed = until === undefined ? null : parseUntil(until);
+  if (parsed) options.until = new Date(parsed.floatMs);
+  options.dtstart = new Date(first);
+  const freq = get(parts, 'FREQ') ?? 'DAILY';
+  const periodMs = (PERIOD_DAYS[freq] ?? 1) * Math.max(1, Number(get(parts, 'INTERVAL') ?? 1)) * DAY;
+  const count = Number(get(parts, 'COUNT'));
+  let seen = 0;
+  let last: number | null = null;
+  const to = Math.max(first, Math.min(END_OF_TIME, parsed ? parsed.floatMs : END_OF_TIME));
+  const units = walk(new RRule(options, true), stepCost(freq, parts), periodMs, first, first, to, (ms) => {
+    last = ms;
+    return ++seen < count;
+  });
+  const end: CountEnd = { last, done: seen >= count, units };
+  if (countEnds.size >= COUNT_ENDS_MAX) countEnds.delete(countEnds.keys().next().value!);
+  countEnds.set(key, end);
+  return end;
+}
+
 /**
  * Floating occurrence starts of a series whose first start is `dtstartFloat`,
  * within [afterFloat, beforeFloat] inclusive, capped at `cap`.
@@ -122,13 +319,15 @@ const PERIOD_DAYS: Record<string, number> = { DAILY: 1, WEEKLY: 7, MONTHLY: 28, 
  *    every period it steps through, so a counting getter there lets us stop it
  *    once it has stepped past the window (dates arrive in order, so nothing in
  *    the window can be missed);
- *  - series without a COUNT are fast-forwarded to just before the window (by
- *    a whole number of intervals, so the rhythm is unchanged) instead of
- *    being walked from their first day — rrule rebuilds a year of masks per
- *    step, which adds up over decades of birthdays and anniversaries.
+ *  - series are fast-forwarded to just before the window (by a whole number
+ *    of intervals, so the rhythm is unchanged) instead of being walked from
+ *    their first day — rrule rebuilds a year of masks per step, which adds up
+ *    over decades of birthdays and anniversaries. A series with a COUNT is
+ *    first turned into one that ends on its last date (`known`, or see `countEnd`).
  */
-export function expand(rule: string, dtstartFloat: number, afterFloat: number, beforeFloat: number, cap = MAX_OCCURRENCES_PER_SERIES): number[] {
+export function expand(rule: string, dtstartFloat: number, afterFloat: number, beforeFloat: number, cap = MAX_OCCURRENCES_PER_SERIES, known?: CountBound): number[] {
   if (beforeFloat < afterFloat || beforeFloat < dtstartFloat || cap < 1) return [];
+  if (!walkable(rule)) return dtstartFloat >= afterFloat ? [dtstartFloat] : [];
   const parts = split(rule);
   const options: Partial<Options> = RRule.parseString(join(without(parts, 'UNTIL')));
   const until = get(parts, 'UNTIL');
@@ -146,6 +345,18 @@ export function expand(rule: string, dtstartFloat: number, afterFloat: number, b
   const to = beforeFloat - rem;
   options.dtstart = new Date(first);
 
+  let counting = get(parts, 'COUNT') !== undefined;
+  if (counting && from - first > FAR_PERIODS * periodMs) {
+    const end = stands(known, rule, first) ? { done: known.last !== null, last: known.last } : countEnd(rule, first);
+    if (end.done) {
+      if (end.last === null || end.last < from) return [];
+      options.until = new Date(end.last);
+    }
+    // Not used up (by the end of the years kept, or by UNTIL): the COUNT never comes into it.
+    delete options.count;
+    counting = false;
+  }
+
   // noCache: instances are short-lived, and rrule's cache grows with every distinct window.
   const r: RRuleType = new RRule(options, true);
 
@@ -153,7 +364,7 @@ export function expand(rule: string, dtstartFloat: number, afterFloat: number, b
   // (weekday, day of month, time of day) is already fixed; only where the walk begins is moved, and
   // only by whole intervals, leaving one period of run-up before the window.
   let start = first;
-  if (get(parts, 'COUNT') === undefined) {
+  if (!counting) {
     const origin = new Date(first);
     const target = new Date(from);
     if (freq === 'DAILY' || freq === 'WEEKLY') {
@@ -170,35 +381,17 @@ export function expand(rule: string, dtstartFloat: number, afterFloat: number, b
     if (start !== first) r.options.dtstart = new Date(start);
   }
 
-  const steps = Math.ceil((to - start) / periodMs) + 2;
-  // rrule reads the interval twice per step today; allow double that before calling time.
-  const budget = steps * 4 + 16;
-  let reads = 0;
-  const realInterval = r.options.interval;
-  Object.defineProperty(r.options, 'interval', {
-    configurable: true,
-    enumerable: true,
-    get() {
-      if (++reads > budget) throw WALKED_FAR_ENOUGH;
-      return realInterval;
-    },
-  });
-
   const out: number[] = [];
-  try {
-    r.between(new Date(from), new Date(to), true, (d) => {
-      out.push(d.getTime() + rem);
-      return out.length < cap;
-    });
-  } catch (err) {
-    if (err !== WALKED_FAR_ENOUGH) throw err;
-  }
+  walk(r, stepCost(freq, parts), periodMs, start, from, to, (ms) => {
+    out.push(ms + rem);
+    return out.length < cap;
+  });
   return out;
 }
 
 /** Is `float` exactly one of the series' occurrence starts (ignoring exdates)? */
-export function isOccurrence(rule: string, dtstartFloat: number, float: number): boolean {
-  return expand(rule, dtstartFloat, float, float, 1).length === 1;
+export function isOccurrence(rule: string, dtstartFloat: number, float: number, known?: CountBound): boolean {
+  return expand(rule, dtstartFloat, float, float, 1, known).length === 1;
 }
 
 /** How many occurrences the rule produces strictly before `float`. */
@@ -213,22 +406,48 @@ export function hasAnyOccurrence(rule: string, dtstartFloat: number): boolean {
 
 /**
  * The floating start of the last occurrence, or null when the series never
- * ends (or is too long to be worth walking).
+ * ends. A COUNT series is walked to its end unless `known` already says where that is.
  */
-export function lastOccurrence(rule: string, dtstartFloat: number): number | null {
+export function lastOccurrence(rule: string, dtstartFloat: number, known?: CountBound): number | null {
+  if (!walkable(rule)) return dtstartFloat;
   const parts = split(rule);
   const until = get(parts, 'UNTIL');
-  const count = get(parts, 'COUNT');
   const parsed = until === undefined ? null : parseUntil(until);
-  if (count !== undefined && Number(count) <= 2000) {
-    // Walk at most 60 years: a sparse rule that has not used up its COUNT by then is treated as endless.
-    const horizon = Math.min(Date.UTC(MAX_YEAR + 2, 0, 1), dtstartFloat + 60 * 366 * DAY);
-    const all = expand(rule, dtstartFloat, dtstartFloat, parsed ? Math.min(horizon, parsed.floatMs) : horizon, Number(count));
-    if (all.length < Number(count) && !parsed) return null;
-    const last = all.length ? all[all.length - 1] : dtstartFloat;
+  if (get(parts, 'COUNT') !== undefined) {
+    const first = wholeSeconds(dtstartFloat);
+    const end = stands(known, rule, first) ? { done: known.last !== null, last: known.last } : countEnd(rule, first);
+    // A sparse rule that has not used up its COUNT by the end of the years kept is treated as endless.
+    if (!end.done && !parsed) return null;
+    const last = end.last === null ? (parsed?.floatMs ?? dtstartFloat) : end.last + (dtstartFloat - first);
     return parsed ? Math.min(Math.max(last, dtstartFloat), parsed.floatMs) : last;
   }
   return parsed ? parsed.floatMs : null;
+}
+
+/** True when a stored repeat has something to work out and keep: it stops after a number of times, or is not walked. */
+export function needsCountBound(rule: string): boolean {
+  return !walkable(rule) || get(split(rule), 'COUNT') !== undefined;
+}
+
+/** What to keep with an event about where its COUNT ends; null when there is nothing to keep. */
+export function countBound(rule: string, dtstartFloat: number): CountBound | null {
+  if (!walkable(rule) || get(split(rule), 'COUNT') === undefined) return null;
+  const first = wholeSeconds(dtstartFloat);
+  const end = countEnd(rule, first);
+  return { rule, from: first, last: end.done ? end.last : null };
+}
+
+/**
+ * Do now all the walking that keeping and showing this repeat will ask for, so that `withRepeatBudget` counts it
+ * before anything is written: where it lands, where a COUNT ends, and a year of its dates from today (or from its
+ * start, when that is later). False when it never lands on a date.
+ */
+export function rehearseRepeat(rule: string, dtstartFloat: number, now = Date.now()): boolean {
+  if (!hasAnyOccurrence(rule, dtstartFloat)) return false;
+  countBound(rule, dtstartFloat);
+  const from = Math.max(now, dtstartFloat);
+  expand(rule, dtstartFloat, from, from + 366 * DAY);
+  return true;
 }
 
 /** The rule cut off so its last occurrence falls before the day of `splitFloat`. */

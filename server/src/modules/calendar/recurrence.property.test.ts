@@ -8,11 +8,12 @@
  * cannot keep it.
  */
 import * as fc from 'fast-check';
+import rrulePackage, { type RRule as RRuleType } from 'rrule';
 import { describe, expect, it, vi } from 'vitest';
 import { zonedToUtc } from '../../core/util.js';
 import { property } from '../../test/property.js';
 import { occurrencesOf } from './occurrences.js';
-import { expand, normaliseRule } from './recurrence.js';
+import { expand, lastOccurrence, normaliseRule } from './recurrence.js';
 import type { EventRecord } from './store.js';
 import { DAY, MINUTE, floatToDate, parseRange } from './time.js';
 
@@ -141,6 +142,77 @@ describe('expand: a rule on its own', () => {
       }),
       property(250),
     );
+  });
+});
+
+/* ── A series with a COUNT, read a long way from its first date ── */
+
+const { RRule } = rrulePackage as unknown as { RRule: typeof RRuleType };
+
+const countRuleArb = fc
+  .record({
+    freq: fc.constantFrom('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'),
+    interval: fc.integer({ min: 1, max: 3 }),
+    count: fc.oneof(fc.integer({ min: 1, max: 60 }), fc.integer({ min: 150, max: 700 }), fc.integer({ min: 1900, max: 2400 })),
+    day: fc.constantFrom(...DAY_NAMES),
+    days: fc.uniqueArray(fc.constantFrom(...DAY_NAMES), { minLength: 1, maxLength: 3 }),
+    monthDay: fc.constantFrom(1, 13, 28, 29, 31, -1, -2),
+    month: fc.integer({ min: 1, max: 12 }),
+    nth: fc.constantFrom('1', '3', '5', '-1'),
+    shape: fc.integer({ min: 0, max: 5 }),
+    weekStart: fc.constantFrom('', ';WKST=SU'),
+  })
+  .map((r) => {
+    let by = '';
+    if (r.shape === 1) by = r.freq === 'WEEKLY' || r.freq === 'DAILY' ? `;BYDAY=${r.days.join(',')}` : `;BYDAY=${r.nth}${r.day}`;
+    if (r.shape === 2 && r.freq !== 'WEEKLY') by = `;BYMONTHDAY=${r.monthDay}`;
+    if (r.shape === 3) by = `;BYMONTH=${r.month}`;
+    if (r.shape === 4 && r.freq === 'MONTHLY') by = `;BYDAY=${r.days.join(',')};BYSETPOS=-1`;
+    if (r.shape === 5 && r.freq === 'YEARLY') by = `;BYYEARDAY=${r.month * 29}`;
+    return `FREQ=${r.freq};INTERVAL=${r.interval}${by};COUNT=${r.count}${r.weekStart}`;
+  });
+
+/** What walking every date from the first one gives. */
+const walked = (rule: string, start: number, after: number, before: number): number[] =>
+  new RRule({ ...RRule.parseString(rule), dtstart: new Date(start) }, true).between(new Date(Math.max(after, start)), new Date(before), true).map((d) => d.getTime());
+
+describe('a series with a COUNT, read a long way from where it starts', () => {
+  const longAgo = fc.record({ day: fc.integer({ min: -30_000, max: 3000 }), slot: fc.integer({ min: 0, max: 287 }) }).map((s) => FIRST_DAY + s.day * DAY + s.slot * 5 * MINUTE);
+  const periodDays = (rule: string): number =>
+    ({ DAILY: 1, WEEKLY: 7, MONTHLY: 28, YEARLY: 365 })[/FREQ=(\w+)/.exec(rule)![1] as 'DAILY'] * Number(/INTERVAL=(\d+)/.exec(rule)![1]);
+
+  it('gives exactly the dates that walking from the first one gives', async () => {
+    await fc.assert(
+      fc.property(countRuleArb, longAgo, fc.integer({ min: -50, max: 3000 }), fc.integer({ min: 0, max: 800 }), (rule, start, past, length) => {
+        // Around and beyond the point where the reading changes (200 periods), and sometimes past the last date.
+        const after = Math.min(start + (200 * periodDays(rule) + past) * DAY, Date.UTC(2198, 0, 1));
+        const before = after + length * DAY;
+        expect(expand(rule, start, after, before)).toEqual(walked(rule, start, after, before));
+      }),
+      property(400),
+    );
+  });
+
+  it('knows the last date of a series it walks to the end', async () => {
+    await fc.assert(
+      fc.property(countRuleArb, longAgo, (rule, start) => {
+        const count = Number(/COUNT=(\d+)/.exec(rule)![1]);
+        fc.pre(count <= 2000);
+        const all = walked(rule, start, start, Date.UTC(2202, 0, 1));
+        expect(lastOccurrence(rule, start)).toBe(all.length < count ? null : all[all.length - 1]);
+      }),
+      property(150),
+    );
+  });
+
+  it('reads a very long series many times over without walking it again each time', () => {
+    const start = Date.UTC(1900, 0, 1, 9);
+    const began = performance.now();
+    for (let i = 0; i < 400; i += 1) {
+      expect(expand('FREQ=DAILY;COUNT=99999', start, Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 7, 23))).toHaveLength(7);
+    }
+    // One walk of the 46,000 days before the window, not four hundred of them.
+    expect(performance.now() - began).toBeLessThan(5000);
   });
 });
 

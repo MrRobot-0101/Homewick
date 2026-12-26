@@ -29,7 +29,7 @@ import type {
 } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
-import { nameOf, type NoteStore } from './notes.js';
+import { nameOf, peopleThen, writtenWhileOn, type NoteStore } from './notes.js';
 import type { OccasionCore, OccasionStore } from './occasions.js';
 import { activity, giftVisibility, occasionLink, occasionRef, toTrash, type TrashRegistration } from './platform.js';
 import type { SettingsStore } from './settings.js';
@@ -70,6 +70,10 @@ export interface BudgetRow {
   recipient_type: string;
   recipient_id: string;
   amount: number;
+  /** Overall budgets only: members the occasion was about when they were taken off it (a JSON list). */
+  kept_from?: string;
+  /** Members the occasion was about when an overall budget was set or changed; null when that is not known. */
+  people_then?: string | null;
 }
 
 /**
@@ -161,14 +165,16 @@ export interface GiftStore {
   /** Who members and people are, for names and existence checks. */
   recipientName(r: GiftRecipient): string | null;
   /**
-   * What is left of the budget for the occasion's coming date, counting only budgets and spending every
-   * adult may see (the household's costs are shown to all of them). Null when there is no such budget.
+   * What is left of the budgets for the occasion's coming date that every grown-up may know about, when it comes
+   * to the same for all of them. Null when there is no such budget, nothing is left, or they do not all get the
+   * same figure (those are among `privateAllowances`).
    */
   allowanceLeft(occasion: OccasionCore, reading?: GiftReading): number | null;
   /**
-   * The rest of the budgets for the occasion's coming date: the ones not every grown-up may know about (the budget
-   * for an adult's own presents, an anniversary's pot), each with who may see it on its own line (`memberIds`)
-   * and who must never have it counted at all (`hiddenFrom`: the people it buys presents for).
+   * The other lines: budgets not every grown-up may know about (the budget for an adult's own presents, an
+   * anniversary's pot), and any figure that differs between them because a present is kept from some. Each grown-up
+   * gets what is left after the presents they may see, so a present kept from them changes nothing. `memberIds`: who
+   * gets this figure; `hiddenFrom`: everyone else. `key` is '' for the shared line.
    */
   privateAllowances(occasion: OccasionCore, reading?: GiftReading): { key: string; amount: number; memberIds: ID[]; hiddenFrom: ID[] }[];
   /** The occasion's first note text as the viewer may have it: none for a wall display or for someone it is about. */
@@ -177,6 +183,12 @@ export interface GiftStore {
   snapshotLinks(occasionId: ID): { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] };
   /** Put an occasion's presents (those still loose) and budgets back after it is restored. */
   restoreLinks(occasionId: ID, links: { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] }): void;
+  /** Keep the overall budgets now on an occasion from these members, whoever it is about from now on. */
+  keepBudgetFrom(occasionId: ID, ids: ID[]): void;
+  /** Whether an overall budget set while this person was on the occasion is kept from them by their being on it. */
+  budgetKeptFor(occasionId: ID, memberId: ID): boolean;
+  /** Record who was on the occasion on overall budgets that do not say yet. */
+  noteBudgetPeople(occasionId: ID, on: ID[]): void;
   /** Recently-deleted handlers for presents. */
   trashHandlers(): TrashRegistration[];
   /** Ids of every child in the household. */
@@ -212,12 +224,14 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     budgets: db.prepare('SELECT * FROM occasions_budgets ORDER BY occasion_id, year, recipient_type, recipient_id'),
     budgetsFor: db.prepare('SELECT * FROM occasions_budgets WHERE occasion_id = ? AND year = ? ORDER BY recipient_type, recipient_id'),
     setBudget: db.prepare(
-      `INSERT INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(occasion_id, year, recipient_type, recipient_id) DO UPDATE SET amount = excluded.amount`,
+      `INSERT INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount, people_then) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(occasion_id, year, recipient_type, recipient_id) DO UPDATE SET amount = excluded.amount, people_then = excluded.people_then`,
     ),
     clearBudget: db.prepare('DELETE FROM occasions_budgets WHERE occasion_id = ? AND year = ? AND recipient_type = ? AND recipient_id = ?'),
     budgetYear: db.prepare('UPDATE occasions_budgets SET year = ? WHERE occasion_id = ? AND year = 0 AND recipient_type = ? AND recipient_id = ?'),
     dropBudgetRow: db.prepare('DELETE FROM occasions_budgets WHERE occasion_id = ? AND year = ? AND recipient_type = ? AND recipient_id = ?'),
+    overallRows: db.prepare("SELECT * FROM occasions_budgets WHERE occasion_id = ? AND recipient_type = 'overall'"),
+    keepBudget: db.prepare("UPDATE occasions_budgets SET kept_from = ? WHERE occasion_id = ? AND year = ? AND recipient_type = 'overall' AND recipient_id = ?"),
     scrubGift: db.prepare('UPDATE occasions_gifts SET buyer_id = @buyer_id, created_by = @created_by, hidden_from = @hidden_from WHERE id = @id'),
     items: db.prepare('SELECT id, member_ids FROM occasions_items'),
     scrubItem: db.prepare('UPDATE occasions_items SET member_ids = ? WHERE id = ?'),
@@ -370,7 +384,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     const persons = personMap();
     for (const b of q.budgetsFor.all(occasion.id, year) as BudgetRow[]) {
       if (b.recipient_type === 'overall') {
-        if (overallAllowed(occasion, viewer)) overall = b.amount;
+        if (overallAllowed(occasion, viewer) && !jsonStrings(b.kept_from).includes(viewer.memberId)) overall = b.amount;
       } else if (b.recipient_type === 'member') {
         if (b.recipient_id !== viewer.memberId && members.has(b.recipient_id)) byRecipient.set(`member:${b.recipient_id}`, b.amount);
       } else if (persons.has(b.recipient_id)) byRecipient.set(`person:${b.recipient_id}`, b.amount);
@@ -455,71 +469,76 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
   }
 
   /**
-   * The household's costs are shown to every adult, so the figure must be one every adult may see:
-   *  - the overall budget, when there is one and it buys presents for no adult (the family pot for
-   *    Christmas counts; an anniversary's does not), less what has been spent on presents every adult can see;
-   *  - otherwise the budgets for children and added people, each less what has been spent on them
-   *    (never below nothing, so overspending on one does not eat into another).
-   * A budget for an adult's presents, and anything bought that is hidden from an adult, never moves it.
+   * The budget lines of one occasion's coming date, as money. Each grown-up's figure is the budget less the presents
+   * bought that they may see (as on the occasion's page), never below nothing:
+   *  - the shared line: the overall budget, when there is one every grown-up may know about (the family pot for
+   *    Christmas counts; an anniversary's does not); otherwise the budgets for children and added people, each less
+   *    what has been spent on them (so overspending on one does not eat into another);
+   *  - a line for each budget that buys presents for a grown-up, which they never get.
+   * `amounts` holds the figure of each grown-up who gets the line.
    */
-  function allowanceLeft(occasion: OccasionCore, reading: GiftReading = read()): number | null {
+  function budgetLines(occasion: OccasionCore, reading: GiftReading): { key: string; adults: ID[]; amounts: Map<ID, number> }[] {
     const { members, persons } = reading;
-    const adults = new Set([...members.values()].filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id));
-    const year = occasions.cycleYear(occasion);
-    const seenByAllAdults = (r: GiftRow): boolean =>
-      !(r.recipient_type === 'member' && adults.has(r.recipient_id)) && !jsonStrings(r.hidden_from).some((id) => adults.has(id));
-    const bought = inCycle(reading.rows, occasion).filter((r) => isBought(r.status) && r.price !== null && seenByAllAdults(r));
-    const spentOn = (rows: GiftRow[]) => rows.reduce((sum, r) => sum + (r.price ?? 0), 0);
-
-    const rule = overallRule(occasion);
-    const overallOk = rule === 'shared' || (Array.isArray(rule) && rule.every((id) => !adults.has(id)));
-    let overall: number | null = null;
-    let left = 0;
-    let any = false;
-    for (const b of reading.budgets) {
-      if (b.occasion_id !== occasion.id || b.year !== year) continue;
-      if (b.recipient_type === 'overall') {
-        if (overallOk) overall = b.amount;
-        continue;
-      }
-      const counts = b.recipient_type === 'person' ? persons.has(b.recipient_id) : members.get(b.recipient_id)?.role === 'child';
-      if (!counts) continue;
-      any = true;
-      left += Math.max(0, b.amount - spentOn(bought.filter((r) => r.recipient_type === b.recipient_type && r.recipient_id === b.recipient_id)));
-    }
-    if (overall !== null) return money(Math.max(0, overall - spentOn(bought)));
-    return any ? money(left) : null;
-  }
-
-  function privateAllowances(occasion: OccasionCore, reading: GiftReading = read()): { key: string; amount: number; memberIds: ID[]; hiddenFrom: ID[] }[] {
-    const { members } = reading;
     const adults = [...members.values()].filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
     const year = occasions.cycleYear(occasion);
     const bought = inCycle(reading.rows, occasion).filter((r) => isBought(r.status) && r.price !== null);
-    const out: { key: string; amount: number; memberIds: ID[]; hiddenFrom: ID[] }[] = [];
-    /** What is left of `budget` after `rows`, on a line only the grown-ups who may know all of it can see. */
+    const seenBy = (rows: GiftRow[], id: ID) => rows.filter((r) => canSee(r, toViewer({ role: members.get(id)!.role, memberId: id })));
+    const left = (budget: number, rows: GiftRow[]) => Math.max(0, budget - rows.reduce((sum, r) => sum + (r.price ?? 0), 0));
+    const figures = (who: ID[], amount: (id: ID) => number) => new Map(who.map((id) => [id, money(amount(id))]));
+
+    const rule = overallRule(occasion);
+    let overall: number | null = null;
+    const shared: { amount: number; rows: GiftRow[] }[] = [];
+    const own: { key: string; adults: ID[]; amounts: Map<ID, number> }[] = [];
+    /** A line only the grown-ups it buys nothing for may have. */
     const push = (key: string, budget: number, recipients: ID[], rows: GiftRow[]) => {
-      const keptFrom = new Set<ID>(recipients);
-      for (const r of rows) for (const id of giftVisibility(r).hiddenFrom ?? []) keptFrom.add(id);
-      const audience = adults.filter((id) => !keptFrom.has(id));
-      const amount = money(Math.max(0, budget - rows.reduce((sum, r) => sum + (r.price ?? 0), 0)));
-      // Nobody left who may see the line on its own: leave it out rather than send an empty (= everyone) list.
-      if (amount <= 0 || audience.length === 0) return;
-      out.push({ key, amount, memberIds: audience, hiddenFrom: recipients.filter((id) => adults.includes(id)) });
+      const audience = adults.filter((id) => !recipients.includes(id));
+      own.push({ key, adults, amounts: figures(audience, (id) => left(budget, seenBy(rows, id))) });
     };
+    // Counts every budget, shown or not, so that a line keeps its key when an earlier one is used up.
+    let n = 0;
     for (const b of reading.budgets) {
       if (b.occasion_id !== occasion.id || b.year !== year) continue;
+      const theirs = bought.filter((r) => r.recipient_type === b.recipient_type && r.recipient_id === b.recipient_id);
       if (b.recipient_type === 'member') {
         const m = members.get(b.recipient_id);
-        if (!m || m.role === 'child') continue; // a child's budget is already in the shared figure
-        push(`m${out.length}`, b.amount, [m.id], bought.filter((r) => r.recipient_type === 'member' && r.recipient_id === m.id));
-      } else if (b.recipient_type === 'overall') {
-        const rule = overallRule(occasion);
-        if (!Array.isArray(rule) || rule.every((id) => !adults.includes(id))) continue; // shared, or none: not private
-        push(`o${out.length}`, b.amount, rule, bought);
+        if (!m) continue;
+        if (m.role === 'child') shared.push({ amount: b.amount, rows: theirs });
+        else push(`m${n++}`, b.amount, [m.id], theirs);
+      } else if (b.recipient_type === 'person') {
+        if (persons.has(b.recipient_id)) shared.push({ amount: b.amount, rows: theirs });
+      } else if (rule !== 'none') {
+        // Who it is about, and who it was about when the budget was set.
+        const from = [...(rule === 'shared' ? [] : rule), ...jsonStrings(b.kept_from)];
+        // Every grown-up may know: it is the shared figure. Otherwise it has its own line.
+        if (!from.some((id) => adults.includes(id))) overall = b.amount;
+        else push(`o${n++}`, b.amount, from, bought);
       }
     }
-    return out;
+    if (overall !== null) own.unshift({ key: '', adults, amounts: figures(adults, (id) => left(overall!, seenBy(bought, id))) });
+    else if (shared.length) own.unshift({ key: '', adults, amounts: figures(adults, (id) => shared.reduce((sum, s) => sum + left(s.amount, seenBy(s.rows, id)), 0)) });
+    return own;
+  }
+
+  /** The figure everyone gets, when all the grown-ups get one and it is the same. */
+  const sameForAll = (line: { adults: ID[]; amounts: Map<ID, number> }): number | null =>
+    line.amounts.size === line.adults.length && new Set(line.amounts.values()).size === 1 ? [...line.amounts.values()][0] : null;
+
+  function allowanceLeft(occasion: OccasionCore, reading: GiftReading = read()): number | null {
+    const shared = budgetLines(occasion, reading).find((l) => l.key === '');
+    const amount = shared ? sameForAll(shared) : null;
+    return amount !== null && amount > 0 ? amount : null;
+  }
+
+  function privateAllowances(occasion: OccasionCore, reading: GiftReading = read()): { key: string; amount: number; memberIds: ID[]; hiddenFrom: ID[] }[] {
+    return budgetLines(occasion, reading)
+      .filter((l) => l.key !== '' || sameForAll(l) === null)
+      .flatMap(({ key, adults, amounts }) => {
+        // One line for each figure, for those who get it. Never an empty list, which would mean everyone.
+        const byAmount = new Map<number, ID[]>();
+        for (const [id, amount] of amounts) if (amount > 0) byAmount.set(amount, [...(byAmount.get(amount) ?? []), id]);
+        return [...byAmount].map(([amount, memberIds]) => ({ key, amount, memberIds, hiddenFrom: adults.filter((id) => !memberIds.includes(id)) }));
+      });
   }
 
   /* ── Writing ── */
@@ -692,11 +711,25 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
   });
 
   const reattach = db.prepare('UPDATE occasions_gifts SET occasion_id = ?, year = ? WHERE id = ? AND occasion_id IS NULL');
-  const restoreBudget = db.prepare('INSERT OR IGNORE INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount) VALUES (?, ?, ?, ?, ?)');
+  const restoreBudget = db.prepare('INSERT OR IGNORE INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount, kept_from, people_then) VALUES (?, ?, ?, ?, ?, ?, ?)');
   function restoreLinks(occasionId: ID, links: { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] }): void {
     for (const g of Array.isArray(links?.gifts) ? links.gifts : []) reattach.run(occasionId, g.year, g.id);
-    for (const b of Array.isArray(links?.budgets) ? links.budgets : []) restoreBudget.run(occasionId, b.year, b.recipient_type, b.recipient_id, b.amount);
+    for (const b of Array.isArray(links?.budgets) ? links.budgets : []) restoreBudget.run(occasionId, b.year, b.recipient_type, b.recipient_id, b.amount, b.kept_from ?? '[]', b.people_then ?? null);
   }
+
+  function keepBudgetFrom(occasionId: ID, ids: ID[]): void {
+    if (!ids.length) return;
+    for (const b of q.overallRows.all(occasionId) as BudgetRow[]) {
+      const add = ids.filter((id) => writtenWhileOn(b, id));
+      if (add.length) q.keepBudget.run(JSON.stringify([...new Set([...jsonStrings(b.kept_from), ...add])]), occasionId, b.year, b.recipient_id);
+    }
+  }
+
+  const fillBudgetPeople = db.prepare("UPDATE occasions_budgets SET people_then = ? WHERE occasion_id = ? AND recipient_type = 'overall' AND people_then IS NULL");
+  const noteBudgetPeople = (occasionId: ID, on: ID[]): void => void fillBudgetPeople.run(JSON.stringify(on), occasionId);
+
+  const budgetKeptFor = (occasionId: ID, memberId: ID): boolean =>
+    (q.overallRows.all(occasionId) as BudgetRow[]).some((b) => writtenWhileOn(b, memberId) && !jsonStrings(b.kept_from).includes(memberId));
 
   /* ── Routes ── */
 
@@ -874,6 +907,10 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     const input = parse(budgetSchema, req.body);
     let type = 'overall';
     let id = '';
+    // Budgets belong to the coming date's occasion: last year's stays with last year.
+    const year = occasions.cycleYear(occasion);
+    /** Who the overall budget there now is kept from, besides the people the occasion is about. */
+    let keptFrom: ID[] = [];
     if (input.recipient) {
       if (input.recipient.type === 'member' && input.recipient.id === viewer.memberId) throw badRequest('recipient: the budget for your own presents is for someone else to set');
       checkRecipient(input.recipient, viewer);
@@ -887,11 +924,17 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
         const who = occasion.kind === 'birthday' ? 'the birthday person' : (recipientName({ type: 'member', id: occasion.memberIds[0] }) ?? 'the person it is for');
         throw badRequest(`recipient: set the budget for ${who} rather than an overall one`);
       }
+      keptFrom = (q.budgetsFor.all(occasion.id, year) as BudgetRow[]).filter((b) => b.recipient_type === 'overall').flatMap((b) => jsonStrings(b.kept_from));
+      if (keptFrom.includes(viewer.memberId)) throw notFound('No such budget');
     }
-    // Budgets belong to the coming date's occasion: last year's stays with last year.
-    const year = occasions.cycleYear(occasion);
     if (input.amount === null) q.clearBudget.run(occasion.id, year, type, id);
-    else q.setBudget.run(occasion.id, year, type, id, money(input.amount));
+    else {
+      const on = occasion.forEveryone ? [] : occasion.memberIds;
+      const there = (q.budgetsFor.all(occasion.id, year) as BudgetRow[]).find((b) => b.recipient_type === type && b.recipient_id === id);
+      // For an overall budget: who the occasion was about while this figure (or an earlier one) was set.
+      const then = type !== 'overall' ? null : there ? peopleThen(there.people_then, on) : JSON.stringify(on);
+      q.setBudget.run(occasion.id, year, type, id, money(input.amount), then);
+    }
     // Never the figure; kept from everyone the budget buys presents for.
     const forWhom = input.recipient ? recipientName(input.recipient) : null;
     activity(app, {
@@ -902,7 +945,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
       url: occasionLink(occasion.id),
       actor: req,
       adultOnly: true,
-      hiddenFrom: input.recipient ? (input.recipient.type === 'member' ? [input.recipient.id] : []) : occasion.forEveryone ? [] : occasion.memberIds,
+      hiddenFrom: input.recipient ? (input.recipient.type === 'member' ? [input.recipient.id] : []) : [...new Set([...(occasion.forEveryone ? [] : occasion.memberIds), ...keptFrom])],
     });
     app.bus.publish('occasions');
     return giftsView(occasion, req);
@@ -978,7 +1021,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
         }
         const taken = (q.budgetsFor.all(occasion.id, year) as BudgetRow[]).some((x) => x.recipient_type === type && x.recipient_id === id);
         q.dropBudgetRow.run(b.occasion_id, 0, b.recipient_type, b.recipient_id);
-        if (!taken) q.setBudget.run(occasion.id, year, type, id, b.amount);
+        if (!taken) q.setBudget.run(occasion.id, year, type, id, b.amount, b.people_then ?? null);
       }
     })();
   }
@@ -1009,6 +1052,9 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     tidy,
     snapshotLinks,
     restoreLinks,
+    keepBudgetFrom,
+    budgetKeptFor,
+    noteBudgetPeople,
     trashHandlers,
   };
 }

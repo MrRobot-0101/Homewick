@@ -7,13 +7,16 @@ import { whoDid } from '../../core/platform/names.js';
 import { badRequest, httpError, newId, notFound, nowIso, originOf, parse } from '../../core/util.js';
 import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
 import { fetchCalendarText, normaliseFeedUrl } from './net.js';
-import { hasAnyOccurrence } from './recurrence.js';
+import { TooMuchRepeating, rehearseRepeat, withRepeatBudget } from './recurrence.js';
 import { startFloatOf } from './occurrences.js';
 import type { EventRecord, Store } from './store.js';
 
 const HOUR = 3_600_000;
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const TOKEN_KEY = 'ical_token';
+/** A subscribed calendar with more repeating events than can be worked through is not tried again for this long. */
+const RETRY_AFTER_MS = 24 * HOUR;
+const waitKey = (id: ID): string => `feed-wait:${id}`;
 
 const feedInput = z.object({
   name: z.string().trim().min(1).max(80),
@@ -43,10 +46,19 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   function usableRule(draft: IcsEvent, household: string): string | null {
     if (!draft.rrule) return null;
     try {
-      return hasAnyOccurrence(draft.rrule, startFloatOf(draft, household)) ? draft.rrule : null;
-    } catch {
+      return rehearseRepeat(draft.rrule, startFloatOf(draft, household)) ? draft.rrule : null;
+    } catch (err) {
+      if (err instanceof TooMuchRepeating) throw err;
       return null;
     }
+  }
+
+  /**
+   * The repeat each draft will be kept with. All the rules are worked through here, before anything is written and
+   * within one budget, so a calendar that would take too long is turned away whole (TooMuchRepeating).
+   */
+  function usableRules(drafts: IcsEvent[], household: string): Map<IcsEvent, string | null> {
+    return withRepeatBudget(() => new Map(drafts.map((d) => [d, usableRule(d, household)])));
   }
 
   /* ──────────────────────────────── Sync ────────────────────────────── */
@@ -55,6 +67,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   function writeFeedEvents(feed: CalendarFeed, drafts: IcsEvent[]): boolean {
     const household = tz();
     const now = nowIso();
+    const rules = usableRules(drafts, household);
     return store.transaction(() => {
       const existing = new Map<string, EventRecord>();
       for (const e of store.feedEvents(feed.id)) existing.set(e.uid ?? e.id, e);
@@ -62,7 +75,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
       const kept = new Set<string>();
       for (const draft of drafts) {
         const before = existing.get(draft.uid);
-        const rrule = usableRule(draft, household);
+        const rrule = rules.get(draft) ?? null;
         const next: EventRecord = {
           id: before?.id ?? newId(),
           title: draft.title,
@@ -108,6 +121,8 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   }
 
   const inFlight = new Map<ID, Promise<CalendarFeed | null>>();
+  /** Is this calendar being left alone for now (see RETRY_AFTER_MS)? A grown-up can still ask for it. */
+  const waiting = (id: ID): boolean => Number(store.meta(waitKey(id)) ?? 0) > Date.now();
 
   /** Fetch and re-import one feed. Failures are recorded on the feed, never thrown. Null if the feed has gone. */
   function syncFeed(id: ID): Promise<CalendarFeed | null> {
@@ -124,7 +139,9 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
         if (!current) return null;
         if (current.url !== feed.url) return current;
         eventsChanged = writeFeedEvents(current, drafts);
+        store.clearMeta(waitKey(id));
       } catch (err) {
+        if (err instanceof TooMuchRepeating && store.feed(id)?.url === feed.url) store.setMeta(waitKey(id), String(Date.now() + RETRY_AFTER_MS));
         const message = err instanceof Error && err.message ? err.message : 'The calendar could not be loaded';
         if (store.feed(id)) store.feedFailed(id, message.slice(0, 300));
       }
@@ -140,7 +157,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     'calendar-feed-sync',
     HOUR,
     async () => {
-      for (const feed of store.feeds()) await syncFeed(feed.id);
+      for (const feed of store.feeds()) if (!waiting(feed.id)) await syncFeed(feed.id);
     },
     { runAtStart: true },
   );
@@ -190,20 +207,27 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     });
     app.bus.publish('feeds');
     if (retagged) app.bus.publish('events');
-    if (next.url !== current.url) return (await syncFeed(next.id)) ?? next;
+    if (next.url !== current.url) {
+      store.clearMeta(waitKey(next.id));
+      return (await syncFeed(next.id)) ?? next;
+    }
     return store.feed(next.id) ?? next;
   });
 
   app.delete<{ Params: { id: string } }>('/api/calendar/feeds/:id', { config: { adult: true } }, async (req) => {
     if (!store.deleteFeed(req.params.id)) throw notFound('No such subscribed calendar');
     // Its events go with it (ON DELETE CASCADE).
+    store.clearMeta(waitKey(req.params.id));
     app.bus.publish('feeds');
     app.bus.publish('events');
     return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/calendar/feeds/:id/sync', async (req) => {
-    if (!store.feed(req.params.id)) throw notFound('No such subscribed calendar');
+    const known = store.feed(req.params.id);
+    if (!known) throw notFound('No such subscribed calendar');
+    const adult = req.auth!.role === 'admin' || req.auth!.role === 'adult';
+    if (!adult && waiting(known.id)) return feedFor(req, known);
     const feed = await syncFeed(req.params.id);
     if (!feed) throw notFound('No such subscribed calendar');
     return feedFor(req, feed);
@@ -251,6 +275,13 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const adult = req.auth!.role === 'admin' || req.auth!.role === 'adult';
     let imported = 0;
     let added = 0;
+    let rules: Map<IcsEvent, string | null>;
+    try {
+      rules = usableRules(drafts, household);
+    } catch (err) {
+      if (err instanceof TooMuchRepeating) throw badRequest(err.message);
+      throw err;
+    }
     store.transaction(() => {
       for (const draft of drafts) {
         // Homewick's own export lists birthdays; they already exist here as family birthdays.
@@ -266,7 +297,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
         const own = /^(.+)@(?:homewick|hearth)$/.exec(draft.uid);
         if (!candidate && own && store.event(own[1])) continue;
         const before = candidate;
-        const rrule = usableRule(draft, household);
+        const rrule = rules.get(draft) ?? null;
         const next: EventRecord = {
           id: before?.id ?? newId(),
           title: draft.title,
@@ -274,6 +305,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
           location: draft.location,
           categoryId: before?.categoryId ?? null,
           memberIds: before?.memberIds ?? [],
+          seeOnlyIds: before?.seeOnlyIds,
           allDay: draft.allDay,
           start: draft.start,
           end: draft.end,
@@ -330,7 +362,8 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   function exportInfo(req: FastifyRequest, token: string): CalendarExportInfo {
     if (!token) return { icsUrl: null, webcalUrl: null };
     const icsUrl = `${originOf(req)}/ical/${token}.ics`;
-    return { icsUrl, webcalUrl: icsUrl.replace(/^https?:\/\//i, 'webcal://') };
+    // webcals:// says the address needs https: a calendar app may take plain webcal:// to mean http.
+    return { icsUrl, webcalUrl: icsUrl.replace(/^http(s?):\/\//i, 'webcal$1://') };
   }
 
   const recordFeed = (req: FastifyRequest, action: string, summary: string) => {
@@ -365,6 +398,37 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     recordFeed(req, 'calendar-feed-revoked', `${parent.name} turned the calendar feed off; its address stopped working`);
     app.bus.publish('feeds');
     return exportInfo(req, '');
+  });
+
+  // The address is replaced when someone stops being an admin (unless the feed is off).
+  const replaceAddress = (name: string) => {
+    if (!store.meta(TOKEN_KEY)) return;
+    store.setMeta(TOKEN_KEY, newToken());
+    const summary = `The family calendar address was changed because ${name} is no longer an admin; the old one stopped working`;
+    try {
+      app.services.activity?.record({ module: 'auth', url: null, adminOnly: true, action: 'calendar-feed-rotated', recordType: 'calendar-feed', recordId: null, summary, actor: { memberId: null, viaDisplay: false } });
+    } catch (err) {
+      app.log.warn({ err }, 'could not write to the activity log');
+    }
+    const admins = app.listMembers().filter((m) => m.role === 'admin').map((m) => m.id);
+    void app.services.notify
+      ?.send({ kind: 'security', title: 'Family calendar address changed', body: 'Calendar apps using the old address have stopped updating. Add the new one from Settings → Calendars.', url: '/settings/calendars', memberIds: admins })
+      .catch((err: unknown) => app.log.warn({ err }, 'could not send the calendar address notification'));
+    app.bus.publish('feeds');
+  };
+  // Their role can only be read before the row goes; the address is replaced once they have gone.
+  const leavingAdmins = new Map<ID, string>();
+  app.services.members?.beforeRemoved?.((memberId) => {
+    const member = app.getMember(memberId);
+    if (member.role === 'admin') leavingAdmins.set(memberId, member.name);
+  });
+  app.services.members?.onRemoved((memberId) => {
+    const name = leavingAdmins.get(memberId);
+    leavingAdmins.delete(memberId);
+    if (name !== undefined) replaceAddress(name);
+  });
+  app.services.members?.onRoleChanged?.((memberId, { from }) => {
+    if (from === 'admin') replaceAddress(app.getMember(memberId).name);
   });
 
   const sameToken = (given: string, actual: string): boolean => {

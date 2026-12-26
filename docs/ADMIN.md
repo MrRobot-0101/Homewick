@@ -46,9 +46,15 @@ each of these needs your PIN:
 Further down the same page, **Signed-in devices** lists every phone, browser
 and wall display signed in to Homewick, grouped by person, with wall displays
 last. Each shows what it is, when it was signed in and when it was last used.
-Tap the sign-out button next to one to send it back to the sign-in screen; it
-needs a PIN to come back, but stays trusted. (A wall display just restarts: to
-stop one, remove it from the trusted devices.)
+Tap the sign-out button next to one to send it back to the sign-in screen.
+**Forget this device too** also stops it being trusted, so it must be approved
+again. The box starts ticked for another device that only that person has used.
+Forgetting someone else's device, or a shared one, needs your PIN. The only
+device an admin can approve others from can't be forgotten.
+
+A device that is not forgotten stays trusted: a grown-up needs their PIN to get
+back in, but a child with no PIN can still sign in on it. (A wall display just
+restarts: to stop one, remove it from the trusted devices.)
 
 Phones and browsers stay signed in while they're used at least every 60 days,
 and for a year at most. Everyone can see their own devices under
@@ -132,13 +138,15 @@ be done there at all.
   PIN, and says when they are in.
 - **Children's** PINs are optional. You can set one for them when you add
   them. To make every child have one, switch on **Children need a PIN too**
-  under **Signing in** on the same page. Children without one will be asked to
-  choose one the next time they use Homewick.
+  under **Signing in** on the same page. Children without one are signed out:
+  give each of them a PIN (the pencil by their name) or a sign-in link (the
+  phone icon).
 - **Invite a phone → Create an invite** makes a link and QR code to open on
   someone's phone or tablet. Each one works once and lasts three days. A phone
   that is new to the household then waits for you to approve it in **Settings →
   Trusted devices** (or on the screen with the link, for someone already in the
-  list), and signs in once you have.
+  list), and signs in once you have. If someone's PIN is typed wrong five times
+  with a link, on a phone you haven't approved, the link stops working.
 
 Anyone shown with **No PIN yet** can't sign in on a new device. Open them
 (the pencil) and choose **Send a sign-in link**.
@@ -147,7 +155,10 @@ Anyone shown with **No PIN yet** can't sign in on a new device. Open them
 
 Open the person (the pencil) and choose **Send a PIN reset link**. It works
 once, for 24 hours, lets them choose a new PIN and signs out their other
-devices. For a child, you can simply set a new PIN there instead.
+devices. For a child, you can simply set a new PIN there instead, unless they
+[used to be a grown-up](#changing-someones-role). A reset link stops working if
+their PIN changes first. A change of PIN also means a phone still waiting for
+approval has to ask again.
 
 If you're the only admin and you've forgotten your own PIN, see
 [INSTALL.md](INSTALL.md#troubleshooting): there's a command for it on the
@@ -167,8 +178,10 @@ the app that showed it to you.
 
 If a lost or stolen device may still be trusted, the server can also **reset
 every trusted device** (`reset-devices`, optionally keeping wall displays).
-Everyone, admins included, has to sign in again; an admin uses a recovery link
-first and then approves everyone else in Settings → Trusted devices.
+Everyone, admins included, has to sign in again. It also ends invite, PIN reset
+and recovery links that haven't been used, so make a recovery link for an admin
+after running it. That admin then approves everyone else in Settings → Trusted
+devices.
 
 After five wrong PINs for one person, signing in as them pauses for a minute,
 then longer each time (up to an hour). Failed attempts appear in the activity
@@ -179,6 +192,20 @@ log, for admins only.
 Open the person (the pencil) and choose to remove them. They're signed out
 everywhere and taken off anything assigned to them. There must always be at
 least one admin.
+
+- **Phones and computers** they asked to add, or signed in on, are no longer
+  trusted, unless a grown-up or a child with a PIN uses them too. A phone they
+  added with a code, never signed in on and used only by children with no PIN,
+  also stays trusted.
+  Homewick names the ones still trusted: remove any they still have in
+  **Trusted devices**.
+- **Wall displays** stay on. If they set any up, the admins are told to check
+  them.
+- **If they were an admin,** invite and PIN reset links they made that haven't
+  been used stop working, and the calendar links change (see
+  [below](#changing-someones-role)). Otherwise, a family calendar link they were
+  given keeps working until you replace it in **Settings → Private calendar
+  links**.
 
 Their history is kept, not deleted:
 
@@ -201,6 +228,37 @@ Their history is kept, not deleted:
 - **Google Calendar:** their connection is ended. Events that came only from
   their calendars stay in Homewick as ordinary events.
 - **Location:** their saved position and settings are deleted.
+
+### Changing someone's role
+
+Open the person (the pencil) and choose their role. Their screens reload, and a
+child keeps nothing that was loaded while they were a grown-up.
+
+**Someone who stops being an admin** (or an admin who is removed): invite and
+PIN reset links they made that haven't been used stop working. The family
+calendar address and the household's Discover calendar links change, and the
+admins are told. Add the new ones to your calendar apps.
+
+**Between grown-up and child:**
+
+- Location sharing is switched off and the saved position deleted. If it was on,
+  they and the admins are told.
+- A grown-up made a child has their Google Calendar disconnected. Events already
+  copied stay.
+- Medicines added, and Ember chats written, while someone was a grown-up stay
+  private to them (chosen carers can still see those medicines). What they
+  made as a child can still be seen as before.
+
+**Someone who used to be a grown-up** keeps their own say when made a child.
+This means someone who was a grown-up for a week or more, or who signed in or
+set a PIN as one. Only they can turn their location sharing on again, say
+**This isn't me** on the Smart home page, or change their wishlist. You can't
+set or remove their PIN: send a PIN reset link. A child made a grown-up by
+mistake and changed back within a week, without signing in or typing their PIN
+as one, is an ordinary child again.
+
+**Giving more rights to someone with no PIN** signs them out and ends their
+unused links. Send them a new sign-in link, or set a PIN in the same step.
 
 ## Switching areas on and off
 
@@ -249,8 +307,8 @@ once saved, other members see a blank and admins see a mask.
 - **Back up now** makes one straight away. Do this before updating.
 - Under **Nightly backups** you can switch **Back up every night** off and
   change **Start after**, **Nightly copies to keep** (7 to begin with) and
-  **Weekly copies to keep** (4). Switching backups off needs your PIN, and the
-  other admins get a notification.
+  **Weekly copies to keep** (4). Switching backups off, or keeping fewer of
+  them, needs your PIN, and the other admins get a notification.
 - **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
   page warns you if the backups are on the same disk as Homewick. Moving them
   to another disk is in [INSTALL.md](INSTALL.md#backups).
@@ -268,7 +326,9 @@ backup in the list has one of two buttons:
 
 - **Restore**, if the server is set up for it: confirm with your PIN. Homewick
   checks the backup, restarts and restores it, and everyone signs in again. For a
-  protected backup, type its passphrase or recovery key first.
+  protected backup, type its passphrase or recovery key first. PINs, roles,
+  trusted devices and calendar links stay as they are now, and sharing and
+  consents switched off since the backup stay off.
 - **How to restore** shows the exact commands to run on the server instead.
 
 Either way the backup is checked first, and the data it replaces is kept. How to
@@ -312,7 +372,8 @@ records brings them back exactly as they were, so totals aren't counted
 twice.
 
 Things are kept for **30 days**. Admins can change that under **How long to
-keep deleted things** on the same page (1 week to 90 days).
+keep deleted things** on the same page (1 week to 90 days). A shorter time needs
+your PIN, and the other admins are told.
 
 ### Activity
 
@@ -329,7 +390,8 @@ It never records PINs, keys, prices of surprise presents, medical or vet
 notes, or anyone's location.
 
 Lines are kept for **a year**. Admins can change that under **How long to keep
-the activity log** (1 month to 5 years).
+the activity log** (1 month to 5 years). A shorter time needs your PIN, and the
+other admins are told. The activity log needs a connection.
 
 ## Home Assistant: who can use what
 
@@ -350,7 +412,8 @@ Children and wall displays can only use what a grown-up chooses for them, in
 3. **Wall displays:** tick what each display may use.
 4. **Safe heating ranges:** the lowest and highest temperature anyone may set
    for each heating zone. Leave both empty
-   to allow whatever the heating itself allows.
+   to allow whatever the heating itself allows. A grown-up can still boost past
+   the range. Where a highest temperature is set, children can't start a boost.
 
 **Every child's and every display's list starts empty**, so nothing can be
 controlled until you tick it. Plain plugs, routines, locks and scenes that do
@@ -368,6 +431,8 @@ The one-off Google set-up (a client ID and secret) is in
 connects their own account under **Settings → Calendars**. Children can't
 connect one.
 
+- **A grown-up made a child** has their Google Calendar disconnected. Events
+  already copied stay.
 - **The first import** brings in events from 3 months back to 12 months ahead
   when a calendar is ticked. Change that under **More options: how much to
   import** (**Go back** and **Look ahead**). **Import again** is safe: events
@@ -397,6 +462,10 @@ the app, and can switch it off again at any time. Their phone still asks its
 own permission before it sends anything. To begin with only the grown-ups
 receive it. A child who was already sharing before 0.9.1 carries on until they
 or an admin switch it off.
+
+**Changes of role.** Moving between grown-up and child switches sharing off.
+A child who [used to be a grown-up](#changing-someones-role) is the only one who
+can switch theirs on again.
 
 - **Who can see where I am:** **Everyone**, **Grown-ups**, **Chosen** (pick
   people) or **Only me**. The page lists exactly who receives it. Grown-ups

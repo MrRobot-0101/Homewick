@@ -136,6 +136,34 @@ export const migrations: Migration[] = [
       CREATE INDEX gcal_deleted_links_google ON gcal_deleted_links (link_id, google_event_id);
     `,
   },
+  {
+    // A calendar with too much repeating to work through is tried once a day, not every few minutes.
+    id: 'gcal-004-retry-later',
+    sql: `ALTER TABLE gcal_links ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    // Which Google calendar each event was tied to before its tie went (disconnected, unticked, the member removed),
+    // so that connecting that calendar again finds it. A new tie for an event that had none starts the memory afresh.
+    // Followed copies and cancelled dates are not ties of the event's own.
+    id: 'gcal-005-past-ties',
+    sql: `
+      CREATE TABLE gcal_past_ties (
+        event_id TEXT NOT NULL,
+        google_calendar_id TEXT NOT NULL,
+        PRIMARY KEY (event_id, google_calendar_id)
+      );
+      CREATE TRIGGER gcal_past_ties_kept AFTER DELETE ON gcal_event_links WHEN OLD.cancelled = 0 AND OLD.mirror = 0
+      BEGIN
+        INSERT OR IGNORE INTO gcal_past_ties (event_id, google_calendar_id) VALUES (OLD.event_id, OLD.google_calendar_id);
+      END;
+      CREATE TRIGGER gcal_past_ties_renewed AFTER INSERT ON gcal_event_links
+      WHEN NEW.cancelled = 0 AND NEW.mirror = 0
+        AND NOT EXISTS (SELECT 1 FROM gcal_event_links WHERE event_id = NEW.event_id AND id <> NEW.id AND cancelled = 0 AND mirror = 0)
+      BEGIN
+        DELETE FROM gcal_past_ties WHERE event_id = NEW.event_id;
+      END;
+    `,
+  },
 ];
 
 /** How long Homewick remembers a deleted event's Google ties (longer than the longest "Recently deleted" setting). */
@@ -183,7 +211,6 @@ export interface OAuthState {
   memberId: ID;
   sessionId: string;
   redirectUri: string;
-  returnTo: 'web' | 'app';
   /** Where in Homewick to come back to: Settings → Calendars (the default) or the setup guide. */
   page?: 'setup';
   expiresAt: number;
@@ -444,6 +471,8 @@ export function createGcalStore(db: Database.Database) {
     setSyncToken: db.prepare('UPDATE gcal_links SET sync_token = ? WHERE id = ?'),
     linkSynced: db.prepare('UPDATE gcal_links SET sync_token = ?, last_synced_at = ?, last_error = NULL WHERE id = ?'),
     linkFailed: db.prepare('UPDATE gcal_links SET last_error = ? WHERE id = ?'),
+    retryAt: db.prepare('SELECT retry_at FROM gcal_links WHERE id = ?'),
+    setRetryAt: db.prepare('UPDATE gcal_links SET retry_at = ? WHERE id = ?'),
     deleteLink: db.prepare('DELETE FROM gcal_links WHERE id = ?'),
     linkEventCount: db.prepare('SELECT COUNT(*) AS n FROM gcal_event_links WHERE link_id = ? AND cancelled = 0'),
 
@@ -457,6 +486,7 @@ export function createGcalStore(db: Database.Database) {
     due: db.prepare('SELECT * FROM gcal_event_links WHERE pending IS NOT NULL AND next_attempt_at <= ? ORDER BY pending_since, created_at, id LIMIT 200'),
     nextDue: db.prepare('SELECT MIN(next_attempt_at) AS at FROM gcal_event_links WHERE pending IS NOT NULL'),
     pendingCountOf: db.prepare('SELECT COUNT(*) AS n FROM gcal_event_links WHERE pending IS NOT NULL AND account_id = ?'),
+    pastTie: db.prepare('SELECT 1 FROM gcal_past_ties WHERE event_id = ? AND google_calendar_id = ?'),
     insertEventLink: db.prepare(`
       INSERT INTO gcal_event_links (
         id, event_id, link_id, account_id, google_calendar_id, google_event_id, ical_uid, etag, google_updated, origin, mirror, by_rule,
@@ -592,7 +622,7 @@ export function createGcalStore(db: Database.Database) {
 
     /* Connect attempts */
     insertState(s: OAuthState): void {
-      q.insertState.run({ state: s.state, member_id: s.memberId, session_id: s.sessionId, redirect_uri: s.redirectUri, return_to: s.page === 'setup' ? `${s.returnTo}:setup` : s.returnTo, expires_at: s.expiresAt });
+      q.insertState.run({ state: s.state, member_id: s.memberId, session_id: s.sessionId, redirect_uri: s.redirectUri, return_to: s.page === 'setup' ? 'web:setup' : 'web', expires_at: s.expiresAt });
     },
     /** Read and remove a state in one step: each one can be used exactly once. */
     takeState(state: string): OAuthState | null {
@@ -605,8 +635,7 @@ export function createGcalStore(db: Database.Database) {
           memberId: row.member_id,
           sessionId: row.session_id,
           redirectUri: row.redirect_uri,
-          // Stored as "web" or "app", with ":setup" added when the setup guide started it (no schema change).
-          returnTo: row.return_to.split(':')[0] === 'app' ? 'app' : 'web',
+          // The column holds "web", with ":setup" added when the setup guide started it (no schema change).
           ...(row.return_to.split(':')[1] === 'setup' ? { page: 'setup' as const } : {}),
           expiresAt: row.expires_at,
         };
@@ -644,6 +673,11 @@ export function createGcalStore(db: Database.Database) {
     },
     linkFailed: (id: ID, message: string): void => {
       q.linkFailed.run(message, id);
+    },
+    /** When the background sync may next try this calendar (0 = whenever it likes). */
+    retryAt: (id: ID): number => (q.retryAt.get(id) as { retry_at: number } | undefined)?.retry_at ?? 0,
+    setRetryAt: (id: ID, at: number): void => {
+      q.setRetryAt.run(at, id);
     },
     deleteLink: (id: ID): boolean => q.deleteLink.run(id).changes > 0,
     linkEventCount: (id: ID): number => (q.linkEventCount.get(id) as { n: number }).n,
@@ -702,6 +736,8 @@ export function createGcalStore(db: Database.Database) {
     deleteEventLink: (id: ID): void => {
       q.deleteEventLink.run(id);
     },
+    /** Was this event tied to this Google calendar when it last lost its ties? */
+    wasTiedTo: (eventId: ID, googleCalendarId: string): boolean => q.pastTie.get(eventId, googleCalendarId) !== undefined,
     deleteEventLinksOfEvent: (eventId: ID): void => {
       q.deleteEventLinksOfEvent.run(eventId);
     },

@@ -50,7 +50,9 @@ export function RetentionOptions({ field }: { field: keyof PlatformRetention }) 
               update.mutate(
                 { [field]: value },
                 {
-                  onSuccess: () => toast(`${text.saved} ${options.find((o) => o.value === value)?.label ?? `${value} days`}`, 'success'),
+                  onSuccess: (data) => {
+                    if (data) toast(`${text.saved} ${options.find((o) => o.value === value)?.label ?? `${value} days`}`, 'success');
+                  },
                   onError: toastError,
                 },
               );

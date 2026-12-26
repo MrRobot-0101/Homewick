@@ -208,6 +208,9 @@ const toLink = (r: Raw): LinkRow => ({
 });
 
 export class EventStore {
+  /** Goes up whenever an event is saved or removed, so a run that paused can tell whether anything changed. */
+  revision = 0;
+
   constructor(readonly db: Database.Database) {}
 
   /* ── Events ── */
@@ -222,12 +225,21 @@ export class EventStore {
     return (this.db.prepare('SELECT * FROM discover_events WHERE end_date >= ? AND start_date <= ? ORDER BY start_utc, title').all(from, to) as Raw[]).map(toEvent);
   }
 
-  /** Possible duplicates: events whose dates overlap [from, to]. */
-  overlapping(from: string, to: string): EventRow[] {
-    return this.between(from, to);
+  /** Possible duplicates for a source's new listings: events it does not already list, in date order. */
+  notListedBy(sourceId: string): EventRow[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT * FROM discover_events e
+            WHERE NOT EXISTS (SELECT 1 FROM discover_event_links l WHERE l.event_id = e.id AND l.source_id = ?)
+            ORDER BY start_utc, title`,
+        )
+        .all(sourceId) as Raw[]
+    ).map(toEvent);
   }
 
   save(e: EventRow): void {
+    this.revision += 1;
     this.db
       .prepare(
         `INSERT INTO discover_events (id, uid, title, description, all_day, start_utc, end_utc, start_date, end_date, start_time, end_time,
@@ -256,11 +268,13 @@ export class EventStore {
   }
 
   delete(id: string): void {
+    this.revision += 1;
     this.db.prepare('DELETE FROM discover_events WHERE id = ?').run(id);
   }
 
   /** Remove events that ended before `date` (and their links, marks; calendar links are kept as history). */
   deleteEndedBefore(date: string): number {
+    this.revision += 1;
     return this.db.prepare('DELETE FROM discover_events WHERE end_date < ?').run(date).changes;
   }
 

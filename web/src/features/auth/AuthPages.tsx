@@ -14,6 +14,7 @@ import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/Locat
 import { askBeforeReplacing, whoWouldBeSignedOut } from './joinGuard';
 import { useWaitForAnswer } from './waiting';
 import './auth.css';
+import { pathId } from '../../lib/apiPath';
 
 export const AVATAR_OPTIONS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢', '🐸', '🐧', '🦖', '🐝', '🌻', '🚀', '⚽', '🎸'];
 
@@ -379,7 +380,7 @@ export function JoinPage() {
   const [code] = useState(() => readJoinCode() ?? '');
   const invite = useQuery({
     queryKey: ['invite', code],
-    queryFn: () => api.get<InviteInfo>(`/api/auth/invites/${encodeURIComponent(code)}`),
+    queryFn: () => api.get<InviteInfo>(`/api/auth/invites/${pathId(code)}`),
     retry: false,
   });
   const [name, setName] = useState('');
@@ -520,7 +521,7 @@ export function SetPinPage() {
     if (!me || pin !== again) return;
     setBusy(true);
     try {
-      await api.patch(`/api/members/${me.id}`, { pin });
+      await api.patch(`/api/members/${pathId(me.id)}`, { pin });
       await refresh();
     } catch (err) {
       toastError(err);

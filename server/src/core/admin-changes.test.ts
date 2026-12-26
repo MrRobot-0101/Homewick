@@ -72,6 +72,37 @@ describe('important admin changes', () => {
     });
   });
 
+  describe('how many backups are kept', () => {
+    const kept = async () => (await t.api<BackupOverview>('GET', '/api/admin/backups')).body.settings;
+
+    it('goes down only with the admin’s PIN, is recorded for admins and the other admins are told', async () => {
+      const robin = await t.addMember({ name: 'Robin', role: 'admin' });
+      const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+      for (const fewer of [{ keepNightly: 1 }, { keepWeekly: 0 }, { keepNightly: 30, keepWeekly: 3, time: '04:15' }]) {
+        const bare = await t.api('PUT', BACKUPS, fewer);
+        expect([bare.status, bare.body.error]).toEqual([403, 'parent_pin_required']);
+        expect((await t.api('PUT', BACKUPS, { ...fewer, parentPin: WRONG })).status).toBe(401);
+      }
+      expect(await kept()).toMatchObject({ keepNightly: 7, keepWeekly: 4, time: '02:30' });
+      expect(await log('backups-fewer-kept')).toEqual([]);
+
+      expect((await t.api('PUT', BACKUPS, { keepNightly: 1, parentPin: TEST_PIN })).status).toBe(200);
+      expect(await kept()).toMatchObject({ keepNightly: 1, keepWeekly: 4 });
+      expect(await log('backups-fewer-kept')).toMatchObject([{ memberId: t.admin.id, url: '/settings/backups', summary: 'Set Homewick to keep fewer backups: 1 nightly copy and 4 weekly copies' }]);
+      expect(JSON.stringify(await as(sam.cookie, '/api/activity?limit=100'))).not.toContain('fewer backups');
+      const told = async (cookie: string) => ((await as(cookie, '/api/notifications')) as { title: string; body: string }[]).filter((n) => n.title === 'Fewer backups are now kept');
+      expect((await told(robin.cookie)).map((n) => n.body)).toEqual([expect.stringMatching(/^Alex set Homewick to keep 1 nightly copy and 4 weekly copies\./)]);
+      expect(await told(t.cookie)).toEqual([]);
+      expect(await told(sam.cookie)).toEqual([]);
+    });
+
+    it('goes up, and the time changes, without one', async () => {
+      expect((await t.api('PUT', BACKUPS, { keepNightly: 14, keepWeekly: 8, time: '23:59' })).status).toBe(200);
+      expect((await t.api('PUT', BACKUPS, { keepNightly: 14, keepWeekly: 8 })).status).toBe(200);
+      expect(await log('backups-fewer-kept')).toEqual([]);
+    });
+  });
+
   it('to the backup passphrase are recorded for admins, without the passphrase or the recovery key', async () => {
     const PROTECTION = '/api/admin/backups/protection';
     const words = ['copper kettle windy harbour', 'violet ladder morning ferry'];

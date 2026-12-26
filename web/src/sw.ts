@@ -3,15 +3,15 @@
  * Homewick service worker.
  *
  * - Precaches the app shell so Homewick opens instantly and offline.
- * - Keeps the last-known API answers (network first) and photo renditions
- *   (cache first) so an offline phone still shows the family's day.
+ * - Keeps the last-known API answers and photo renditions (both network first, so who may see what is checked
+ *   whenever there is a connection) so an offline phone still shows the family's day.
  * - Shows push notifications and routes taps back into the app.
  * - Receives photos from the Android share sheet (Web Share Target).
  */
 import { clientsClaim } from 'workbox-core';
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { CacheFirst, NetworkFirst } from 'workbox-strategies';
+import { NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import {
   API_CACHE,
@@ -30,7 +30,8 @@ import {
   urlBase64ToUint8Array,
   type NavigateMessage,
 } from './pwa/shared';
-import { apiRequestIsCacheable, copyToKeep, copyToServe, responseIsCacheable } from './pwa/cachePolicy';
+import { answerEndsCopy, apiRequestIsCacheable, copyToKeep, copyToServe, endsAtUpdate, responseIsCacheable } from './pwa/cachePolicy';
+import { reconcileAlbumCopies } from './pwa/albumCopies';
 
 import {
   ACT_TIMEOUT_MS,
@@ -38,6 +39,8 @@ import {
   CLOSED_PATH,
   OwnClosures,
   READ_PATH,
+  WHO_PATH,
+  WHO_TIMEOUT_MS,
   closeEverything,
   closedByHand,
   handleClick,
@@ -62,7 +65,11 @@ clientsClaim();
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | null)?.type;
   if (type === MSG_SKIP_WAITING) void self.skipWaiting();
-  if (type === MSG_CLEAR_PRIVATE) event.waitUntil(clearPrivateCaches());
+  if (type === MSG_CLEAR_PRIVATE) {
+    event.waitUntil(clearPrivateCaches());
+    // What is still on the lock screen was for whoever has just gone.
+    if ((event.data as { notifications?: unknown }).notifications === true) event.waitUntil(sweepNotifications());
+  }
   // The page is about to take these down itself: do not report them as swept away by hand.
   if (type === MSG_OWN_CLOSE) {
     const ids = (event.data as { ids?: unknown }).ids;
@@ -70,9 +77,17 @@ self.addEventListener('message', (event) => {
   }
 });
 // Caches made under their names from before 0.8.7 are not used any more: delete them, with what they hold.
+// So are kept copies of addresses that are not kept, and the kept notification list.
 self.addEventListener('activate', (event) => {
-  event.waitUntil(Promise.all(LEGACY_CACHES.map((name) => caches.delete(name))));
+  event.waitUntil(Promise.all([...LEGACY_CACHES.map((name) => caches.delete(name)), dropNoLongerKept()]));
 });
+
+async function dropNoLongerKept(): Promise<void> {
+  const cache = await caches.open(API_CACHE);
+  for (const request of await cache.keys()) {
+    if (endsAtUpdate(new URL(request.url).pathname)) await cache.delete(request);
+  }
+}
 
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
@@ -98,39 +113,91 @@ const markCopies = {
   cachedResponseWillBeUsed: async ({ cachedResponse }: { cachedResponse?: Response }) => (cachedResponse ? copyToServe(cachedResponse) : null),
 };
 
+/** Goes up each time what was kept is cleared: an answer asked for before that belongs to the person before. */
+let generation = 0;
+
+const sameSession = {
+  handlerWillStart: async ({ state }: { state?: Record<string, unknown> }) => {
+    if (state) state.generation = generation;
+  },
+  cacheWillUpdate: async ({ response, state }: { response: Response; state?: Record<string, unknown> }) => (state?.generation === generation ? response : null),
+  // Cleared while it was being written.
+  cacheDidUpdate: async ({ cacheName, request, state }: { cacheName: string; request: Request; state?: Record<string, unknown> }) => {
+    if (state?.generation !== generation) await (await caches.open(cacheName)).delete(request);
+  },
+};
+
+/** Before an API answer is kept: drop the copies it shows must go. */
+const tidyCopies = {
+  fetchDidSucceed: async ({ request, response }: { request: Request; response: Response }) => {
+    try {
+      const answers = await caches.open(API_CACHE);
+      await reconcileAlbumCopies(request.url, response.clone(), answers, {
+        delete: async (url) => (await caches.open(MEDIA_CACHE)).delete(url),
+        clear: () => caches.delete(MEDIA_CACHE),
+      });
+      if (await answerEndsCopy(response)) await answers.delete(request.url);
+    } catch {
+      /* storage unavailable: the answer still goes to the page */
+    }
+    return response;
+  },
+};
+
+/** A photo refused (made private, deleted, signed out) goes from the device; a server in trouble counts as no connection. */
+const checkedPhotos = {
+  fetchDidSucceed: async ({ request, response }: { request: Request; response: Response }) => {
+    if (response.status >= 500) throw new Error('The server is not answering');
+    if (await answerEndsCopy(response)) await (await caches.open(MEDIA_CACHE)).delete(request.url).catch(() => false);
+    return response;
+  },
+};
+
 registerRoute(
   ({ url, request, sameOrigin }) =>
     sameOrigin && apiRequestIsCacheable({ method: request.method, pathname: url.pathname, destination: request.destination, accept: request.headers.get('accept') }),
   new NetworkFirst({
     cacheName: API_CACHE,
     networkTimeoutSeconds: 4,
-    plugins: [okOnly, markCopies, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })],
+    plugins: [tidyCopies, sameSession, okOnly, markCopies, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })],
   }),
 );
 
-// Photo thumbnails and display-size renditions never change once written. Originals are large and rarely viewed: not kept.
+// Photo thumbnails and display-size renditions never change once written, but who may see them can, so the server is
+// asked first (the browser's own cache answers while the server lets it) and the copy is for when there is no
+// connection. Originals are large and rarely viewed: not kept.
 registerRoute(
   ({ url, request, sameOrigin }) =>
     sameOrigin && request.method === 'GET' && url.pathname.startsWith('/media/') && !url.pathname.endsWith('/original') && !request.headers.has('range'),
-  new CacheFirst({
+  new NetworkFirst({
     cacheName: MEDIA_CACHE,
-    plugins: [okOnly, new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 60 * 24 * 60 * 60, purgeOnQuotaError: true })],
+    networkTimeoutSeconds: 4,
+    plugins: [checkedPhotos, sameSession, okOnly, new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 60 * 24 * 60 * 60, purgeOnQuotaError: true })],
   }),
 );
 
 /** Cached answers belong to whoever was signed in; drop them when that changes. */
 async function clearPrivateCaches(): Promise<void> {
+  generation++;
   await Promise.all([API_CACHE, MEDIA_CACHE, SHARE_CACHE, ...LEGACY_CACHES].map((name) => caches.delete(name)));
 }
 
+/** Goes up each time everything shown is taken down: what was on its way to the screen before then stays off it. */
+let swept = 0;
+
+function sweepNotifications(): Promise<void> {
+  swept++;
+  return closeEverything(pushPorts);
+}
+
 registerRoute(
-  ({ url, sameOrigin }) => sameOrigin && /^\/api\/auth\/(login|logout|join|setup)$/.test(url.pathname),
+  ({ url, sameOrigin }) => sameOrigin && /^\/api\/auth\/(login|logout|join|setup|device\/start-ticket)$/.test(url.pathname),
   async ({ request }) => {
     const response = await fetch(request);
     if (response.ok) {
       await clearPrivateCaches().catch(() => undefined);
       // What is on the lock screen was meant for whoever used this browser before.
-      await closeEverything(pushPorts).catch(() => undefined);
+      await sweepNotifications().catch(() => undefined);
     }
     return response;
   },
@@ -168,6 +235,18 @@ const pushPorts: PushPorts = {
     if (count > 0) await nav.setAppBadge?.(count);
     else await nav.clearAppBadge?.();
   },
+  whoIsHere: async () => {
+    const res = await fetch(WHO_PATH, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(WHO_TIMEOUT_MS) });
+    // Only Homewick's own answer counts: a proxy's page or error says nothing about who is signed in.
+    if (!res.ok) return undefined;
+    const answer = (await res.json()) as { who?: unknown };
+    return answer.who === null || typeof answer.who === 'string' ? answer.who : undefined;
+  },
+  sweeps: () => swept,
+  sessionGone: async () => {
+    await clearPrivateCaches().catch(() => undefined);
+    await sweepNotifications();
+  },
 };
 
 self.addEventListener('push', (event) => {
@@ -186,6 +265,7 @@ const actionGuard = new ActionGuard();
 
 self.addEventListener('notificationclick', (event) => {
   const note = event.notification;
+  const since = swept;
   const ports: ClickPorts = {
     maxActions: maxActions(),
     post: async (path, body) => {
@@ -198,7 +278,10 @@ self.addEventListener('notificationclick', (event) => {
       ownClosures.mark(noticeIdOf(note));
       note.close();
     },
-    show: (title, options) => self.registration.showNotification(title, options as NotificationOptions),
+    // Not after everything has been taken down (someone signed out while the press was on its way).
+    show: async (title, options) => {
+      if (swept === since) await self.registration.showNotification(title, options as NotificationOptions);
+    },
     open: openFromNotification,
   };
   event.waitUntil(handleClick({ action: event.action, title: note.title, data: note.data }, ports, actionGuard));
@@ -285,9 +368,10 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 registerRoute(
   ({ url, sameOrigin }) => sameOrigin && url.pathname === SHARE_TARGET_PATH,
   async ({ request }) => {
-    // The OS share sheet sends no site context; a form posted from a web page does. Ignore those.
+    // The OS share sheet sends no site context and no referring page. A post from another site is not taken.
     const site = request.headers.get('sec-fetch-site');
-    if (site === 'cross-site' || site === 'same-site') return Response.redirect(SHARE_LANDING_PATH.split('?')[0], 303);
+    const fromElsewhere = /^https?:/i.test(request.referrer) && new URL(request.referrer).origin !== self.location.origin;
+    if (site === 'cross-site' || site === 'same-site' || fromElsewhere) return Response.redirect(SHARE_LANDING_PATH.split('?')[0], 303);
     try {
       const form = await request.formData();
       const files = form.getAll('photos').filter((v): v is File => v instanceof File && v.size > 0 && v.type.startsWith('image/'));

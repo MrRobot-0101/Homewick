@@ -6,7 +6,7 @@ import { appVersion, backupDirFor, backupMigrations, registerBackup, restoresInA
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
 import { registerUpdateCheck } from './core/update-check.js';
 import { applyPendingRestore, finishRestore, protectionBefore, revertRestore, undoInterruptedRestore } from './core/restore.js';
-import { undoInterruptedSwap } from './core/restore-files.js';
+import { carriedByRestore, takeInCarried, undoInterruptedSwap } from './core/restore-files.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
 import { createPlatform, platformMigrations, registerPlatform } from './core/platform/index.js';
@@ -81,6 +81,13 @@ const NEVER_STORED: RegExp[] = [
   /^\/api\/admin\/ember\/children(\/|$)/,
   /^\/api\/location(\/(?!prefs$)|$)/,
   /^\/api\/(places|place-reminders)(\/|$)/,
+  // Reads that gather from those areas, address and area searches, and the smart home (who is in).
+  /^\/api\/(search|trash|geocode)(\/|$)/,
+  /^\/api\/smarthome(\/(?!status$)|$)/,
+  /^\/api\/discover\/planner\/areas$/,
+  // The activity log (sign-ins and devices, who logged a dose), and the reminders still to come.
+  /^\/api\/activity(\/|$)/,
+  /^\/api\/notifications\/upcoming$/,
 ];
 export const neverStored = (pathname: string): boolean => NEVER_STORED.some((re) => re.test(pathname));
 
@@ -147,6 +154,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // First of all, whatever the settings: a restore that was cut short may have left the household's data moved aside.
   undoInterruptedSwap(config.dataDir, app.log);
   undoInterruptedRestore(config.dataDir, config.dbFile, app.log);
+  // What a restore by hand kept for this release, if nothing has run on the database since (core/restore-files.ts).
+  // Looked at before anything opens or copies it.
+  const carried = config.dbFile === path.join(config.dataDir, DB_FILE_NAME) ? carriedByRestore(config.dataDir, app.log) : null;
 
   // An install from before the rename has hearth.db: copy it to homewick.db (and check the copy) before anything
   // opens the database. Refuses, changing nothing, when it can't be sure which file is the household's (core/datafile.ts).
@@ -200,6 +210,13 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     db.close();
     await giveUpRestore(err);
     throw err;
+  }
+  if (carried && !restoring) {
+    try {
+      takeInCarried(db, carried);
+    } catch (err) {
+      app.log.error({ err }, 'What the restore by hand kept for this release could not be taken in. Check Settings → Trusted devices and Settings → Family.');
+    }
   }
   if (startup) recordStartup(db, startup);
   if (restoring) {
@@ -255,7 +272,18 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   app.decorate('registry', createRegistry(app));
 
   await app.register(cookie);
-  await app.register(multipart, { limits: { fileSize: 40 * 1024 * 1024, files: 50 } });
+  // Every route that takes files gets these: up to 50 files, and only a few short pieces of text beside them
+  // (an attachment's owner and label are all that the app sends).
+  await app.register(multipart, { limits: { fileSize: 40 * 1024 * 1024, files: 50, fields: 10, fieldSize: 4 * 1024, parts: 70 } });
+  // A file that follows one text field too many is still handed out, already closed. Passing over it lets the
+  // limit's own answer come next, instead of a broken upload.
+  app.addHook('preHandler', async (req) => {
+    if (!req.isMultipart?.()) return;
+    const parts = req.parts.bind(req);
+    req.parts = async function* (options) {
+      for await (const part of parts(options)) if (part.type !== 'file' || !part.file.destroyed) yield part;
+    };
+  });
 
   app.setErrorHandler((err, _req, reply) => {
     let status = 500;
@@ -268,6 +296,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
       status = 400;
       const first = err.issues[0];
       body = { error: 'validation', message: first ? `${first.path.join('.') || 'body'}: ${first.message}` : 'Invalid input' };
+    } else if (['FST_FIELDS_LIMIT', 'FST_PARTS_LIMIT'].includes((err as { code?: string }).code ?? '')) {
+      status = 413;
+      body = { error: 'too_large', message: 'There is too much in that upload. Try sending just the files.' };
     } else if (typeof (err as { statusCode?: number }).statusCode === 'number' && (err as { statusCode: number }).statusCode < 500) {
       status = (err as { statusCode: number }).statusCode;
       body = { error: 'bad_request', message: (err as Error).message };
@@ -308,6 +339,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const recordAreas = patch.display ? watchDisplayAreas(app, req) : null;
     const next = app.settings.patch(patch);
     recordAreas?.();
+    if (next.security?.childPinsRequired) app.homewickAuth.endChildSessionsWithoutPin();
     // Ember's Anthropic service uses this key unless it has its own: a new key is a change of service. Never the key itself.
     if (next.integrations.anthropicApiKey !== aiKeyBefore) {
       const summary = next.integrations.anthropicApiKey ? 'Changed the Anthropic key Ember can use' : 'Removed the Anthropic key Ember can use';

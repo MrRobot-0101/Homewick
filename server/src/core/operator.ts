@@ -6,7 +6,7 @@
  *     on becomes trusted and the admin chooses a new PIN, so a household whose parents have lost every trusted
  *     device can get back in. Same link as `reset-pin` makes for an admin.
  *   - `resetDevices`: every trusted phone, computer (and, unless kept, wall display) stops being trusted and
- *     everyone is signed out. Waiting requests end. Afterwards an admin needs a recovery link to get back in
+ *     everyone is signed out. Waiting requests end, and links not yet used stop working. Afterwards an admin needs a recovery link to get back in
  *     and approve everyone else's devices again. Used when a household moves to a new address (devices trusted
  *     at the old one never count at the new one) or when a lost or stolen device may still be trusted.
  *
@@ -101,7 +101,7 @@ export interface ResetDevicesResult {
 
 /**
  * Every approved device stops being trusted (wall displays too, unless `keepDisplays`), every waiting request
- * ends, and everyone is signed out. Rows are kept, marked revoked, as when an admin removes a device. Sessions
+ * and unused link ends, and everyone is signed out. Rows are kept, marked revoked, as when an admin removes a device. Sessions
  * are checked against the database on every request, so a running Homewick notices at once.
  */
 export function resetDevices(db: Database.Database, opts: { keepDisplays?: boolean; by?: OperatorActor } = {}): ResetDevicesResult {
@@ -112,6 +112,8 @@ export function resetDevices(db: Database.Database, opts: { keepDisplays?: boole
       .prepare(`UPDATE devices SET status = 'revoked', decided_by = NULL, decided_at = ?, token_hash = NULL, request_hash = NULL, pair_code_hash = NULL WHERE status = 'approved' ${keep}`)
       .run(now).changes;
     const expiredRequests = db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE status = 'pending'`).run().changes;
+    // Invite, PIN reset and recovery links not yet used stop working too. A recovery link made after this is unaffected.
+    db.prepare('UPDATE invites SET expires_at = ? WHERE used_at IS NULL').run(new Date(Date.parse(now) - 1000).toISOString());
     // Kept wall displays keep only their own display session; nobody stays signed in anywhere.
     const signedOut = db
       .prepare(

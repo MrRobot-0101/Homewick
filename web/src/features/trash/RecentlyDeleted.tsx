@@ -10,6 +10,7 @@ import { dayLabel, whenAgo } from '../activity/api';
 import { RetentionOptions } from '../activity/RetentionOptions';
 import { areaInfo } from '../search/areaInfo';
 import './trash.css';
+import { pathId } from '../../lib/apiPath';
 
 function useDeleted() {
   return useQuery({ queryKey: ['trash', 'items'], queryFn: () => api.get<DeletedItem[]>('/api/trash') });
@@ -29,7 +30,7 @@ export function RecentlyDeleted() {
   };
 
   const restore = useMutation({
-    mutationFn: (item: DeletedItem) => api.post(`/api/trash/${item.id}/restore`),
+    mutationFn: (item: DeletedItem) => api.post(`/api/trash/${pathId(item.id)}/restore`),
     onSuccess: (_d, item) => {
       refresh(item);
       toast(`“${item.title}” is back`, 'success');
@@ -41,7 +42,7 @@ export function RecentlyDeleted() {
   });
 
   const purge = useMutation({
-    mutationFn: (item: DeletedItem) => api.delete(`/api/trash/${item.id}`),
+    mutationFn: (item: DeletedItem) => api.delete(`/api/trash/${pathId(item.id)}`),
     onSuccess: (_d, item) => {
       refresh(item);
       toast(`“${item.title}” deleted for good`);

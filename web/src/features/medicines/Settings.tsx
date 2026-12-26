@@ -1,10 +1,13 @@
 import type { ID, MedicinePerson, MedicineSettingsInput } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
-import { Avatar, Card, Checkbox, Field, Select, Switch, toast } from '../../ui';
+import { Avatar, Button, Card, Checkbox, Field, Select, Switch, confirmDialog, toast } from '../../ui';
 import { medicinesApi, useMedicinesAction } from './api';
 import { usePeopleWords } from './parts';
 
 const FOLLOW_UPS = [15, 30, 45, 60, 90, 120];
+
+/** Only the one carer ticked or unticked is sent: this page's list of the others may be out of date. */
+export const carerChange = (id: ID, on: boolean): MedicineSettingsInput => ({ carer: { id, on } });
 
 /**
  * Who sees and looks after these medicines, and how reminders work. A grown-up chooses their own carers
@@ -15,14 +18,21 @@ export function SettingsCard({ person }: { person: MedicinePerson }) {
   const { isMe, whose } = usePeopleWords();
   const act = useMedicinesAction();
   const owner = members.find((m) => m.id === person.memberId);
-  const child = owner?.role === 'child';
   const { settings } = person;
+  // A child whose medicines are still private to them is shown the grown-up's choices.
+  const child = owner?.role === 'child' && !settings.keptPrivate;
   const can = person.canChangeSettings;
   const save = (input: MedicineSettingsInput, message = 'Saved') => act.mutate(() => medicinesApi.saveSettings(person.memberId, input), { onSuccess: () => toast(message, 'success') });
 
   const grownUps = members.filter((m) => m.id !== person.memberId && (m.role === 'admin' || m.role === 'adult'));
   const carers = grownUps.filter((m) => settings.carerIds.includes(m.id));
-  const toggleCarer = (id: ID, on: boolean) => save({ carerIds: on ? [...settings.carerIds, id] : settings.carerIds.filter((x) => x !== id) }, on ? 'They can now see and log these medicines' : 'They can no longer see these medicines');
+  const toggleCarer = (id: ID, on: boolean) => save(carerChange(id, on), on ? 'They can now see and log these medicines' : 'They can no longer see these medicines');
+
+  const release = async () => {
+    const which = settings.somePrivate ? 'Some were added while you were a grown-up, and have been private since.' : 'They have been private since before your role changed.';
+    const ok = await confirmDialog({ title: 'Let every grown-up see your medicines?', body: `${which} You cannot make them private again while you are a child in Homewick.`, confirmLabel: 'Let them see' });
+    if (ok) save({ keptPrivate: false }, 'Every grown-up can now see these medicines');
+  };
 
   return (
     <Card className="meds-settings">
@@ -52,12 +62,26 @@ export function SettingsCard({ person }: { person: MedicinePerson }) {
             ))
           )}
           <span className="h-field__hint">Nobody else sees them, admins included. They also get your reminders.</span>
+          {settings.keptPrivate && (
+            <Button size="sm" variant="secondary" onClick={() => void release()}>
+              Let every grown-up see them
+            </Button>
+          )}
         </div>
       ) : (
         <p className="pets-hint">
           Seen by {isMe(person.memberId) ? 'you' : (owner?.name ?? 'them')}
           {carers.length ? ` and ${carers.map((m) => (isMe(m.id) ? 'you' : m.name)).join(', ')}` : ''}. Only {owner?.name ?? 'they'} can change who sees {whose(person.memberId)} medicines.
         </p>
+      )}
+
+      {settings.somePrivate && (
+        <div className="pets-fieldset">
+          <p className="pets-hint">Medicines you added as a grown-up are still private to you and anyone you chose then.</p>
+          <Button size="sm" variant="secondary" onClick={() => void release()}>
+            Let every grown-up see them
+          </Button>
+        </div>
       )}
 
       {child && (

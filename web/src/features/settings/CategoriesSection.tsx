@@ -7,6 +7,7 @@ import { Button, ColorPicker, EmojiPicker, EmptyState, Field, IconButton, Loadin
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, Panel } from './components';
 import { withCurrent } from './ProfileSection';
+import { pathId } from '../../lib/apiPath';
 
 const CATEGORY_ICONS = ['👪', '🏫', '💼', '🩺', '⚽', '🎉', '✈️', '🎂', '🎵', '🎭', '🐾', '🛒', '🏡', '🚗', '📚', '🍽️', '🏊', '⛺', '💇', '🔧', '🎨', '🙏', '💷', '⭐'];
 
@@ -42,14 +43,14 @@ export function CategoriesSection() {
       const before = new Map(categories.map((c) => [c.id, c.sortOrder]));
       const changed = renumbered.filter((c) => before.get(c.id) !== c.sortOrder);
       qc.setQueryData<Category[]>(['categories'], renumbered);
-      await Promise.all(changed.map((c) => api.patch<Category>(`/api/categories/${c.id}`, { sortOrder: c.sortOrder })));
+      await Promise.all(changed.map((c) => api.patch<Category>(`/api/categories/${pathId(c.id)}`, { sortOrder: c.sortOrder })));
     },
     onError: toastError,
     onSettled: () => qc.invalidateQueries({ queryKey: ['categories'] }),
   });
 
   const remove = useMutation({
-    mutationFn: (c: Category) => api.delete(`/api/categories/${c.id}`),
+    mutationFn: (c: Category) => api.delete(`/api/categories/${pathId(c.id)}`),
     onSuccess: (_r, c) => {
       toast(`${c.name} deleted`, 'success');
       qc.invalidateQueries({ queryKey: ['categories'] });
@@ -161,7 +162,7 @@ function CategoryDialog({ category, nextOrder, existing, onClose, onDelete }: { 
   const save = useMutation({
     mutationFn: () => {
       const body: CategoryInput = { name: trimmed, color, icon: icon.trim() };
-      return category ? api.patch<Category>(`/api/categories/${category.id}`, body) : api.post<Category>('/api/categories', { ...body, sortOrder: nextOrder });
+      return category ? api.patch<Category>(`/api/categories/${pathId(category.id)}`, body) : api.post<Category>('/api/categories', { ...body, sortOrder: nextOrder });
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ['categories'] });

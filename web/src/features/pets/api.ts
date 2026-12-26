@@ -40,13 +40,14 @@ import type {
 import { api, qs } from '../../lib/api';
 import { isHeld, outbox, type Change } from '../../lib/outbox';
 import { toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'pets' topic so realtime invalidation reaches it. */
 const ALL = ['pets'] as const;
 const TODAY = ['pets', 'today'] as const;
 const profileKey = (id: ID) => ['pets', 'profile', id] as const;
 
-const e = encodeURIComponent;
+const e = pathId;
 
 /** Plain fetchers. Components call the writes through `usePetsAction()`. */
 export const petsApi = {

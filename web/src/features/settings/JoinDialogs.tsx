@@ -18,6 +18,7 @@ import { withParentPin } from '../auth/ParentPin';
 import { ErrorNote, LinkHandover, Notice, Panel } from './components';
 import { joinStart, joinStep, newRequest, requestsFor, type JoinStart, type JoinStep } from './joining';
 import { CHECK_MS, KEY as DEVICES_KEY, RequestRow } from './TrustedDevicesSection';
+import { pathId } from '../../lib/apiPath';
 
 /** An avatar and a colour nobody else is using, for someone new. */
 export function unusedLook(members: Member[]): { avatar: string; color: string } {
@@ -118,7 +119,7 @@ export function PhoneLinkDialog({ member, parentPin, onClose }: { member: Member
       // the next link has them choose a new one. The server is asked: the list here is out of date without the live stream.
       const list = making === 'another' && !hadPin ? await qc.fetchQuery({ queryKey: ['members'], queryFn: () => api.get<Member[]>('/api/members'), staleTime: 0 }) : [];
       if (list.some((m) => m.id === member.id && m.hasPin)) {
-        return withParentPin({ title: `Make a new link for ${member.name}?`, body: 'They choose a new PIN with it.', confirmLabel: 'Make the link' }, (pin) => api.post<PinResetLink>(`/api/members/${member.id}/reset-pin`, { parentPin: pin }));
+        return withParentPin({ title: `Make a new link for ${member.name}?`, body: 'They choose a new PIN with it.', confirmLabel: 'Make the link' }, (pin) => api.post<PinResetLink>(`/api/members/${pathId(member.id)}/reset-pin`, { parentPin: pin }));
       }
       const send = (pin: string) => api.post<Invite>('/api/auth/invites', { memberId: member.id, parentPin: pin });
       const ask = () => withParentPin({ title: 'Make an invite link?', confirmLabel: 'Make the link' }, send);
@@ -209,7 +210,7 @@ function JoinProgress({ member, choosesPin, link, onJoined, onNewLink, making }:
           danger: !approve,
         },
         async (parentPin) => {
-          await api.post(`/api/security/devices/${d.id}/${approve ? 'approve' : 'reject'}`, { parentPin });
+          await api.post(`/api/security/devices/${pathId(d.id)}/${approve ? 'approve' : 'reject'}`, { parentPin });
           if (!approve) return;
           setApproved((ids) => [...ids, d.id]);
           setSeen(d.id);

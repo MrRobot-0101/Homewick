@@ -10,7 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { PlatformRetention } from '@homewick/shared';
 import type { Migration } from '../types.js';
-import { parse } from '../util.js';
+import { newId, parse } from '../util.js';
 import { createActivity, registerActivityRoutes } from './activity.js';
 import { whoDid } from './names.js';
 import { createRetentionStore, RETENTION_LIMITS } from './retention.js';
@@ -111,7 +111,34 @@ const retentionInput = z
     trashDays: z.number().int().min(RETENTION_LIMITS.trashDays[0]).max(RETENTION_LIMITS.trashDays[1]),
   })
   .partial()
+  .extend({ parentPin: z.unknown().optional() })
   .strict();
+
+/** Tell the other admins that history is now kept for less time, naming what changed. */
+function alertShorter(app: FastifyInstance, who: { id: string; name: string }, before: PlatformRetention, next: PlatformRetention): void {
+  const deleted = next.trashDays < before.trashDays;
+  const kept = [deleted && `deleted things for ${days(next.trashDays)}`, next.activityDays < before.activityDays && `the activity log for ${days(next.activityDays)}`].filter(Boolean).join(' and ');
+  try {
+    const admins = app
+      .listMembers()
+      .filter((m) => m.role === 'admin')
+      .map((m) => m.id);
+    void Promise.resolve(
+      app.services.notify?.send({
+        kind: 'system',
+        title: 'History is now kept for less time',
+        body: `${who.name} set Homewick to keep ${kept}. Anything older is removed for good at the next daily tidy-up.`,
+        url: deleted ? '/settings/recently-deleted' : '/settings/activity',
+        memberIds: admins,
+        exceptMemberId: who.id,
+        dedupeKey: `retention-shorter-${newId()}`,
+      }),
+    ).catch(() => undefined);
+  } catch {
+    /* a notification that can't be sent never undoes the change */
+  }
+}
+const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 /** Old activity and expired deleted things go. Returns what was removed. */
 export async function tidyPlatform(p: Platform, now = new Date()): Promise<{ activity: number; trash: number }> {
@@ -126,9 +153,13 @@ export function registerPlatform(app: FastifyInstance, p: Platform): void {
 
   app.get('/api/platform/retention', { config: { adult: true } }, async (): Promise<PlatformRetention> => p.retention.get());
   app.put('/api/platform/retention', { config: { admin: true } }, async (req): Promise<PlatformRetention> => {
-    const body = parse(retentionInput, req.body ?? {});
+    const { parentPin, ...patch } = parse(retentionInput, req.body ?? {});
     const before = p.retention.get();
-    const next = p.retention.set({ ...before, ...body });
+    const wanted = { ...before, ...patch };
+    // Keeping either for less time removes things for good at the next tidy-up, so it takes the admin's PIN.
+    const shorter = wanted.activityDays < before.activityDays || wanted.trashDays < before.trashDays;
+    const who = shorter ? app.homewickAuth.confirmParent(req, parentPin) : null;
+    const next = p.retention.set(wanted);
     if (next.trashDays !== before.trashDays) p.trash.reschedule(next.trashDays);
     app.services.activity?.record({
       module: 'platform',
@@ -143,6 +174,7 @@ export function registerPlatform(app: FastifyInstance, p: Platform): void {
       actor: req,
       adultOnly: true,
     });
+    if (who) alertShorter(app, who, before, next);
     app.bus.publish('trash');
     return next;
   });

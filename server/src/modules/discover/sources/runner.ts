@@ -237,7 +237,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       state.addCalls(a.id, today(), calls);
       const ingest = ingests.get(a.kind);
       const result: IngestResult = ingest
-        ? ingest(res.notModified ? [] : res.items, {
+        ? await ingest(res.notModified ? [] : res.items, {
             sourceId: a.id,
             label: a.label,
             priority: a.priority ?? 0,

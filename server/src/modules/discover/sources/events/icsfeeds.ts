@@ -1,8 +1,8 @@
 import { parseIcs } from '../../../calendar/ics.js';
-import { expand } from '../../../calendar/recurrence.js';
+import { expand, withRepeatBudget } from '../../../calendar/recurrence.js';
 import { fromFloat, toFloat } from '../../../calendar/time.js';
 import { addDays } from '../../../../core/util.js';
-import { hash } from '../../text.js';
+import { hash, MAX_URL_LENGTH } from '../../text.js';
 import { SourceError, type SourceAdapter, type SourceContext, type SourcedEvent } from '../types.js';
 
 /**
@@ -13,27 +13,63 @@ import { SourceError, type SourceAdapter, type SourceContext, type SourcedEvent 
  */
 
 const MAX_OCCURRENCES = 60;
+/** The most events taken from one feed, and from all the feeds in one run. Real calendars hold far fewer. */
+export const MAX_ITEMS_PER_FEED = 2000;
+export const MAX_ITEMS_PER_RUN = 10_000;
+/**
+ * The longest id and description kept for an event. Each is copied to every occurrence of a series and saved with the
+ * source, so a longer id is replaced by a digest and a longer description is cut.
+ */
+const MAX_UID_IN_ID = 250;
+const MAX_DESCRIPTION = 4000;
 
 interface FeedCursor {
   v: 1;
   feeds: Record<string, { etag: string | null; lastModified: string | null; items: SourcedEvent[] }>;
 }
 
+/**
+ * Cuts an over-long list to the soonest MAX_ITEMS_PER_FEED events that can still fall inside the window (a day's
+ * margin covers time zones). A list within the limit is left exactly as it is.
+ */
+function keepSoonest(list: SourcedEvent[], window: SourceContext['window']): SourcedEvent[] {
+  if (list.length <= MAX_ITEMS_PER_FEED) return list;
+  const from = addDays(window.from, -1);
+  const to = addDays(window.to, 1);
+  return list
+    .filter((e) => (e.end ?? e.start).slice(0, 10) >= from && e.start.slice(0, 10) <= to)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, MAX_ITEMS_PER_FEED);
+}
+
+/**
+ * The events in one feed. Throws TooMuchRepeating when its repeat rules would take more working through than one
+ * sync may spend (the same allowance as a subscribed calendar); the feed then counts as one that could not be read.
+ */
 export function icsToEvents(text: string, feedUrl: string, ctx: Pick<SourceContext, 'timezone' | 'window'>): SourcedEvent[] {
   const events = parseIcs(text, ctx.timezone);
-  const out: SourcedEvent[] = [];
+  return withRepeatBudget(() => eventsInWindow(events, feedUrl, ctx));
+}
+
+function eventsInWindow(events: ReturnType<typeof parseIcs>, feedUrl: string, ctx: Pick<SourceContext, 'timezone' | 'window'>): SourcedEvent[] {
+  let out: SourcedEvent[] = [];
   const key = hash(feedUrl, 8);
   for (const e of events) {
+    const uid = e.uid.length > MAX_UID_IN_ID ? hash(e.uid, 32) : e.uid;
+    const link = e.description.match(/https?:\/\/\S+/)?.[0] ?? '';
     const base = {
       title: e.title,
-      description: e.description || null,
+      description: e.description.slice(0, MAX_DESCRIPTION) || null,
       venue: e.location ? e.location.split(',')[0] : null,
       address: e.location || null,
-      url: /^https?:\/\//.test(e.description.match(/https?:\/\/\S+/)?.[0] ?? '') ? e.description.match(/https?:\/\/\S+/)![0] : feedUrl,
+      url: link && link.length <= MAX_URL_LENGTH ? link : feedUrl,
       tags: [] as string[],
     };
-    const one = (start: string, end: string, suffix: string) =>
-      out.push({ ...base, sourceEventId: `${key}:${e.uid}${suffix}`, allDay: e.allDay, start, end, timezone: e.tz ?? ctx.timezone });
+    const one = (start: string, end: string, suffix: string) => {
+      out.push({ ...base, sourceEventId: `${key}:${uid}${suffix}`, allDay: e.allDay, start, end, timezone: e.tz ?? ctx.timezone });
+      // Trimmed as the list grows, so it never holds much more than the limit.
+      if (out.length >= 2 * MAX_ITEMS_PER_FEED) out = keepSoonest(out, ctx.window);
+    };
     if (!e.rrule) {
       one(e.start, e.end, '');
       continue;
@@ -59,7 +95,7 @@ export function icsToEvents(text: string, feedUrl: string, ctx: Pick<SourceConte
       }
     }
   }
-  return out;
+  return keepSoonest(out, ctx.window);
 }
 
 export const icsFeeds: SourceAdapter<SourcedEvent> = {
@@ -89,27 +125,42 @@ export const icsFeeds: SourceAdapter<SourcedEvent> = {
     } catch {
       /* fresh */
     }
+    // A saved list holding longer texts than are kept now is read afresh.
+    for (const [url, feed] of Object.entries(cursor.feeds)) {
+      if (feed.items.some((i) => i.sourceEventId.length > 300 || (i.description?.length ?? 0) > MAX_DESCRIPTION)) delete cursor.feeds[url];
+    }
     const next: FeedCursor = { v: 1, feeds: {} };
     const items: SourcedEvent[] = [];
     let failed = 0;
+    let cut = false;
+    const take = (list: SourcedEvent[]) => {
+      const room = MAX_ITEMS_PER_RUN - items.length;
+      // A full list may have had more: the run then does not count as the complete listing.
+      if (list.length >= MAX_ITEMS_PER_FEED || list.length > room) cut = true;
+      for (const item of list.slice(0, room)) items.push(item);
+    };
     for (const raw of ctx.config) {
       const url = raw.replace(/^webcals?:\/\//i, 'https://');
       const prev = cursor.feeds[url];
+      // A feed whose list was cut is read afresh even when unchanged, so later events move up as earlier ones pass.
+      const unchanged = prev && prev.items.length < MAX_ITEMS_PER_FEED ? prev : undefined;
       try {
-        const res = await ctx.fetch(url, { accept: 'text/calendar, text/plain;q=0.8', etag: prev?.etag, lastModified: prev?.lastModified });
-        const list = res.status === 304 && prev ? prev.items : icsToEvents(res.text, url, ctx);
+        const res = await ctx.fetch(url, { accept: 'text/calendar, text/plain;q=0.8', etag: unchanged?.etag, lastModified: unchanged?.lastModified });
+        const list = res.status === 304 && prev ? keepSoonest(prev.items, ctx.window) : icsToEvents(res.text, url, ctx);
         next.feeds[url] = { etag: res.etag ?? (res.status === 304 ? prev?.etag ?? null : null), lastModified: res.lastModified ?? (res.status === 304 ? prev?.lastModified ?? null : null), items: list };
-        items.push(...list);
+        take(list);
       } catch (err) {
         failed += 1;
         if (prev) {
-          next.feeds[url] = prev;
-          items.push(...prev.items);
+          const list = keepSoonest(prev.items, ctx.window);
+          next.feeds[url] = { ...prev, items: list };
+          take(list);
         }
         ctx.log('community feed failed', { reason: err instanceof Error ? err.message : String(err) });
       }
     }
     if (failed && failed === ctx.config.length) throw new SourceError(`None of the ${failed} feeds could be read`);
-    return { items, cursor: JSON.stringify(next), complete: failed === 0, note: `${ctx.config.length} feeds${failed ? `, ${failed} failed` : ''}` };
+    const note = `${ctx.config.length} feeds${failed ? `, ${failed} failed` : ''}${cut ? '. There were too many events to collect them all' : ''}`;
+    return { items, cursor: JSON.stringify(next), complete: failed === 0 && !cut, note };
   },
 };

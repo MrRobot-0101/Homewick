@@ -12,7 +12,7 @@
   <a href="https://preview.homewick.app/">Try the demo</a> ·
   <a href="https://homewick.app/pricing/">Compare editions</a> ·
   <a href="#install-with-docker">Install</a> ·
-  <a href="https://github.com/MrRobot-0101/Homewick/releases/latest">Latest release: 0.9.15</a>
+  <a href="https://github.com/MrRobot-0101/Homewick/releases/latest">Latest release: 0.9.16</a>
 </p>
 
 ## See Homewick in action
@@ -29,7 +29,7 @@ Homewick brings calendars, chores, shopping, meals and the rest of family life t
 Run Homewick on your own server with Docker, without a subscription. The self-hosted app has no telemetry; your household records are stored on your own hardware. Optional integrations may send information to the services you choose, as explained below.
 
 > [!NOTE]
-> Homewick is in active development (pre-1.0). Before updating, keep a backup and read the [changelog](CHANGELOG.md). Pin a release (`HOMEWICK_TAG=0.9.15`) if you prefer to update manually.
+> Homewick is in active development (pre-1.0). Before updating, keep a backup and read the [changelog](CHANGELOG.md). Pin a release (`HOMEWICK_TAG=0.9.16`) if you prefer to update manually.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -140,7 +140,7 @@ you say yes (see [Privacy](#privacy)).
 
 `latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
 never installed unless you name them. Docker keeps the old versions; to free the space, see
-[Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.15` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
+[Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.16` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 

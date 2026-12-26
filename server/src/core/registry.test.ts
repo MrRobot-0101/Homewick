@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgendaItem, CostItem } from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
-import { costsFor } from './registry.js';
+import { costsFor, mergeSameThing } from './registry.js';
 import { addDays, localDate } from './util.js';
 
 const item = (over: Partial<AgendaItem>): AgendaItem => ({
@@ -59,6 +59,23 @@ describe('household registry', () => {
     expect(res.status).toBe(200);
     expect(res.body.map((i: AgendaItem) => `${i.module}:${i.id}`)).toEqual(['trips:trip', 'pets:early', 'pets:late']);
     expect((await t.api('GET', '/api/agenda?from=2027-02-01&to=2027-01-01')).status).toBe(400);
+  });
+
+  it('refuses dates that do not exist, or outside the years Homewick keeps', async () => {
+    for (const q of [
+      'from=2027-01-01&to=9999-99-99',
+      'from=9999-12-01&to=9999-12-31',
+      'from=2027-02-30&to=2027-03-10',
+      'from=2027-13-01',
+      'from=nope',
+      'from=1899-12-01&to=1899-12-31',
+      'to=2027-02-31',
+    ]) {
+      expect((await t.api('GET', `/api/agenda?${q}`)).status, q).toBe(400);
+    }
+    for (const q of ['from=2200-12-20', 'from=2200-12-01&to=2200-12-31', 'from=1900-01-01&to=1900-01-31']) {
+      expect((await t.api('GET', `/api/agenda?${q}`)).status, q).toBe(200);
+    }
   });
 
   it('hides adult-only items from children and gifts from their recipient', async () => {
@@ -259,5 +276,19 @@ describe('private costs in /api/costs', () => {
     expect(alex.filter((c) => c.kind === 'allowance')).toEqual([]);
     // Everyone else sees it on its own line (it is only hidden from Alex).
     expect(costsFor([...items, budget], 'sam').find((c) => c.id === 'b-alex')).toBeTruthy();
+  });
+});
+
+describe('one thing told by two areas, when a caller does not want one of them', () => {
+  const thing = (module: string, extra: Partial<AgendaItem> = {}): AgendaItem => ({
+    id: module, module, date: '2027-01-10', endDate: null, time: null, title: `From ${module}`, detail: null, icon: '', url: '/',
+    memberIds: [], adultOnly: false, hiddenFrom: [], remindDaysBefore: [], notifyKind: 'renewal', subject: 'car-insurance', ...extra,
+  });
+
+  it('keeps the other area’s line, with privacy as tight as before', () => {
+    const items = [thing('money', { adultOnly: true }), thing('renewals')];
+    expect(mergeSameThing(items).map((i) => i.module)).toEqual(['money']);
+    expect(mergeSameThing(items, new Set(['money']))).toMatchObject([{ module: 'renewals', title: 'From renewals', adultOnly: true }]);
+    expect(mergeSameThing([thing('money')], new Set(['money'])).map((i) => i.module)).toEqual(['money']);
   });
 });

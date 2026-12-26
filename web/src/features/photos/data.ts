@@ -4,7 +4,9 @@ import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } fro
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { forgetOfflineCopies } from '../../pwa';
+import { isOwnError } from '../../pwa/cachePolicy';
 import { toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 /**
  * Who may delete (or move out) what — the server checks the same: grown-ups anything; a child only photos they
@@ -33,7 +35,12 @@ export function useAlbums() {
 export function useAlbum(id: ID | undefined) {
   return useQuery({
     queryKey: keys.detail(id ?? ''),
-    queryFn: () => api.get<AlbumWithPhotos>(`/api/albums/${id}`),
+    queryFn: async () => {
+      const album = await api.get<AlbumWithPhotos>(`/api/albums/${pathId(id)}`);
+      // Only the album asked for is shown, with the buttons that act on it.
+      if (album?.id !== id) throw new ApiRequestError(404, 'not_found', 'Not found');
+      return album;
+    },
     enabled: Boolean(id),
   });
 }
@@ -76,7 +83,7 @@ export function addPhotosToCache(qc: QueryClient, albumId: ID, added: Photo[]): 
 }
 
 /** The server refused this album or photo to this person: it was deleted, or made private by someone else. */
-export const isAccessDenied = (err: unknown): boolean => err instanceof ApiRequestError && (err.status === 403 || err.status === 404);
+export const isAccessDenied = (err: unknown): boolean => err instanceof ApiRequestError && (err.status === 403 || err.status === 404) && isOwnError(err.data);
 
 /**
  * Forget an album this person can no longer see: its cached details are removed (not just marked
@@ -90,7 +97,7 @@ export function forgetAlbum(qc: QueryClient, album: AlbumWithPhotos): void {
     return (data as Partial<Album & Photo>[]).filter((x) => x?.id !== album.id && x?.albumId !== album.id);
   });
   qc.invalidateQueries({ queryKey: keys.all });
-  const urls = [`/api/albums/${album.id}`, album.coverUrl, ...album.photos.flatMap((p) => [p.thumbUrl, p.mediumUrl, p.displayUrl])];
+  const urls = [`/api/albums/${pathId(album.id)}`, album.coverUrl, ...album.photos.flatMap((p) => [p.thumbUrl, p.mediumUrl, p.displayUrl])];
   void forgetOfflineCopies(urls.filter((u): u is string => Boolean(u)));
 }
 
@@ -102,7 +109,7 @@ type PhotoPatch = Partial<Pick<Photo, 'caption' | 'favorite'>>;
 export function useUpdatePhoto() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ photo, patch }: { photo: Photo; patch: PhotoPatch }) => api.patch<Photo>(`/api/photos/${photo.id}`, patch),
+    mutationFn: ({ photo, patch }: { photo: Photo; patch: PhotoPatch }) => api.patch<Photo>(`/api/photos/${pathId(photo.id)}`, patch),
     onMutate: async ({ photo, patch }) => {
       await qc.cancelQueries({ queryKey: keys.all });
       const previous: PhotoPatch = {};
@@ -135,7 +142,7 @@ async function settleAll(tasks: Promise<unknown>[]): Promise<BulkResult> {
 export function useBulkFavourite() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ photos, favorite }: { photos: Photo[]; favorite: boolean }) => settleAll(photos.map((p) => api.patch<Photo>(`/api/photos/${p.id}`, { favorite }))),
+    mutationFn: ({ photos, favorite }: { photos: Photo[]; favorite: boolean }) => settleAll(photos.map((p) => api.patch<Photo>(`/api/photos/${pathId(p.id)}`, { favorite }))),
     onMutate: async ({ photos, favorite }) => {
       await qc.cancelQueries({ queryKey: keys.all });
       for (const p of photos) patchPhotoInCache(qc, p, (x) => ({ ...x, favorite }));
@@ -148,7 +155,7 @@ export function useBulkFavourite() {
 export function useDeletePhotos() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ ids }: { albumId: ID; ids: ID[] }) => settleAll(ids.map((id) => api.delete(`/api/photos/${id}`))),
+    mutationFn: ({ ids }: { albumId: ID; ids: ID[] }) => settleAll(ids.map((id) => api.delete(`/api/photos/${pathId(id)}`))),
     onMutate: async ({ albumId, ids }) => {
       await qc.cancelQueries({ queryKey: keys.all });
       removePhotosFromCache(qc, albumId, ids);
@@ -161,7 +168,7 @@ export function useDeletePhotos() {
 export function useMovePhotos() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ ids, toAlbumId }: { fromAlbumId: ID; ids: ID[]; toAlbumId: ID }) => settleAll(ids.map((id) => api.patch<Photo>(`/api/photos/${id}`, { albumId: toAlbumId }))),
+    mutationFn: ({ ids, toAlbumId }: { fromAlbumId: ID; ids: ID[]; toAlbumId: ID }) => settleAll(ids.map((id) => api.patch<Photo>(`/api/photos/${pathId(id)}`, { albumId: toAlbumId }))),
     onMutate: async ({ fromAlbumId, ids }) => {
       await qc.cancelQueries({ queryKey: keys.all });
       removePhotosFromCache(qc, fromAlbumId, ids);
@@ -175,9 +182,19 @@ export function useMovePhotos() {
 /** Point a calendar event at an album (or clear it). Never throws — the album itself is what matters. */
 async function linkEvent(eventId: ID, albumId: ID | null): Promise<void> {
   try {
-    await api.patch<CalendarEvent>(`/api/events/${eventId}`, { albumId });
+    await api.patch<CalendarEvent>(`/api/events/${pathId(eventId)}`, { albumId });
   } catch {
     /* The event may be read-only or gone; the album still remembers its event. */
+  }
+}
+
+/** Take this album off an event, leaving another album's link alone. Never throws. */
+async function unlinkEvent(eventId: ID, albumId: ID): Promise<void> {
+  try {
+    const event = await api.get<CalendarEvent>(`/api/events/${pathId(eventId)}`);
+    if (event.albumId === albumId) await linkEvent(eventId, null);
+  } catch {
+    /* Gone, or not to be read. */
   }
 }
 
@@ -186,7 +203,8 @@ export function useCreateAlbum() {
   return useMutation({
     mutationFn: async (input: AlbumInput) => {
       const album = await api.post<Album>('/api/albums', input);
-      if (album.eventId) await linkEvent(album.eventId, album.id);
+      // Events are read by the whole family, so a private album is never named on one.
+      if (album.eventId && !(album.private ?? input.private)) await linkEvent(album.eventId, album.id);
       return album;
     },
     onSuccess: (album) => {
@@ -201,16 +219,22 @@ export function useUpdateAlbum() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ album, patch }: { album: Album; patch: Partial<AlbumInput> }) => {
-      const updated = await api.patch<Album>(`/api/albums/${album.id}`, patch);
-      if (patch.eventId !== undefined && patch.eventId !== album.eventId) {
-        if (album.eventId) await linkEvent(album.eventId, null);
-        if (patch.eventId) await linkEvent(patch.eventId, album.id);
+      const updated = await api.patch<Album>(`/api/albums/${pathId(album.id)}`, patch);
+      const moved = patch.eventId !== undefined && patch.eventId !== album.eventId;
+      const eventId = updated.eventId;
+      // Events are read by the whole family, so a private album is never named on one. The answer says how the
+      // album is now, which may have been changed on another screen.
+      if (updated.private) {
+        for (const id of new Set([album.eventId, eventId])) if (id) await unlinkEvent(id, album.id);
+      } else if (moved || album.private) {
+        if (moved && album.eventId) await unlinkEvent(album.eventId, album.id);
+        if (eventId) await linkEvent(eventId, album.id);
       }
       return updated;
     },
     onSuccess: (_updated, { album, patch }) => {
       qc.invalidateQueries({ queryKey: keys.all });
-      if (patch.eventId !== undefined && patch.eventId !== album.eventId) qc.invalidateQueries({ queryKey: ['events'] });
+      if ((patch.eventId !== undefined && patch.eventId !== album.eventId) || patch.private !== undefined) qc.invalidateQueries({ queryKey: ['events'] });
     },
   });
 }
@@ -219,8 +243,8 @@ export function useDeleteAlbum() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (album: Album) => {
-      await api.delete(`/api/albums/${album.id}`);
-      if (album.eventId) await linkEvent(album.eventId, null);
+      await api.delete(`/api/albums/${pathId(album.id)}`);
+      if (album.eventId) await unlinkEvent(album.eventId, album.id);
     },
     onSuccess: (_r, album) => {
       qc.setQueryData<Album[]>(keys.list, (list) => list?.filter((a) => a.id !== album.id));

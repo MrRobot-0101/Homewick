@@ -386,6 +386,38 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     return feedsInfo(req);
   });
 
+  // The household addresses are replaced when someone stops being an admin (unless switched off). A removed person's
+  // own link goes with them (discover_feed_tokens).
+  const replaceHouseholdLinks = (name: string) => {
+    if (!tokens.liveHousehold()) return;
+    tokens.rotate('household', null, true);
+    const summary = `The household Discover calendar links were changed because ${name} is no longer an admin; the old ones stopped working`;
+    try {
+      app.services.activity?.record({ module: 'auth', url: null, adminOnly: true, action: 'discover-feed-rotated', recordType: 'discover-feed', recordId: null, summary, actor: { memberId: null, viaDisplay: false } });
+    } catch (err) {
+      app.log.warn({ err }, 'could not write to the activity log');
+    }
+    const admins = app.listMembers().filter((m) => m.role === 'admin').map((m) => m.id);
+    void app.services.notify
+      ?.send({ kind: 'security', title: 'Discover calendar links changed', body: 'Calendar apps using the old links have stopped updating. Add the new ones from Settings → Private calendar links.', url: '/settings/feed-links', memberIds: admins })
+      .catch((err: unknown) => app.log.warn({ err }, 'could not send the calendar links notification'));
+    app.bus.publish('discover');
+  };
+  // Their role can only be read before the row goes; the links are replaced once they have gone.
+  const leavingAdmins = new Map<string, string>();
+  app.services.members?.beforeRemoved?.((memberId) => {
+    const member = app.getMember(memberId);
+    if (member.role === 'admin') leavingAdmins.set(memberId, member.name);
+  });
+  app.services.members?.onRemoved((memberId) => {
+    const name = leavingAdmins.get(memberId);
+    leavingAdmins.delete(memberId);
+    if (name !== undefined) replaceHouseholdLinks(name);
+  });
+  app.services.members?.onRoleChanged?.((memberId, { from }) => {
+    if (from === 'admin') replaceHouseholdLinks(app.getMember(memberId).name);
+  });
+
   const sendIcs = (reply: import('fastify').FastifyReply, body: string, file: string) =>
     reply
       .header('content-type', 'text/calendar; charset=utf-8')

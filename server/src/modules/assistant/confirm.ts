@@ -104,7 +104,8 @@ export async function confirmPending(app: FastifyInstance, state: AssistantState
     }
   }
   if (row.conversationId && state.store.getConversation(row.conversationId, who.memberId)) {
-    state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions);
+    // The message can repeat titles and names from household records: it goes back to a model as data.
+    state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions, true);
     state.store.touchConversation(row.conversationId, oneLine(message, 120));
   }
   state.ember.log('action', null, `${outcome.isError ? 'Confirmed action failed' : 'Confirmed action'}: ${row.tool}`);

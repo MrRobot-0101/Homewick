@@ -67,6 +67,9 @@ import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, pa
 import { BACKUP_NAME, checkRestorable, clearOldRollbacks, openProtected, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import {
+  NO_LONGER_PROTECTED,
+  noteProtected,
+  wasProtected,
   DamagedFile,
   decryptText,
   decryptTo,
@@ -81,6 +84,7 @@ import {
   type BackupKey,
   type ProtectedHeader,
   type Protection,
+  isTimestamp,
 } from './backup-protection.js';
 
 export const backupMigrations: Migration[] = [
@@ -136,7 +140,8 @@ const isListed = (f: ManifestFile | null | undefined): boolean => typeof f?.path
 /** Everything the rest of this file relies on is there. A manifest that was damaged or edited may still be valid JSON. */
 const isWholeManifest = (m: Manifest | null): boolean =>
   isBackupManifest(m) &&
-  typeof m!.createdAt === 'string' &&
+  isTimestamp(m!.createdAt) &&
+  (m!.label === undefined || typeof m!.label === 'string') &&
   typeof m!.appVersion === 'string' &&
   Array.isArray(m!.migrations) &&
   isListed(m!.database) &&
@@ -675,6 +680,8 @@ export async function makeVerifiedBackup(opts: BackupOptions): Promise<VerifiedB
     ? { verifiedAt: nowIso(), sha256: (await readProtectedHeader(folder))!.manifestSha256 }
     : { verifiedAt: nowIso(), sha256: manifest.database.sha256, checked: check.checked };
   await fsp.writeFile(path.join(folder, VERIFIED), `${JSON.stringify(verified, null, 1)}\n`);
+  // So that a copy of it that is no longer protected is asked about before it is restored.
+  if (opts.protection) noteProtected(opts.db, [manifest.name]);
   return {
     manifest,
     checked: check.checked,
@@ -709,11 +716,11 @@ const headerAsManifest = (h: ProtectedHeader): Manifest => ({
   totals: h.totals,
 });
 
-/** Backups in the folder, newest first. Only folders Homewick made (name prefix + manifest) are listed. */
+/** Backups in the folder, newest first. Only folders Homewick made (a name it gives + manifest) are listed. */
 export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
   let names: string[];
   try {
-    names = (await fsp.readdir(backupDir, { withFileTypes: true })).filter((e) => e.isDirectory() && BACKUP_PREFIXES.some((p) => e.name.startsWith(p))).map((e) => e.name);
+    names = (await fsp.readdir(backupDir, { withFileTypes: true })).filter((e) => e.isDirectory() && BACKUP_NAME.test(e.name)).map((e) => e.name);
   } catch {
     return [];
   }
@@ -725,7 +732,7 @@ export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
       let verifiedAt: string | null = null;
       try {
         const v = JSON.parse(await fsp.readFile(path.join(backupDir, name, VERIFIED), 'utf8')) as { verifiedAt?: string; sha256?: string };
-        if (v.verifiedAt && v.sha256 === (header ? header.manifestSha256 : manifest.database.sha256)) verifiedAt = v.verifiedAt;
+        if (isTimestamp(v.verifiedAt) && v.sha256 === (header ? header.manifestSha256 : manifest.database.sha256)) verifiedAt = v.verifiedAt;
       } catch {
         /* not verified */
       }
@@ -787,6 +794,23 @@ export function planRetention(
   for (const day of days) keep.add(firstOfDay.get(day)!);
   if (verified[0]) keep.add(verified[0].name);
   return { keep, weekly };
+}
+
+/* ───────────────────────────── When ───────────────────────────── */
+
+/** How long after its time a night's backup is still made when that time was late in the day and was missed. */
+const LATE_HOURS = 12;
+
+/**
+ * The date whose nightly backup is due at `at`, or null. From `time` on it is today's. Before then it is still
+ * yesterday's for LATE_HOURS after its time: the job runs every few minutes, so 23:59 is often first seen tomorrow.
+ */
+export function dueNight(time: string, tz: string, at: Date): string | null {
+  const today = localDate(tz, at);
+  const now = localTime(tz, at);
+  if (now >= time) return today;
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  return 24 * 60 - minutes(time) + minutes(now) <= LATE_HOURS * 60 ? addDays(today, -1) : null;
 }
 
 /* ───────────────────────────── Restoration test ───────────────────────────── */
@@ -909,7 +933,7 @@ const settingsSchema = z
   })
   .partial()
   .strict();
-/** What the settings route takes: the settings, and the admin's PIN when backups are turned off. */
+/** What the settings route takes: the settings, and the admin's PIN when backups are turned off or fewer are kept. */
 const settingsInput = settingsSchema.extend({ parentPin: z.string().max(12).optional() });
 
 interface RunRow {
@@ -1408,13 +1432,15 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const s = settings();
     if (!s.enabled || busy()) return;
     const zone = tz();
-    const today = localDate(zone, at);
-    if (localTime(zone, at) < s.time) return;
-    const todays = (q.runsSince.all(new Date(at.getTime() - 26 * 3_600_000).toISOString()) as RunRow[]).filter(
-      (r) => r.kind === 'nightly' && localDate(zone, new Date(r.started_at)) === today,
-    );
-    const done = todays.some((r) => r.state === 'verified' || r.state === 'running');
-    const failures = todays.filter((r) => r.state === 'failed');
+    const due = dueNight(s.time, zone, at);
+    if (due === null) return;
+    // The runs for that night: on its date from the set time on, or before the set time on the day after.
+    const runs = (q.runsSince.all(new Date(at.getTime() - 26 * 3_600_000).toISOString()) as RunRow[]).filter((r) => {
+      const started = new Date(r.started_at);
+      return r.kind === 'nightly' && localDate(zone, started) === (localTime(zone, started) >= s.time ? due : addDays(due, 1));
+    });
+    const done = runs.some((r) => r.state === 'verified' || r.state === 'running');
+    const failures = runs.filter((r) => r.state === 'failed');
     const retryDue = failures.length < 3 && (!failures[0] || at.getTime() - Date.parse(failures[0].started_at) > 2 * 3_600_000);
     if (!done && retryDue) await run('nightly');
     const lastTest = q.lastTest.get() as TestRow | undefined;
@@ -1461,12 +1487,20 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const before = settings();
     const next = { ...before, ...patch };
     const turnedOff = before.enabled && !next.enabled;
-    // Turning backups off leaves the household unprotected, so it takes the admin's PIN. Nothing else here does.
-    const who = turnedOff ? app.homewickAuth.confirmParent(req, parentPin) : null;
+    const fewer = next.keepNightly < before.keepNightly || next.keepWeekly < before.keepWeekly;
+    // Turning backups off leaves the household unprotected, and keeping fewer deletes older ones, so both take the
+    // admin's PIN. Nothing else here does.
+    const who = turnedOff || fewer ? app.homewickAuth.confirmParent(req, parentPin) : null;
     q.setSetting.run('settings', JSON.stringify(next));
     app.bus.publish('settings');
     if (before.enabled !== next.enabled) recordChange(req, next.enabled ? 'backups-on' : 'backups-off', next.enabled ? 'Turned nightly backups on' : 'Turned nightly backups off');
-    if (who) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, undefined, who.id);
+    if (who && turnedOff) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, undefined, who.id);
+    if (who && fewer) {
+      const copies = (n: number, kind: string) => `${n} ${kind} ${n === 1 ? 'copy' : 'copies'}`;
+      const kept = `${copies(next.keepNightly, 'nightly')} and ${copies(next.keepWeekly, 'weekly')}`;
+      recordChange(req, 'backups-fewer-kept', `Set Homewick to keep fewer backups: ${kept}`);
+      alertAdmins('Fewer backups are now kept', `${who.name} set Homewick to keep ${kept}. Older backups are deleted after the next backup.`, `backups-fewer-${newId()}`, undefined, who.id);
+    }
     return overview();
   });
 
@@ -1537,7 +1571,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
    * folder, nothing else: no path, no upload, nothing off-site. Answers, then restarts to carry it out.
    */
   function registerRestore(): void {
-    const body = z.object({ name: z.string().max(80), parentPin: z.unknown().optional(), passphrase: z.string().max(1000).optional() }).strict();
+    const body = z.object({ name: z.string().max(80), parentPin: z.unknown().optional(), passphrase: z.string().max(1000).optional(), unprotected: z.boolean().optional() }).strict();
     app.post('/api/admin/backups/restore', { config: { admin: true } }, async (req): Promise<{ restore: BackupRestore }> => {
       const input = parse(body, req.body ?? {});
       if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? 'A restore is already under way' : busyMessage('try again when it finishes'));
@@ -1549,6 +1583,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       const found = (await scanBackups(dir)).find((b) => b.name === input.name);
       if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');
       if (found.keyId && !input.passphrase?.trim()) throw httpError(400, 'passphrase_required', 'This backup is protected. Type its passphrase or its recovery key.');
+      if (!found.keyId && input.unprotected !== true && wasProtected(db, input.name)) throw httpError(409, 'was_protected', NO_LONGER_PROTECTED);
       running = 'restore';
       let folder: string | null = null;
       try {
@@ -1561,6 +1596,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
         const check = await checkRestorable(folder ?? backup, known, app.config.dataDir, who.id, folder !== null);
         if (!check.ok) throw httpError(409, 'not_restorable', check.message);
         if (restorePending()) throw httpError(409, 'busy', 'A restore is already under way');
+        // Checking a backup takes a while: the admin's session, device and role are looked up again before staging.
+        app.homewickAuth.checkStillAllowed(req);
         const restore = stageRestore(app.config.dataDir, input.name, who, folder);
         folder = null; // the next start's now
         // Stays in the data as it is now, which a restore that fails puts back. One that works is recorded in the restored data (app.ts).

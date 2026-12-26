@@ -42,7 +42,8 @@ import Database from 'better-sqlite3';
 import { loadConfig } from './core/config.js';
 import { LEGACY_DB_FILE_NAME } from './core/datafile.js';
 import { createResetLink, RECOVERY_MINUTES, RESET_HOURS } from './core/auth.js';
-import { RestoreRefused, restoreFiles } from './core/restore-files.js';
+import { NO_LONGER_PROTECTED } from './core/backup-protection.js';
+import { forTerminal, RestoreRefused, restoreFiles } from './core/restore-files.js';
 import { listMembers, OperatorError, recoveryLink, resetDevices, type OperatorActor } from './core/operator.js';
 
 function usage(): never {
@@ -110,8 +111,8 @@ function refuse(json: boolean, err: unknown): never {
   throw err;
 }
 
-/** Read a line without showing it. From a terminal, or the first line of whatever is piped in. Null: nothing to read. */
-async function readSecret(prompt: string): Promise<string | null> {
+/** Read a line, without showing it unless `shown`. From a terminal, or the first line of whatever is piped in. Null: nothing to read. */
+async function readSecret(prompt: string, shown = false): Promise<string | null> {
   const { stdin, stdout } = process;
   stdin.setEncoding('utf8');
   if (!stdin.isTTY) {
@@ -137,8 +138,13 @@ async function readSecret(prompt: string): Promise<string | null> {
             reject(new RestoreRefused('Stopped.')); // Ctrl+C: the temporary folder is still removed
             return;
           }
-          if (c === '\u007f' || c === '\b') typed = [...typed].slice(0, -1).join('');
-          else if (c >= ' ') typed += c;
+          if (c === '\u007f' || c === '\b') {
+            if (shown && typed) stdout.write('\b \b');
+            typed = [...typed].slice(0, -1).join('');
+          } else if (c >= ' ') {
+            typed += c;
+            if (shown) stdout.write(c);
+          }
         }
       };
       stdin.on('data', onData);
@@ -157,6 +163,13 @@ async function askPassphrase(wrong: boolean): Promise<string | null> {
   return readSecret('This backup is protected. Type its passphrase or its recovery key (it is not shown): ');
 }
 
+/** A clear yes before restoring a backup that has stopped being protected. Anything else is no. */
+async function confirmUnprotected(): Promise<boolean> {
+  console.log(NO_LONGER_PROTECTED);
+  const answer = await readSecret('Type yes to restore it anyway: ', true);
+  return answer?.trim().toLowerCase() === 'yes';
+}
+
 /** Before anything opens the database: there may not be one yet, or not one that works. */
 async function restore(args: string[]): Promise<void> {
   const opts = options(args);
@@ -166,15 +179,21 @@ async function restore(args: string[]): Promise<void> {
     console.error('A Homewick Cloud household is restored from Settings → Backups.');
     process.exit(1);
   }
-  console.log(`Checking ${opts.text} before restoring it into ${config.dataDir} ...`);
+  console.log(`Checking ${forTerminal(opts.text)} before restoring it into ${config.dataDir} ...`);
   try {
-    const done = await restoreFiles({ source: opts.text, dataDir: config.dataDir, ignoreManifest: opts.flags.has('ignore-manifest'), allowDowngrade: config.allowDowngrade, askPassphrase });
-    for (const w of done.warnings) console.log(`Note: ${w}`);
+    const done = await restoreFiles({ source: opts.text, dataDir: config.dataDir, ignoreManifest: opts.flags.has('ignore-manifest'), allowDowngrade: config.allowDowngrade, askPassphrase, confirmUnprotected });
+    for (const w of done.warnings) console.log(`Note: ${forTerminal(w)}`);
     console.log(`Restored. Family members: ${done.members}. Photos: ${done.photos}.`);
+    console.log(`Everyone was signed out.${done.accessKept ? ' PINs, roles, trusted devices, wall displays and invites are as they were just before this restore, and sharing and consents switched off since the backup stay off.' : ''}`);
+    if (done.wentBack) console.log('This is data an earlier restore put aside, so it has its own people, PINs, roles and trusted devices again. Check Settings → Trusted devices and Settings → Family, and that your calendar links are the ones you expect.');
     if (done.kept) console.log(`The data it replaced is in ${done.kept}. Delete that folder once Homewick is running and looks right.`);
   } catch (err) {
-    if (!(err instanceof RestoreRefused)) throw err;
-    console.error(`${err.message}\nNothing was restored, and your data is as it was.`);
+    if (!(err instanceof RestoreRefused)) {
+      // Such an error can name a file in the backup too.
+      console.error(`The restore stopped: ${forTerminal(String((err as Error)?.message ?? err))}`);
+      process.exit(1);
+    }
+    console.error(`${forTerminal(err.message)}\nNothing was restored, and your data is as it was.`);
     process.exit(1);
   }
 }

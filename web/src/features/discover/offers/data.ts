@@ -17,8 +17,9 @@ import type {
   OfferPriceCheckInput,
   OfferQuery,
 } from '@homewick/shared';
-import { api, qs } from '../../../lib/api';
+import { api, ApiRequestError, qs } from '../../../lib/api';
 import { toastError } from '../../../ui';
+import { pathId } from '../../../lib/apiPath';
 
 /* Every key starts with the realtime Topic ('discover'), so a change anywhere refreshes these. */
 
@@ -53,7 +54,12 @@ export function useOffers(q: OfferQuery, enabled = true) {
 export function useOffer(id: ID | null) {
   return useQuery({
     queryKey: ['discover', 'offer', id],
-    queryFn: () => api.get<Offer>(`/api/discover/offers/${id}`),
+    queryFn: async () => {
+      const offer = await api.get<Offer>(`/api/discover/offers/${pathId(id)}`);
+      // Only the offer that was asked for is shown.
+      if (offer?.id !== id) throw new ApiRequestError(404, 'not_found', 'Not found');
+      return offer;
+    },
     enabled: !!id,
     staleTime: 30_000,
   });
@@ -81,13 +87,13 @@ export function useOfferActions() {
   const done = () => qc.invalidateQueries({ queryKey: ['discover'] });
   const opts = { onSuccess: done, onError: toastError };
   return {
-    mark: useMutation({ mutationFn: (v: { id: ID; saved?: boolean; hidden?: boolean }) => api.post<Offer>(`/api/discover/offers/${v.id}/mark`, { saved: v.saved, hidden: v.hidden }), ...opts }),
-    confirm: useMutation({ mutationFn: (id: ID) => api.post<Offer>(`/api/discover/offers/${id}/confirm`), ...opts }),
+    mark: useMutation({ mutationFn: (v: { id: ID; saved?: boolean; hidden?: boolean }) => api.post<Offer>(`/api/discover/offers/${pathId(v.id)}/mark`, { saved: v.saved, hidden: v.hidden }), ...opts }),
+    confirm: useMutation({ mutationFn: (id: ID) => api.post<Offer>(`/api/discover/offers/${pathId(id)}/confirm`), ...opts }),
     create: useMutation({ mutationFn: (input: OfferInput) => api.post<Offer>('/api/discover/offers', input), ...opts }),
-    update: useMutation({ mutationFn: (v: { id: ID; input: Partial<OfferInput> }) => api.patch<Offer>(`/api/discover/offers/${v.id}`, v.input), ...opts }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/offers/${id}`), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: ID; input: Partial<OfferInput> }) => api.patch<Offer>(`/api/discover/offers/${pathId(v.id)}`, v.input), ...opts }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/offers/${pathId(id)}`), ...opts }),
     addPrice: useMutation({ mutationFn: (input: OfferPriceCheckInput) => api.post<OfferPriceCheck>('/api/discover/offers/prices', input), ...opts }),
-    removePrice: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/offers/prices/${id}`), ...opts }),
+    removePrice: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/offers/prices/${pathId(id)}`), ...opts }),
     readEmail: useMutation({ mutationFn: (text: string) => api.post<OfferDraft>('/api/discover/offers/import/email', { text }), onError: toastError }),
     readLink: useMutation({ mutationFn: (url: string) => api.post<OfferLinkImportResult>('/api/discover/offers/import/link', { url }), onError: toastError }),
   };
@@ -98,8 +104,8 @@ export function useMembershipActions() {
   const opts = { onSuccess: () => qc.invalidateQueries({ queryKey: ['discover'] }), onError: toastError };
   return {
     create: useMutation({ mutationFn: (input: MembershipInput) => api.post<Membership>('/api/discover/memberships', input), ...opts }),
-    update: useMutation({ mutationFn: (v: { id: ID; input: Partial<MembershipInput> }) => api.patch<Membership>(`/api/discover/memberships/${v.id}`, v.input), ...opts }),
-    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/memberships/${id}`), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: ID; input: Partial<MembershipInput> }) => api.patch<Membership>(`/api/discover/memberships/${pathId(v.id)}`, v.input), ...opts }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/discover/memberships/${pathId(id)}`), ...opts }),
     prefs: useMutation({ mutationFn: (input: OfferPrefsInput) => api.put<OfferPrefs>('/api/discover/offers/prefs', input), ...opts }),
   };
 }

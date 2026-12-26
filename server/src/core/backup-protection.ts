@@ -177,11 +177,58 @@ export function saveProtection(db: Database.Database, protection: Protection | n
   }
 }
 
+/* ───────────────────────────── Which backups were protected ───────────────────────────── */
+
+/** The `backup_settings` key with the names of the backups this household has made protected. */
+const PROTECTED_NAMES_KEY = 'protected-backups';
+const PROTECTED_NAMES_KEEP = 1000;
+
+export function protectedNames(db: Database.Database): string[] {
+  try {
+    const row = db.prepare('SELECT value FROM backup_settings WHERE key = ?').get(PROTECTED_NAMES_KEY) as { value: string } | undefined;
+    const names = JSON.parse(row?.value ?? '[]') as unknown;
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
+  } catch {
+    return []; // no such table (before 0.3), or nothing readable
+  }
+}
+
+export function noteProtected(db: Database.Database, names: string[]): void {
+  const all = [...new Set([...protectedNames(db), ...names])].sort((a, b) => a.slice(-17).localeCompare(b.slice(-17)));
+  db.prepare('INSERT INTO backup_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(
+    PROTECTED_NAMES_KEY,
+    JSON.stringify(all.slice(-PROTECTED_NAMES_KEEP)),
+  );
+}
+
+/**
+ * Did this household make the backup of this name protected? From the names it noted, and for one made before names
+ * were noted, from a run recorded since the passphrase in use now was set.
+ */
+export function wasProtected(db: Database.Database, name: string): boolean {
+  if (protectedNames(db).includes(name)) return true;
+  try {
+    const since = readProtection(db)?.since;
+    return since !== undefined && db.prepare("SELECT 1 FROM backup_runs WHERE name = ? AND state = 'verified' AND started_at >= ?").get(name, since) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** What to say before restoring a backup that was made protected and no longer is. */
+export const NO_LONGER_PROTECTED =
+  'Homewick made this backup protected with a passphrase, but the copy in the backup folder is not protected. ' +
+  'It may have been replaced. Restore it only if you know why it changed.';
+
 /* ───────────────────────────── The header ───────────────────────────── */
 
 export const PROTECTED_FILE = 'protected.json';
 /** Added to the name of every encrypted file. */
 export const ENC = '.enc';
+
+/** A date and time as Homewick writes them. Anything else in a backup's folder is not taken for one. */
+export const isTimestamp = (s: unknown): s is string => timestamp.safeParse(s).success;
+const timestamp = z.iso.datetime({ offset: true });
 
 const headerSchema = z.object({
   format: z.literal('homewick-protected-backup'),
@@ -189,7 +236,7 @@ const headerSchema = z.object({
   name: z.string(),
   kind: z.enum(['nightly', 'manual', 'pre-upgrade']),
   label: z.string().optional(),
-  createdAt: z.string(),
+  createdAt: timestamp,
   appVersion: z.string(),
   totals: z.object({ files: z.number(), bytes: z.number(), copiedBytes: z.number() }),
   keyId: z.string().min(1),

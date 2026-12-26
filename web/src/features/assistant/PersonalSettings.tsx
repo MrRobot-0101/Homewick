@@ -8,6 +8,7 @@ import { Button, Card, Field, IconButton, SectionTitle, SegmentedControl, Switch
 import { assistantKeys } from './data';
 import { MyDietarySharing } from './DietarySharing';
 import { useAuth } from '../../lib/auth';
+import { pathId } from '../../lib/apiPath';
 
 const personalKey = ['assistant', 'personal'] as const;
 const memoryKey = ['assistant', 'memory'] as const;
@@ -20,7 +21,9 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
     queryFn: () => api.get<EmberPersonal>('/api/assistant/personal'),
   });
   const save = useMutation({
-    mutationFn: (next: EmberPersonal) => api.put<EmberPersonal>('/api/assistant/personal', next),
+    // Only what changed is sent, one save at a time, so quick changes never undo each other.
+    scope: { id: 'ember-personal' },
+    mutationFn: (patch: Partial<EmberPersonal>) => api.put<EmberPersonal>('/api/assistant/personal', patch),
     onSuccess: (saved) => {
       qc.setQueryData(personalKey, saved);
       void qc.invalidateQueries({ queryKey: assistantKeys.status });
@@ -32,11 +35,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
   const [name, setName] = useState('');
   useEffect(() => setName(p?.displayName ?? ''), [p?.displayName]);
   if (!p) return null;
-  const set = (patch: Partial<EmberPersonal>) =>
-    save.mutate({
-      ...(qc.getQueryData<EmberPersonal>(personalKey) ?? p),
-      ...patch,
-    });
+  const set = (patch: Partial<EmberPersonal>) => save.mutate(patch);
   const child = status.child;
 
   return (
@@ -114,7 +113,7 @@ function MemoryList() {
   });
   const refresh = () => qc.invalidateQueries({ queryKey: memoryKey });
   const remove = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/assistant/memory/${encodeURIComponent(id)}`),
+    mutationFn: (id: string) => api.delete(`/api/assistant/memory/${pathId(id)}`),
     onSuccess: refresh,
     onError: toastError,
   });
@@ -127,7 +126,7 @@ function MemoryList() {
     onError: toastError,
   });
   const edit = useMutation({
-    mutationFn: ({ id, text }: { id: string; text: string }) => api.put(`/api/assistant/memory/${encodeURIComponent(id)}`, { text }),
+    mutationFn: ({ id, text }: { id: string; text: string }) => api.put(`/api/assistant/memory/${pathId(id)}`, { text }),
     onSuccess: refresh,
     onError: toastError,
   });

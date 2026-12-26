@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@homewick/shared';
-import type { EmberUsageSummary } from '@homewick/shared';
+import type { AppNotification, EmberUsageSummary } from '@homewick/shared';
+import { getRuntime } from '../notifications/index.js';
 import { setOutboundTransport } from '../../core/outbound.js';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { assistantState } from './state.js';
@@ -57,6 +58,75 @@ describe('Settings → Ember AI', () => {
 
     const log = (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body;
     expect(log.some((a) => a.kind === 'settings' && a.summary.includes('currency'))).toBe(true);
+  });
+
+  it('takes only the settings that changed and leaves the rest as they are', async () => {
+    const put = (url: string, payload: object) => t.api<any>('PUT', url, payload);
+    expect((await put('/api/admin/ember/config', { tools: { money: true } })).status).toBe(200);
+    expect((await put('/api/admin/ember/config', { privacy: { allowCloud: false } })).status).toBe(200);
+    expect((await put('/api/admin/ember/config', { enabled: false })).status).toBe(200);
+    expect((await put('/api/admin/ember/config', { tools: { smarthome: true } })).status).toBe(200);
+    const { config } = await state();
+    expect(config).toMatchObject({ enabled: false, tools: { money: true, smarthome: true, disabled: [] }, privacy: { allowCloud: false, memory: true, retentionDays: 90 } });
+
+    expect((await put('/api/admin/ember/safety', { childRestricted: ['gambling'] })).body).toEqual({ childRestricted: ['gambling'], householdRestricted: [] });
+    expect((await put('/api/admin/ember/safety', { householdRestricted: ['violence'] })).body).toEqual({ childRestricted: ['gambling'], householdRestricted: ['violence'] });
+
+    await put('/api/admin/ember/config', { enabled: true });
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const url = `/api/admin/ember/members/${sam.member.id}`;
+    // Limits alone do not say whether they may use Ember: that stays as it was, following the household or switched off.
+    expect((await put(url, { localOnly: true })).body).toMatchObject({ enabled: true, localOnly: true });
+    await put(url, { enabled: false });
+    expect((await put(url, { groups: ['lists'] })).body).toMatchObject({ enabled: false, localOnly: true, groups: ['lists'] });
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    expect((await put(`/api/admin/ember/members/${mia.member.id}`, { dailyMessages: 5 })).body).toMatchObject({ enabled: false, approvedBy: null });
+
+    const own = (payload: object) => t.app.inject({ method: 'PUT', url: '/api/assistant/personal', headers: { cookie: t.cookie }, payload });
+    expect((await own({ localOnly: true })).statusCode).toBe(200);
+    expect((await own({ length: 'short' })).json()).toMatchObject({ localOnly: true, length: 'short', memory: true, displayName: 'Ember' });
+    expect((await own({ length: 'long' })).statusCode).toBe(400);
+  });
+
+  it('asks for the PIN to keep chats for less time, records it and tells the other admins', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'admin' });
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const keep = async (retentionDays: number | null, parentPin?: string) => {
+      const config = (await state()).config;
+      return t.api<EmberConfig & { error?: string }>('PUT', '/api/admin/ember/config', { ...config, privacy: { ...config.privacy, retentionDays }, ...(parentPin ? { parentPin } : {}) });
+    };
+    const kept = async () => (await state()).config.privacy.retentionDays;
+    const notes = async (cookie: string) => {
+      await getRuntime(t.app).idle();
+      const list = (await t.app.inject({ method: 'GET', url: '/api/notifications', headers: { cookie } })).json() as AppNotification[];
+      return list.filter((n) => n.title.startsWith('Ember chats'));
+    };
+
+    // Longer, and the same again, need no PIN.
+    expect((await keep(365)).status).toBe(200);
+    expect((await keep(null)).status).toBe(200);
+    expect((await keep(null)).status).toBe(200);
+
+    const refused = await keep(1);
+    expect([refused.status, refused.body.error]).toEqual([403, 'parent_pin_required']);
+    expect((await keep(1, '0000')).status).not.toBe(200);
+    expect(await kept()).toBeNull();
+    expect(await notes(jo.cookie)).toEqual([]);
+
+    expect((await keep(30, TEST_PIN)).status).toBe(200);
+    expect(await kept()).toBe(30);
+    expect((await state()).config).not.toHaveProperty('parentPin');
+    expect((await keep(7)).status).toBe(403);
+
+    const told = await notes(jo.cookie);
+    expect(told).toHaveLength(1);
+    expect(told[0].body).toContain('30 days (before: until deleted)');
+    expect(await notes(t.cookie)).toEqual([]);
+    expect(await notes(sam.cookie)).toEqual([]);
+    const log = JSON.stringify((await t.api('GET', '/api/activity')).body);
+    expect(log).toContain('Set Ember to keep chats for 30 days instead of until deleted');
+    expect(log).not.toContain(TEST_PIN);
+    expect(assistantState(t.app).ember.activity().map((a) => a.summary)).toContain('Ember chats are now kept for 30 days (before: until deleted)');
   });
 
   it('switching Ember off for the household hides it from everyone', async () => {

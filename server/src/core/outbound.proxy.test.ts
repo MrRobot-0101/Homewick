@@ -63,4 +63,44 @@ describe('the maps proxy path in the outbound helper', () => {
       proxy.close();
     }
   });
+
+  /** A proxy whose far end answers with this, in the clear: TLS is stood in for, as no test certificate is trusted. */
+  async function throughProxy(status: string, run: (proxy: string) => Promise<void>): Promise<void> {
+    const http = await import('node:http');
+    const tls = (await import('node:tls')).default;
+    const { vi } = await import('vitest');
+    const plain = vi.spyOn(tls, 'connect').mockImplementation(((opts: { socket: import('node:net').Socket }) => opts.socket) as never);
+    const proxy = http.createServer();
+    proxy.on('connect', (_req, socket) => {
+      socket.on('error', () => undefined);
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      socket.once('data', () => socket.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\n\r\n`));
+    });
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r));
+    try {
+      await run(`http://127.0.0.1:${(proxy.address() as { port: number }).port}`);
+    } finally {
+      plain.mockRestore();
+      proxy.close();
+    }
+  }
+
+  it('an answer through the tunnel with a status that can’t be used is a failed request', async () => {
+    const { outboundRequest } = await import('./outbound.js');
+    for (const status of ['999 High', '099 Low', '101 Switching Protocols\r\nUpgrade: h2c\r\nConnection: upgrade']) {
+      await throughProxy(status, async (proxy) => {
+        await expect(outboundRequest(new URL('https://calendar.example.com/x'), { proxy, signal: AbortSignal.timeout(3_000) })).rejects.toThrow(/can't be used/);
+      });
+    }
+  });
+
+  it('fails the request, and only that, when it can’t be written or its time had already run out', async () => {
+    const { outboundRequest } = await import('./outbound.js');
+    await throughProxy('200 OK', async (proxy) => {
+      const url = new URL('https://calendar.example.com/x');
+      await expect(outboundRequest(url, { proxy, headers: { 'x-note': 'two\nlines' } })).rejects.toThrow(/Invalid character/);
+      await expect(outboundRequest(url, { proxy, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+  });
 });

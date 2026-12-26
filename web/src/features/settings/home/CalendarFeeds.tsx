@@ -10,6 +10,7 @@ import { AvatarStack, Button, EmptyState, Field, IconButton, LoadingBlock, Membe
 import { SettingsSection } from '../SettingsSection';
 import { Group, Meta, Panel, QueryError, ReadOnlyNote } from './parts';
 import { plural, relativeTime } from './util';
+import { pathId } from '../../../lib/apiPath';
 
 const FEEDS_KEY = ['feeds', 'list'] as const;
 
@@ -52,7 +53,7 @@ export function CalendarFeeds() {
   };
 
   const sync = useMutation({
-    mutationFn: (id: ID) => api.post<CalendarFeed>(`/api/calendar/feeds/${id}/sync`),
+    mutationFn: (id: ID) => api.post<CalendarFeed>(`/api/calendar/feeds/${pathId(id)}/sync`),
     onMutate: (id) => setSyncing((s) => new Set(s).add(id)),
     onSuccess: (feed) => {
       qc.setQueryData<CalendarFeed[]>(FEEDS_KEY, (old) => old?.map((f) => (f.id === feed.id ? feed : f)));
@@ -71,7 +72,7 @@ export function CalendarFeeds() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: ID) => api.delete(`/api/calendar/feeds/${id}`),
+    mutationFn: (id: ID) => api.delete(`/api/calendar/feeds/${pathId(id)}`),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: FEEDS_KEY });
       const previous = qc.getQueryData<CalendarFeed[]>(FEEDS_KEY);
@@ -211,7 +212,7 @@ function FeedModal({ feed, categories, onClose, onSaved }: { feed: CalendarFeed 
   const urlError = !url.trim() ? 'Paste the calendar link' : !cleanUrl ? "Should start with https:// or webcal://" : null;
 
   const save = useMutation({
-    mutationFn: (input: CalendarFeedInput) => (feed ? api.patch<CalendarFeed>(`/api/calendar/feeds/${feed.id}`, input) : api.post<CalendarFeed>('/api/calendar/feeds', input)),
+    mutationFn: (input: CalendarFeedInput) => (feed ? api.patch<CalendarFeed>(`/api/calendar/feeds/${pathId(feed.id)}`, input) : api.post<CalendarFeed>('/api/calendar/feeds', input)),
     onSuccess: (saved) => {
       onSaved();
       if (saved?.lastError) toast(`Saved, but Homewick couldn't read it yet: ${saved.lastError}`, 'error');

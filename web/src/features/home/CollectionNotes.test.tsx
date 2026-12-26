@@ -17,6 +17,10 @@ describe('CollectionNotes', () => {
     expect(renderToStaticMarkup(<CollectionNotes notes={[bank]} />)).not.toContain('<a ');
     expect(renderToStaticMarkup(<CollectionNotes notes={[moved]} links={false} />)).not.toContain('<a ');
   });
+  it('links only to an ordinary web address', () => {
+    const html = renderToStaticMarkup(<CollectionNotes notes={[{ ...moved, url: 'data:text/html,hello' }]} />);
+    expect(html).not.toContain('<a ');
+  });
   it('renders nothing without notes', () => {
     expect(renderToStaticMarkup(<CollectionNotes notes={undefined} />)).toBe('');
     expect(renderToStaticMarkup(<CollectionNotes notes={[]} />)).toBe('');

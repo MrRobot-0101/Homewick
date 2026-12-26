@@ -54,13 +54,25 @@ export function ideaHistory(app: FastifyInstance) {
     const role = (db.prepare('SELECT role FROM members WHERE id = ?').get(member) as { role: string } | undefined)?.role;
     return role === 'child' && !db.prepare('SELECT 1 FROM discover_child_learning WHERE member_id = ?').get(member);
   }
-  /** Everything learned about one person, removed now: taps, signals, topics and place marks (never "never suggest again"). */
+  /**
+   * Everything learned about one person, removed now: taps, signals, topics and place marks (never "never suggest
+   * again"). What was recorded while they were a grown-up stays. Topics carry no date, so they stay only for someone
+   * who was a grown-up from the start.
+   */
   const forget = db.transaction((member: string) => {
-    db.prepare('DELETE FROM discover_idea_taps WHERE member_id = ?').run(member);
-    db.prepare('DELETE FROM planner_signals WHERE member_id = ?').run(member);
-    db.prepare('DELETE FROM planner_taste_topics WHERE member_id = ?').run(member);
-    db.prepare("DELETE FROM planner_place_marks WHERE member_id = ? AND mark <> 'never'").run(member);
-    db.prepare('DELETE FROM planner_proactive WHERE member_id = ?').run(member);
+    const until = (db.prepare('SELECT until FROM discover_kept_private WHERE member_id = ?').get(member) as { until: string } | undefined)?.until;
+    const times = [...(app.services.members?.grownUpTimes?.(member) ?? []), ...(until ? [{ since: '', until }] : [])];
+    const day = (at: string) => localDate(app.settings.get().timezone, new Date(at));
+    // By day, for someone who was a child first, only the days wholly inside a grown-up time: not the two it changed on.
+    const days = times.map((t) => (t.since ? [day(t.since), day(t.until)] : ['', addDays(day(t.until), 1)]));
+    const keptDays = days.map(() => ' AND NOT (day > ? AND day < ?)').join('');
+    const keptTimes = times.map(() => ' AND NOT (created_at >= ? AND created_at <= ?)').join('');
+    const moments = times.flatMap((t) => [t.since, t.until]);
+    db.prepare(`DELETE FROM discover_idea_taps WHERE member_id = ?${keptDays}`).run(member, ...days.flat());
+    db.prepare(`DELETE FROM planner_signals WHERE member_id = ?${keptDays}`).run(member, ...days.flat());
+    if (!times.some((t) => t.since === '')) db.prepare('DELETE FROM planner_taste_topics WHERE member_id = ?').run(member);
+    db.prepare(`DELETE FROM planner_place_marks WHERE member_id = ? AND mark <> 'never'${keptTimes}`).run(member, ...moments);
+    db.prepare(`DELETE FROM planner_proactive WHERE member_id = ?${keptTimes}`).run(member, ...moments);
   });
   function enabled(member: string) {
     if (app.config.demo || householdOff() || locked(member)) return false;
@@ -76,7 +88,11 @@ export function ideaHistory(app: FastifyInstance) {
   return {
     enabled,
     locked,
-    /** An admin's switch for one child. Off (the default) also removes what was learned about them. */
+    roleChanged(member: string, from: string, to: string) {
+      // Everything learned so far is from a grown-up time only for someone who was a grown-up from the start.
+      if (from !== 'child' && to === 'child' && app.services.members?.grownUpTimes?.(member).some((t) => t.since === '')) db.prepare('INSERT OR REPLACE INTO discover_kept_private (member_id, until) VALUES (?, ?)').run(member, new Date().toISOString());
+    },
+    /** An admin's switch for one child. Off (the default) also removes what was learned about them (see `forget`). */
     setChildLearning(child: string, on: boolean, by: string | null) {
       if (app.config.demo) return;
       if (on) db.prepare('INSERT OR IGNORE INTO discover_child_learning (member_id, enabled_by, enabled_at) VALUES (?, ?, ?)').run(child, by, new Date().toISOString());

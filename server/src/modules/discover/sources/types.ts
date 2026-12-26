@@ -208,7 +208,8 @@ export interface IngestMeta {
   exact?: boolean;
 }
 
-export type Ingest<TItem = unknown> = (items: TItem[], meta: IngestMeta) => IngestResult;
+/** May take its time: the runner waits, and runs nothing else from any source until it is done. */
+export type Ingest<TItem = unknown> = (items: TItem[], meta: IngestMeta) => IngestResult | Promise<IngestResult>;
 
 /* ──────────────────────────── The events item ─────────────────────────── */
 

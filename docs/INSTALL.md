@@ -419,7 +419,8 @@ router.
      calendar app subscribes to. The long secret in the address is its
      protection.
    - `api/gcal/callback` — where Google returns after someone connects their
-     Google Calendar.
+     Google Calendar. Connecting has to finish in the same browser where they
+     pressed **Connect**.
    - `manifest.webmanifest` and `icons/*` — the app's name and icons, which
      Chrome reads when you choose *Install*. Neither holds anything private.
      Without them Chrome may show a plain letter for an icon and say *This app
@@ -555,7 +556,8 @@ Backups**, their choices win):
 Backups**. By hand: a backup folder has the same layout as the data folder, so
 restoring is: stop Homewick, run its restore command on the backup, give the
 files to the user Homewick runs as, and start Homewick. The command checks the
-backup before it changes anything and keeps the data it replaces. Homewick
+backup before it changes anything, keeps the data it replaces and signs everyone
+out. Homewick
 applies any newer database updates as it starts. The exact commands for Docker and for the
 Node.js route are in
 [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
@@ -617,7 +619,7 @@ To see that it worked: **Settings → About Homewick** shows the version, and **
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.15`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.16`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 **`latest` is always the newest stable release.** It only moves when a stable release is published, and never
@@ -698,6 +700,10 @@ first, and asks for the passphrase or recovery key if the backup is protected. I
 stop here: your data has not changed. (On 0.9.9 or
 earlier there is no such command: see [What the restore command does](BACKUP.md#what-the-restore-command-does).)
 
+The restore signs everyone out. Phones, computers and wall displays stay trusted as they are now: people sign
+in again with their PIN, and wall displays come back by themselves. See
+[Afterwards](BACKUP.md#afterwards).
+
 **3. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it), and
 start it on the restored data:
 
@@ -716,9 +722,7 @@ before step 3: `docker compose run --rm --no-deps --user root homewick mv /data/
 restore has also moved the old `hearth.db` and `database-migration.json` aside, so when
 you update again the restored `hearth.db` is copied afresh. If your `.env` uses the newer names
 (`HOMEWICK_TRUST_PROXY`, `HOMEWICK_SETUP_TOKEN`, …), add the `HEARTH_` line for each with the same value
-before starting the older release: both names may be set as long as they agree. Phones and displays signed in
-before the update stay signed in on the older release; anyone who signed in for the first time after updating
-signs in again. A `compose.yaml` from 0.8.7
+before starting the older release: both names may be set as long as they agree. A `compose.yaml` from 0.8.7
 works with older images too.
 
 **Always restore, never just pin.** From 0.5 on, Homewick refuses to start on data that a newer version has

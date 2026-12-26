@@ -18,7 +18,7 @@ import type {
   MoneyUpcomingPayments,
   RunningCosts,
 } from '@homewick/shared';
-import { badRequest } from '../../core/util.js';
+import { isCalendarDay, badRequest } from '../../core/util.js';
 import { baseFor, type Budget } from './budget.js';
 import {
   inTrial,
@@ -39,7 +39,7 @@ import {
   type PrivateReach,
 } from './engine.js';
 import type { Goals } from './goals.js';
-import { addDays, addToMonth, daysBetween, FREQUENCY_WORDS, gbp, isRealDate, monthEnd, monthOf, monthStart, monthlyPence, occurrences, toPence, toPounds, yearlyPence } from './maths.js';
+import { addDays, addToMonth, daysBetween, FREQUENCY_WORDS, gbp, monthEnd, monthOf, monthStart, monthlyPence, occurrences, toPence, toPounds, yearlyPence } from './maths.js';
 import type { CategoryRow } from './store.js';
 
 /** A payment this size or more (in pence), or any yearly one, is "big": it gets a reminder and a highlight. */
@@ -246,7 +246,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
   }
 
   function subscriptions(viewer?: Viewer): MoneySubscriptionsView {
-    const list = engine.all();
+    const list = engine.all().filter((c) => visibleTo(c.privateTo, viewer));
     const items = list
       .filter((c) => c.subscription && isCounted(c) && c.frequency !== 'one-off' && visibleTo(c.privateTo, viewer))
       .map((c) => engine.view(c, list))
@@ -265,7 +265,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
 
   function contracts(viewer?: Viewer): MoneyContractsView {
     const today = engine.today();
-    const list = engine.all();
+    const list = engine.all().filter((c) => visibleTo(c.privateTo, viewer));
     const tracked = list.filter((c) => (c.kind === 'payment' || c.kind === 'renewal') && isCounted(c) && visibleTo(c.privateTo, viewer));
     /** What needs a look first: the nearest of a price change, a notice deadline or a contract end still ahead. */
     const urgency = (c: Cmt): string => {
@@ -721,9 +721,9 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
   app.get('/api/money/calendar', { config: { adult: true } }, async (req): Promise<MoneyCalendarItem[]> => {
     const q = req.query as { from?: string; to?: string };
     const from = q.from ?? engine.today();
-    if (!isRealDate(from)) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
+    if (!isCalendarDay(from)) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
     const to = q.to ?? addDays(from, 42);
-    if (!isRealDate(to) || to < from) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
+    if (!isCalendarDay(to) || to < from) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
     if (daysBetween(from, to) > 400) throw badRequest('That range is too long');
     return calendar(from, to, viewerOf(req));
   });

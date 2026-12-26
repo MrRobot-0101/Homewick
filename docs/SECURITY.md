@@ -30,6 +30,7 @@ by the server on every request; the app only explains it.
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
 | Switch nightly backups off, restore a backup, set or remove the backup passphrase, or let a wall display show more areas | yes, with PIN | no | no | no |
+| Keep fewer backups, or keep Ember chats, deleted things or the activity log for less time | yes, with PIN | no | no | no |
 | Disconnect Home Assistant | yes; with PIN if its set-up is deleted too | no | no | no |
 | Add, change or remove the AI service Ember uses | yes | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
@@ -47,7 +48,8 @@ backup from Settings, the areas a wall display may show,
 the Home Assistant connection being removed and the AI service are recorded in
 the activity log (admins only), with who made them. Keys and tokens are never
 recorded. When nightly backups are switched off, the other admins also get a
-notification.
+notification. Keeping fewer backups, or keeping Ember chats, deleted things or
+the activity log for less time, is recorded too, and the other admins are told.
 
 Only admins approve devices. A grown-up who is not an admin cannot, even with an
 admin's PIN; an admin can make them an admin (Settings → Family, with the
@@ -68,7 +70,11 @@ away.
   six-digit PIN in twelve, most of them nobody's date. The obvious-date rule
   rules out under 0.5% of six-digit PINs.
 - Children: optional unless the household requires them; 4 to 12 digits; a
-  parent chooses.
+  parent chooses. Where they are required, a child without one is signed out and
+  needs a PIN or a sign-in link from an admin.
+- A grown-up who is made a child, after a week or more as a grown-up or after
+  signing in or setting a PIN as one, still chooses their own PIN: an admin sends
+  a reset link rather than setting or removing it.
 - Stored as scrypt (N = 2^14, r = 8, p = 1) with a random 16-byte salt per PIN.
   The PIN itself is never stored, logged or shown, including in the activity
   log. Nobody, including an admin, can see anyone's PIN.
@@ -87,6 +93,7 @@ database, so restarting the server forgets nothing.
 | Asking from a device nobody has approved (name and PIN) | 5 wrong per connection in an hour, 5 per person | paused 15 minutes, doubling, up to a day |
 | … across every connection | 120 wrong in an hour | that way in is paused for 5 minutes (it does not grow) |
 | Typing pairing codes | 5 wrong per parent session | paused 5 minutes |
+| One invite link, from a device nobody has approved | 5 wrong in all | the link stops working |
 | Wrong setup codes on a new household | 10 per connection in an hour, 100 overall | refused for the rest of the hour |
 
 This applies to signing in, step-up on a wall display, and confirming a
@@ -197,9 +204,21 @@ never sent to the browser.
 
 Removing a device takes effect on its next request: its credential and every
 session on it are deleted, its live updates are cut off, and its push
-notifications stop. Removing a person signs them out everywhere but leaves the
-devices they used trusted, since others use them too; removing a device keeps
-everyone's information.
+notifications stop. Removing a device keeps everyone's information.
+
+Removing a person signs them out everywhere. A phone or computer they asked to
+add, or signed in on, is no longer trusted, unless a grown-up or a child with a
+PIN uses it too. A child without a PIN does not count. A phone they added with a
+code that only such children use stays trusted. Homewick names the devices that
+are still trusted. Wall displays stay on, and the other admins are told to check
+any that the person set up.
+
+Anyone signing out can tick **Forget this device too**, and **Forget them too**
+when signing out their other devices. A forgotten device has to be approved
+again. Forgetting someone else's device, or one that someone else uses as well,
+takes an admin and their PIN, unless it is the one in your hand. The only device an admin can approve others
+from cannot be forgotten. A device that is signed out but not forgotten stays
+trusted, so a child with no PIN can still sign in on it.
 
 Two admins answering the same request at the same moment: exactly one answer
 counts (the database update only applies to a request still pending), and the
@@ -276,6 +295,12 @@ If a parent forgets their PIN, another admin sends them a **PIN reset link**
 (Settings → Family, with the admin's PIN). It works once, for 24 hours. Opened
 on a device that is not trusted, it still needs an admin's approval.
 
+Invite and PIN reset links stop working if the admin who made them is removed or
+stops being an admin. A change of PIN ends unused reset links for that person,
+and a request to trust a device made with the old PIN or link has to be made
+again. Giving more rights to someone with no PIN signs them out and ends their
+links and waiting requests.
+
 If no admin can use any trusted device (lost phones, forgotten PIN), whoever
 runs the server makes a **recovery link** from its command line:
 
@@ -306,8 +331,9 @@ node --import tsx src/cli.ts members --json
 ```
 
 `reset-devices` marks every approved phone, computer and (unless kept) wall
-display as removed, ends every waiting request and deletes every session, in
-one transaction. Everyone, admins included, has to be let in again: make a
+display as removed, ends every waiting request and every unused invite, PIN
+reset and recovery link, and deletes every session, in one transaction.
+Everyone, admins included, has to be let in again: after running it, make a
 recovery link for an admin, who then approves everyone else's devices. Both
 commands leave a line in the household's activity log (admins only) saying what
 was done and by whom ("Homewick Cloud support" when the Cloud runs them); the
@@ -318,10 +344,13 @@ set there. Open it in the browser (or the Homewick app) you will use
 afterwards. Copy and paste it into that browser, rather than tapping it in a
 chat or email app that opens its own browser.
 
-Restoring a backup: the backup holds the household's trusted devices, so at the
-same address they carry on. At a new address browsers have no cookie for it,
-so make a recovery link for an admin there; they then approve everyone else's
-devices.
+Restoring a backup signs everyone out. Over the household you are running,
+trusted devices, PINs, roles and invites stay as they are now. On a new install,
+or where there is nothing to compare with, they come from the backup; unused invite links stop working and the family
+calendar gets a new address. At the same address trusted devices carry on. At a
+new address browsers have no cookie for it, so make a recovery link for an admin
+there; they then approve everyone else's devices. See
+[BACKUP.md](BACKUP.md#afterwards).
 
 Restoring is done on the server (docs/BACKUP.md). It can also be done from
 **Settings → Backups** if whoever runs the server switches that on
@@ -330,7 +359,8 @@ wall display, confirms with their PIN. It takes only the backups Homewick made
 itself, by name. Nothing can be uploaded. A protected backup also needs its passphrase
 or recovery key, which is never stored. It allows three a day, and keeps
 everyone's PIN and role, the trusted devices and the wall displays as they are now.
-Someone removed from the household since the backup comes back without a PIN.
+Sharing and consents switched off since the backup stay off. Someone removed from
+the household since the backup comes back without a PIN, and is not an admin.
 
 Losing a backup: a backup holds everything, including keys and scrambled PINs
 that can be guessed offline, unless an admin has set a passphrase for backups
@@ -461,6 +491,8 @@ bytes (192 bits) from the system's secure random source, compared in constant
 time, and never written to the server's log (the address is logged as
 `/ical/[secret]`).
 
+- The family calendar address and Discover's household links are **replaced**
+  when an admin is removed or stops being one, and the admins are told.
 - **Only admins** see, copy, make, replace or switch off feed addresses, on a
   trusted device. The API refuses everyone else (children, grown-ups who are
   not admins, wall displays) with 403 and never includes an address in what it
@@ -592,10 +624,20 @@ sample. A real household keeps its call links.
   check, so every check sees the same path the router uses. The sign-in guard
   also checks the matched route as well as the path. Escapes that are needed
   (spaces, `/` inside a value, query strings) work as before.
-- **Offline data.** When a browser stops being trusted, the app clears its
-  cached household data and offline copies. Medicines, Ember conversations
-  and memory, and locations and saved places are never kept for offline use,
-  and the server answers them with `Cache-Control: no-store`.
+- **Offline data.** Medicines, Ember conversations and memory, locations and
+  saved places, search, Recently deleted, address searches, the smart home, the
+  activity log and answers only an admin may read are never kept for offline
+  use. Nor is the notification list while it mentions a medicine, a place or the
+  smart home. Signing out clears what was kept, and so does the next opening of
+  the app after a sign-in has ended. A change of role clears the saved copies.
+  Changes waiting to be sent are only sent for the person who made them: they
+  wait if the sign-in runs out, and are dropped on signing out. A browser that
+  stops being trusted keeps nothing, waiting changes included. Albums and photos someone can
+  no longer see leave their device once it hears from the server again.
+- **Notifications** that reach a phone after its owner has signed out, or after
+  someone else has signed in there, do not say what they were about. The phone
+  asks Homewick who is signed in first; if it can't reach Homewick, it shows the
+  notification as sent.
 - **Links that are spent once** (invites, reset and recovery links) are spent
   in the same database transaction that uses them. Their codes are stored as a
   hash, like sessions and device credentials, and are left out of the request
@@ -620,6 +662,8 @@ sample. A real household keeps its call links.
   Homewick checks this again when a plan's sharing or the household's members
   change. "12 dates this year" is for grown-ups only.
 - **Changing a PIN** signs that person out on every other device.
+- **Changes are checked on arrival.** A change or upload is refused if, while it
+  was being sent, the sender was signed out or lost the right to make it.
 - **Live updates** (how an open page hears that something has changed) are cut
   off at once when someone signs out, is signed out, changes their PIN or is
   removed. When someone's role or a wall display's areas change, the page

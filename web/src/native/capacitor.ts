@@ -8,6 +8,8 @@
  * Only the methods the bridge actually calls are declared.
  */
 
+import { SAVED_AT_HEADER } from '../pwa/shared';
+
 export interface ListenerHandle {
   remove: () => Promise<void> | void;
 }
@@ -66,6 +68,7 @@ export interface LocalNotificationsPlugin {
   getPending(): Promise<{ notifications?: StoredLocalNotification[] }>;
   getAll?(options?: { state?: 'SCHEDULED' | 'TRIGGERED' }): Promise<{ notifications?: StoredLocalNotification[] }>;
   cancel(options: { notifications: { id: number }[] }): Promise<void>;
+  removeAllDeliveredNotifications?(): Promise<void>;
   addListener(
     event: 'localNotificationActionPerformed',
     cb: (action: { actionId?: string; notification?: StoredLocalNotification }) => void,
@@ -227,7 +230,8 @@ export async function prefRemove(key: string): Promise<void> {
   }
 }
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number };
+/** `saved`: the answer is a copy the service worker kept, not one from the server just now. */
+export type ApiResult<T> = { ok: true; data: T; saved: boolean } | { ok: false; status: number };
 
 /**
  * A quiet same-origin GET/POST for the bridge. Unlike `lib/api.ts` it never
@@ -248,7 +252,7 @@ export async function quietApi<T>(method: 'GET' | 'POST', path: string, body?: u
     });
     if (!res.ok) return { ok: false, status: res.status };
     const text = await res.text();
-    return { ok: true, data: (text ? JSON.parse(text) : undefined) as T };
+    return { ok: true, data: (text ? JSON.parse(text) : undefined) as T, saved: res.headers.has(SAVED_AT_HEADER) };
   } catch {
     return { ok: false, status: 0 };
   } finally {

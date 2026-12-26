@@ -10,6 +10,7 @@ import { usePetTick, type PetTick } from '../data';
 import { useFitSteps } from '../fit';
 import { showNotice } from '../kiosk';
 import { Face, Panel } from './Panel';
+import { pathId } from '../../../lib/apiPath';
 
 /** One tick on the wall: a feed, a walk or a dose of medicine. */
 interface Item {
@@ -131,7 +132,7 @@ export function PetsPanel({ day, data }: { day: IsoDate; data: PetsToday }) {
     try {
       // Only the grown-ups and the children named for this pet are offered (the server checks again).
       await stepUp.run({ title: `Give ${d.petName} ${d.name}`, memberIds: d.giverIds }, (client) =>
-        client.post<PetMedication>(`/api/pets/medications/${encodeURIComponent(d.medicationId)}/given`, d.time ? { time: d.time } : {}),
+        client.post<PetMedication>(`/api/pets/medications/${pathId(d.medicationId)}/given`, d.time ? { time: d.time } : {}),
       );
     } catch (err) {
       // The server's own words: "Given by Sam at 08:02", "Not yet: the next dose is allowed from 14:00", ...

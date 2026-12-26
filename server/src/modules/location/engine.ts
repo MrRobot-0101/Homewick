@@ -5,7 +5,7 @@
  * Privacy rules enforced here:
  * - nothing is stored for a member unless their `sharing` pref is on;
  * - only the LAST known position is kept (one row per member, overwritten);
- * - turning sharing off deletes that row immediately;
+ * - turning sharing off deletes that row immediately, and so does moving between grown-up and child;
  * - children and wall displays never receive anybody else's coordinates.
  */
 import type { FastifyInstance } from 'fastify';
@@ -53,6 +53,20 @@ import {
   type ResolvedDestination,
 } from './leave.js';
 import { entitled } from '../../core/licensing/index.js';
+
+/** On its own, so that a restore by hand can add it to an older backup (core/restore-files.ts). */
+export const ownSayMigrations: Migration[] = [
+  {
+    // A former grown-up keeps their own say: only they turn sharing on.
+    id: 'location-003-own-say',
+    sql: `
+      CREATE TABLE location_own_say (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
+];
 
 export const migrations: Migration[] = [
   {
@@ -139,6 +153,7 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  ...ownSayMigrations,
 ];
 
 /* ───────────────────────────── Tunables ───────────────────────────── */
@@ -300,6 +315,10 @@ export function createLocationEngine(app: FastifyInstance) {
          paused_until = excluded.paused_until, updated_at = excluded.updated_at`,
     ),
     allPrefs: db.prepare('SELECT * FROM location_prefs'),
+    stopSharing: db.prepare('UPDATE location_prefs SET sharing = 0, paused_until = NULL, updated_at = ? WHERE member_id = ?'),
+    ownSay: db.prepare('SELECT 1 FROM location_own_say WHERE member_id = ?'),
+    addOwnSay: db.prepare('INSERT OR REPLACE INTO location_own_say (member_id, created_at) VALUES (?, ?)'),
+    dropOwnSay: db.prepare('DELETE FROM location_own_say WHERE member_id = ?'),
     last: db.prepare('SELECT * FROM location_last WHERE member_id = ?'),
     sharingLast: db.prepare(
       `SELECT l.*, p.visible_to_family, p.travel_mode, p.share_with, p.share_with_member_ids, p.show_on_display, p.paused_until
@@ -340,6 +359,7 @@ export function createLocationEngine(app: FastifyInstance) {
       `UPDATE place_reminders SET member_id = @member_id, place_id = @place_id, trigger_on = @trigger_on, text = @text, list_id = @list_id, repeats = @repeats, active = @active WHERE id = @id`,
     ),
     markFired: db.prepare('UPDATE place_reminders SET last_fired_at = ?, active = ? WHERE id = ?'),
+    forgetFired: db.prepare('UPDATE place_reminders SET last_fired_at = NULL WHERE id = ?'),
     deleteReminder: db.prepare('DELETE FROM place_reminders WHERE id = ?'),
 
     geocode: db.prepare('SELECT * FROM location_geocode_cache WHERE query = ?'),
@@ -451,11 +471,38 @@ export function createLocationEngine(app: FastifyInstance) {
       recipients: recipientsOf(memberId, p, now),
       lastSharedAt: last?.received_at ?? null,
       keptForHours: retentionHours(),
-      ...(isChild(memberId) && !p.sharing ? { needsParent: true } : {}),
+      ...(isChild(memberId) && !hasOwnSay(memberId) && !p.sharing ? { needsParent: true } : {}),
     };
   }
 
   const isChild = (memberId: ID): boolean => app.listMembers().find((m) => m.id === memberId)?.role === 'child';
+  /** A former grown-up: nobody else may turn their sharing on. */
+  const hasOwnSay = (memberId: ID): boolean => Boolean(q.ownSay.get(memberId));
+
+  /**
+   * Someone moved between grown-up and child. Sharing that was agreed under the old role does not carry over: it is
+   * switched off and the stored position deleted. They and the admins are told.
+   */
+  function roleChanged(memberId: ID, from: string, to: string, now = new Date()): void {
+    if ((from === 'child') === (to === 'child')) return;
+    const wasOn = storedPrefs(memberId).sharing;
+    db.transaction(() => {
+      if (to === 'child' && app.services.members?.isFormerGrownUp?.(memberId)) q.addOwnSay.run(memberId, now.toISOString());
+      else q.dropOwnSay.run(memberId);
+      q.stopSharing.run(now.toISOString(), memberId);
+      q.deleteLast.run(memberId);
+    })();
+    app.bus.publish('locations');
+    if (!wasOn) return;
+    const parentDecides = to === 'child' && !hasOwnSay(memberId);
+    const tell = (memberIds: ID[], body: string) =>
+      void app.services.notify?.send({ kind: 'system', title: 'Location sharing is off', body, url: '/settings/location', memberIds }).catch(() => undefined);
+    tell([memberId], `Your role in the family changed, so location sharing was switched off. ${parentDecides ? 'A parent or guardian can turn it on again.' : 'You can turn it on again in Settings → Location.'}`);
+    const admins = app.listMembers().filter((m) => m.role === 'admin' && m.id !== memberId).map((m) => m.id);
+    const name = app.listMembers().find((m) => m.id === memberId)?.name ?? 'Someone';
+    // An empty list would mean everyone.
+    if (admins.length) tell(admins, `${name}’s role in the family changed, so their location sharing was switched off.${parentDecides ? ' You can turn it on again in Settings → Location.' : ''}`);
+  }
   const actorId = (a: Actor): ID | null => ('auth' in a ? (a.auth?.memberId ?? null) : a.memberId);
 
   const AUDIENCE_TEXT: Record<LocationShareWith, string> = {
@@ -477,10 +524,11 @@ export function createLocationEngine(app: FastifyInstance) {
    *
    * Children (0.9.1): a child's sharing is off until an admin turns it on for them (`setChildSharing`), and a
    * child cannot turn it on themselves. The child can always turn it off, pause it and choose who receives it.
+   * The exception is a former grown-up (`roleChanged`; the rule is core's): only they turn theirs on.
    */
   function setPrefs(memberId: ID, patch: LocationPrefsInput, actor: Actor = { memberId }, now = new Date(), byAdmin = false): LocationPrefs {
     const before = storedPrefs(memberId);
-    if (patch.sharing === true && !before.sharing && !byAdmin && isChild(memberId)) throw forbidden('A parent or guardian can turn on location sharing for you');
+    if (patch.sharing === true && !before.sharing && !byAdmin && isChild(memberId) && !hasOwnSay(memberId)) throw forbidden('A parent or guardian can turn on location sharing for you');
     const next: StoredPrefs = { ...before };
     if (patch.sharing !== undefined) next.sharing = patch.sharing;
     if (patch.travelMode !== undefined) next.travelMode = patch.travelMode;
@@ -492,6 +540,13 @@ export function createLocationEngine(app: FastifyInstance) {
       const ids = [...new Set(patch.shareWithMemberIds)];
       if (ids.some((id) => !known.has(id))) throw badRequest('shareWithMemberIds: one of those people is not in the family');
       next.shareWithMemberIds = ids.filter((id) => id !== memberId);
+    }
+    // One person ticked or unticked, applied to the list as it is now.
+    if (patch.chosen) {
+      const { id, on } = patch.chosen;
+      if (on && !app.listMembers().some((m) => m.id === id)) throw badRequest('chosen: that person is not in the family');
+      const others = next.shareWithMemberIds.filter((x) => x !== id);
+      next.shareWithMemberIds = on && id !== memberId ? [...others, id] : others;
     }
     if (patch.pauseMinutes !== undefined) {
       const minutes = patch.pauseMinutes ?? 0;
@@ -529,7 +584,7 @@ export function createLocationEngine(app: FastifyInstance) {
       .filter((m) => m.role === 'child')
       .map((m) => {
         const p = storedPrefs(m.id);
-        return { memberId: m.id, name: m.name, sharing: p.sharing, state: stateOf(p, now), shareWith: p.shareWith };
+        return { memberId: m.id, name: m.name, sharing: p.sharing, state: stateOf(p, now), shareWith: p.shareWith, ...(hasOwnSay(m.id) ? { ownSay: true } : {}) };
       });
   }
 
@@ -543,6 +598,7 @@ export function createLocationEngine(app: FastifyInstance) {
     if (!child) throw notFound('No such person');
     if (child.role !== 'child') throw badRequest('Only a child\'s sharing can be turned on for them. Grown-ups choose for themselves.');
     const before = storedPrefs(childId);
+    if (on && !before.sharing && hasOwnSay(childId)) throw forbidden(`Only ${child.name} can turn on their location sharing`);
     if (before.sharing !== on) {
       setPrefs(childId, { sharing: on }, actor, now, true);
       const by = app.listMembers().find((m) => m.id === actorId(actor))?.name ?? 'A parent or guardian';
@@ -806,16 +862,28 @@ export function createLocationEngine(app: FastifyInstance) {
     if (memberId !== row.member_id) checkTarget(auth, memberId);
     if (patch.placeId !== undefined && patch.placeId !== row.place_id) getPlace(patch.placeId);
     if (patch.listId !== undefined && patch.listId !== row.list_id) checkList(patch.listId);
-    q.updateReminder.run({
-      id,
-      member_id: memberId,
-      place_id: patch.placeId ?? row.place_id,
-      trigger_on: patch.trigger ?? row.trigger_on,
-      text: patch.text ?? row.text,
-      list_id: patch.listId === undefined ? row.list_id : patch.listId,
-      repeats: patch.repeat === undefined ? row.repeats : patch.repeat ? 1 : 0,
-      active: patch.active === undefined ? row.active : patch.active ? 1 : 0,
-    });
+    const placeId = patch.placeId ?? row.place_id;
+    const triggerOn = patch.trigger ?? row.trigger_on;
+    const repeats = patch.repeat === undefined ? row.repeats : patch.repeat ? 1 : 0;
+    // When it last fired belongs to the person it was for. It also starts afresh when someone who may not see it
+    // changes what is being watched.
+    const seen = seesFiring(auth, row, new Date());
+    const rewatched = placeId !== row.place_id || triggerOn !== row.trigger_on || repeats !== row.repeats || patch.active !== undefined;
+    const startAfresh = memberId !== row.member_id || (!seen && rewatched);
+    const keptActive = !seen && startAfresh ? Number(reminderFor(auth, row).active) : row.active;
+    db.transaction(() => {
+      q.updateReminder.run({
+        id,
+        member_id: memberId,
+        place_id: placeId,
+        trigger_on: triggerOn,
+        text: patch.text ?? row.text,
+        list_id: patch.listId === undefined ? row.list_id : patch.listId,
+        repeats,
+        active: patch.active === undefined ? keptActive : patch.active ? 1 : 0,
+      });
+      if (startAfresh) q.forgetFired.run(id);
+    })();
     app.bus.publish('places');
     return reminderFor(auth, getReminderRow(id));
   }
@@ -1154,6 +1222,7 @@ export function createLocationEngine(app: FastifyInstance) {
     setPrefs,
     childSharing,
     setChildSharing,
+    roleChanged,
     getSettings,
     setSettings,
     prune,

@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChildLearning, ProactiveSettings, TasteProfile } from '@homewick/shared';
 import { runMigrations } from '../../../core/db.js';
-import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../../test/helpers.js';
 import { discoverMigrations } from '../store.js';
 
 let t: TestApp;
@@ -107,6 +107,66 @@ describe('learning about a child', () => {
     expect((await as(robin.cookie, 'POST', '/api/discover/taste/action', { action: 'learning-on' })).status).toBe(403);
     // Jo's own profile is untouched.
     expect(count('planner_signals', jo.member.id)).toBe(1);
+  });
+
+  it('turning it off for someone made a child keeps what was learned while they were a grown-up', async () => {
+    const lee = await t.addMember({ name: 'Lee', role: 'adult' });
+    const tables = ['planner_signals', 'discover_idea_taps', 'planner_taste_topics', 'planner_place_marks', 'planner_proactive'];
+    const learned = (day: string, key: string) => {
+      const db = t.app.db;
+      db.prepare('INSERT INTO planner_signals (member_id, topic, kind, day) VALUES (?, ?, ?, ?)').run(lee.member.id, key, 'save', day);
+      db.prepare('INSERT INTO discover_idea_taps VALUES (?, ?, ?)').run(lee.member.id, key, day);
+      db.prepare('INSERT INTO planner_place_marks (member_id, place_id, mark, created_at) VALUES (?, ?, ?, ?)').run(lee.member.id, key, 'been', `${day}T10:00:00.000Z`);
+      db.prepare('INSERT INTO planner_proactive (id, member_id, kind, dedupe_key, title, reason, request, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(key, lee.member.id, 'weekend', key, 'A day out', 'Test', '{}', `${day}T10:00:00.000Z`);
+    };
+    learned('2020-05-01', 'before');
+    t.app.db.prepare('INSERT INTO planner_taste_topics (member_id, topic, pinned) VALUES (?, ?, 1)').run(lee.member.id, 'museum');
+    const url = `/api/discover/planner/children/${lee.member.id}`;
+    const role = async (next: 'adult' | 'child') => expect((await t.api('PATCH', `/api/members/${lee.member.id}`, { role: next, parentPin: TEST_PIN })).status).toBe(200);
+
+    await role('child');
+    expect((await t.api('PUT', url, { learning: false })).status).toBe(200);
+    for (const table of tables) expect(count(table, lee.member.id), table).toBe(1);
+
+    // What is recorded once they are a child still goes.
+    learned('2099-01-01', 'since');
+    expect((await t.api('PUT', url, { learning: false })).status).toBe(200);
+    for (const table of tables) expect(count(table, lee.member.id), table).toBe(1);
+  });
+
+  const tables = ['planner_signals', 'discover_idea_taps', 'planner_taste_topics', 'planner_place_marks', 'planner_proactive'];
+  const learnedAbout = (member: string, day: string, key: string) => {
+    const db = t.app.db;
+    db.prepare('INSERT INTO planner_signals (member_id, topic, kind, day) VALUES (?, ?, ?, ?)').run(member, key, 'save', day);
+    db.prepare('INSERT INTO discover_idea_taps VALUES (?, ?, ?)').run(member, key, day);
+    db.prepare('INSERT INTO planner_taste_topics (member_id, topic, pinned) VALUES (?, ?, 1)').run(member, key);
+    db.prepare('INSERT INTO planner_place_marks (member_id, place_id, mark, created_at) VALUES (?, ?, ?, ?)').run(member, key, 'been', `${day}T10:00:00.000Z`);
+    db.prepare('INSERT INTO planner_proactive (id, member_id, kind, dedupe_key, title, reason, request, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(`${member}-${key}`, member, 'weekend', key, 'A day out', 'Test', '{}', `${day}T10:00:00.000Z`);
+  };
+  const roleOf = async (member: string, role: 'adult' | 'child') => expect((await t.api('PATCH', `/api/members/${member}`, { role, parentPin: TEST_PIN })).status).toBe(200);
+  const learningOff = async (member: string) => expect((await t.api('PUT', `/api/discover/planner/children/${member}`, { learning: false })).status).toBe(200);
+
+  it('turning it off removes what was learned about a child whose role was changed by mistake and put back', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    learnedAbout(mia.member.id, '2020-05-01', 'before');
+    await roleOf(mia.member.id, 'adult');
+    await roleOf(mia.member.id, 'child');
+    await learningOff(mia.member.id);
+    for (const table of tables) expect(count(table, mia.member.id), table).toBe(0);
+  });
+
+  it('turning it off for someone who was a child first keeps only what was recorded while they were a grown-up', async () => {
+    const ash = await t.addMember({ name: 'Ash', role: 'child', pin: '1357' });
+    learnedAbout(ash.member.id, '2020-05-01', 'as-a-child');
+    await roleOf(ash.member.id, 'adult');
+    t.app.db.prepare("UPDATE members SET grown_up_since = '2021-01-01T00:00:00.000Z' WHERE id = ?").run(ash.member.id);
+    learnedAbout(ash.member.id, '2022-05-01', 'as-a-grown-up');
+    await roleOf(ash.member.id, 'child');
+    learnedAbout(ash.member.id, '2099-01-01', 'since');
+    await learningOff(ash.member.id);
+    // Topics carry no date, so none of theirs stay.
+    for (const table of tables) expect(count(table, ash.member.id), table).toBe(table === 'planner_taste_topics' ? 0 : 1);
+    expect(t.app.db.prepare('SELECT day FROM planner_signals WHERE member_id = ?').all(ash.member.id)).toEqual([{ day: '2022-05-01' }]);
   });
 });
 

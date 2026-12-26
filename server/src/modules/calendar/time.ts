@@ -9,31 +9,26 @@
  *    daylight-saving changes, then each occurrence is converted back to a real
  *    instant with `zonedToUtc`.
  */
-import { addDays, badRequest, isIsoDate, localDate, tzOffsetMs, zonedToUtc } from '../../core/util.js';
+import { MAX_YEAR, MIN_YEAR, addDays, badRequest, isCalendarDay, isRealDay, localDate, tzOffsetMs, zonedToUtc } from '../../core/util.js';
 
 export const MINUTE = 60_000;
 export const DAY = 86_400_000;
 
 /** Events outside this window are refused: nothing sensible lives there and it bounds recurrence expansion. */
-export const MIN_YEAR = 1900;
-export const MAX_YEAR = 2200;
+export { MAX_YEAR, MIN_YEAR };
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
-/** A real calendar day in `YYYY-MM-DD` form (rejects 2026-02-30). */
+/** A real calendar day in `YYYY-MM-DD` form (rejects 2026-02-30) within the years Homewick keeps. */
 export function isValidIsoDate(s: unknown): s is string {
-  if (typeof s !== 'string' || !isIsoDate(s)) return false;
-  const [y, m, d] = s.split('-').map(Number);
-  if (y < MIN_YEAR || y > MAX_YEAR) return false;
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+  return isCalendarDay(s);
 }
 
 const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /** Milliseconds of an ISO date-time that names its offset ("…Z" or "…+01:00"); null when it is not one. */
 export function parseInstant(s: unknown): number | null {
-  if (typeof s !== 'string' || !INSTANT_RE.test(s)) return null;
+  if (typeof s !== 'string' || !INSTANT_RE.test(s) || !isRealDay(s.slice(0, 10))) return null;
   const ms = Date.parse(s);
   if (Number.isNaN(ms)) return null;
   const year = new Date(ms).getUTCFullYear();

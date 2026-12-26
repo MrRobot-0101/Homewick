@@ -42,8 +42,9 @@ PIN** and the family admins get a notification.
 **Asked to "Please update your PIN"?** Type the PIN you use now; if it is too
 short or too easy, choose a new one. You stay signed in.
 
-**Asked to "Set your PIN"?** Your household now needs one. Choose it, and
-carry on: you stay signed in.
+**Asked to "Set your PIN"?** Every grown-up needs one. Choose it, and carry on:
+you stay signed in. If your household starts asking children for a PIN, a child
+without one is signed out. A family admin can give them a PIN or a sign-in link.
 
 **To change your PIN:** Settings → Me → PIN → **Change PIN**.
 
@@ -60,8 +61,15 @@ devices. See [SECURITY.md](SECURITY.md#recovery).
 for a minute, then longer each time. Wait, or ask an admin for a reset link.
 
 **Lost a phone?** Settings → Me → **Your devices** shows every phone and
-browser signed in as you. Sign the lost one out there, or use **Sign out
-others**.
+browser signed in as you. Sign the lost one out there with **Forget this device
+too** ticked, so that it has to be approved again before anyone can use it.
+**Sign out others** has **Forget them too**: it forgets the ones only you have
+used, and names any that stay trusted. If another grown-up, or a child with a
+PIN, uses the lost one too, ask a family admin to remove it in **Trusted
+devices**.
+
+**Selling a phone or passing it on?** Settings → Me → **Sign out**, and tick
+**Forget this device too**.
 
 **On the wall display**, some things ask you to pick yourself and enter your
 PIN, such as giving a pet a medicine. That PIN only counts for that one thing.
@@ -165,6 +173,10 @@ instead: Homewick opens with a small bar at the top with the same button (or
 notification taken away quietly from afar, so one that was dealt with elsewhere
 is cleared when you next open Homewick, or when the next notification arrives.
 
+**Signed out?** A notification that reaches a phone where you are no longer
+signed in does not say what it was about, as long as the phone can reach
+Homewick.
+
 **Another phone with Homewick closed** takes a moment to clear a reminder dealt
 with elsewhere. If it was the only Homewick notification showing, it may be
 replaced by a quiet note, "Done by Sam", rather than disappearing, and that note
@@ -183,14 +195,18 @@ and are sent as soon as the connection is back:
 
 While they wait, a small note at the top says, for example, **You're
 offline. 2 changes waiting to send.** They are kept on the phone even if
-you close the app or it restarts. When they have gone you'll see **All
-changes sent**. With a connection again you can tap **Send now** rather
-than wait.
+you close the app or it restarts. They are only sent while you are signed in: if
+your sign-in runs out, they wait for you, and nobody else using that phone sees
+them. When they have gone you'll see **All changes sent**. With a connection
+again you can tap **Send now** rather than wait.
 
 **Everything else needs a connection**, and says so: anything to do with
 money, PINs, signing in, devices, settings, adding photos or files, and
 deleting things (removing an item from a list, clearing ticked items).
 Nothing is changed when that happens: try again once you're back online.
+Search, **Recently deleted**, address searches, the smart home and the activity
+history need a connection too. So does the list under the bell while it mentions
+a medicine, a place or the smart home.
 
 **"1 change wasn't saved"?** Somebody else changed the same thing while you
 were offline (say, you both changed how much milk to buy), or it was
@@ -200,8 +216,9 @@ instead** to put yours in after all. For something that was removed you can
 **Add it back**. Ticks never clash: if two people tick the same thing, it's
 simply ticked.
 
-**Signing out** with changes still waiting tells you first: they belong to
-you, so they go if you sign out.
+**Signing out** with changes still waiting, or files still uploading, tells you
+first: they belong to you, so they go if you sign out. A phone that is no longer
+trusted loses them too.
 
 ## "This page did not load"
 
@@ -281,6 +298,12 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   then choose **Use this colour**. Homewick warns you if a colour would be hard
   to see on a light or dark screen. The same colours and wheel are there for
   people, lists, trips, pets and bins.
+- **A very full calendar:** Homewick shows up to 25,000 dates at once. A normal
+  family calendar is far below this.
+- **Too many repeats:** if a calendar you import, subscribe to or bring in from
+  Google has more repeating events than Homewick can work through, nothing
+  changes and it says so. A subscribed or Google calendar is tried again a day
+  later; a grown-up can also check it straight away.
 - **A busy day:** click it to see every event in full. Month, Week and Agenda
   are larger to tap on a phone.
 - **Reminders** arrive on your phone at the time they are due, such as "Dentist
@@ -340,6 +363,15 @@ Calendars** and tick the calendars they want in Homewick.
   who it's for. An event goes when it is next added or changed in Homewick.
 - If an event is changed in both places at once, the most recent change wins
   and Homewick tells you which version it kept.
+- Finish connecting in the same browser where you pressed **Connect**.
+- Connecting again picks up the events Homewick already has, as long as it is
+  clear they are the same. One changed while you were disconnected may appear
+  twice.
+- If an event is on two linked calendars, a child added because of the second
+  one can see it but not change or delete it. To allow that, a grown-up takes
+  the child off the event and adds them again.
+- If a grown-up is changed to a child, their Google Calendar is disconnected.
+  Events already copied stay.
 
 ## Presents and surprises
 
@@ -349,14 +381,23 @@ Presents live in **Occasions**.
   sees it: not in Occasions, search, Today, the wall display, notifications
   or Money.
 - **Keep it secret from more people:** under **Keep it secret from**, switch
-  on **All the children** (handy for Christmas) or pick people in **Also hide
-  from**.
+  on **All the children** or pick people in **Also hide from**. When a grown-up
+  chooses Christmas, the children switch is turned on for them.
 - **Children's ideas** have a price limit set by a grown-up. It's a limit for
   planning ideas, not money to spend.
 - **Notes on an occasion** (Christmas plans, say) have **Who can see it?**:
   **Grown-ups** (the usual choice, and never the person it's about), **All
-  but…** (grown-ups except the people you pick) or **Everyone**.
-- **Wishlists** let people say what they'd like.
+  but…** (grown-ups except the people you pick) or **Everyone**. On an occasion
+  for the whole family, such as Christmas, every grown-up can read a
+  **Grown-ups** note: use **All but…** to keep it from someone.
+- **Taking someone off an occasion** doesn't show them the notes or the overall
+  budget from while they were on it. If an occasion is about you and it holds
+  something kept from you, someone else has to take you off it.
+- **Budgets:** what is left counts the presents you are allowed to see, so two
+  grown-ups may see different figures.
+- **Wishlists** let people say what they'd like. A grown-up can also keep a
+  child's list, unless that child used to be a grown-up: then only they can
+  change it ([more](ADMIN.md#changing-someones-role)).
 
 ## Money
 
@@ -401,8 +442,10 @@ your pharmacist or doctor.
 - **Who sees them:** your medicines are seen only by you and the grown-ups you
   pick under **Who sees these, and reminders** on your Medicines page. Admins
   don't see them unless you pick them. A child's medicines are seen by the
-  child and every grown-up. Medicines never show on the wall display, in Ember
-  or in anyone else's search.
+  child and every grown-up, apart from any from a time when they were a grown-up
+  in Homewick. Those stay with them and whoever they chose, until they press
+  **Let every grown-up see them**. Medicines never show on the wall display or
+  in Ember, and only people who may see them can find them in search.
 - **Logging a dose:** tap **Taken** next to it on the Medicines page (or on the
   **Medicines due** card, which you can add to Today under **Settings →
   Shortcuts and Today**). Tap **⋯** to log it for earlier today, mark it
@@ -528,6 +571,9 @@ you would like comes first.
   you mark "We went". A private or surprise outing counts as "An outing" with its
   date, never its name or town, unless everyone who sees the challenge can see the
   plan. "12 dates this year" is for grown-ups only.
+- **Mystery day out** and **Special occasion** plans are private, and their
+  calendar entry just says "Plans". A mystery day out is called "Mystery day
+  out" until a grown-up reveals it.
 - **Dates and prices.** Dates read like "Sat 19 Dec", and times and distances
   follow your household settings. Prices read "£28 for four", "About £28 for
   four" or **Price not listed**, and say what a total leaves out.
@@ -623,10 +669,18 @@ Vehicles is for grown-ups.
   add it under **Smart home → Who can use what**.
 - **Locks, alarms and who is home** are shown to grown-ups only.
 - **Who is home** is off for each person until they switch it on themselves:
-  **Smart home → At home now → Show whether I'm home**. An admin choosing who
-  is who in Home Assistant does not show anything by itself, and nobody can
-  switch it on for someone else.
-- **Heating** can only be set within the family's safe range, if one is set.
+  **Smart home → At home now → Show whether I'm home**. Grown-ups then see
+  whether you're in, or the name of the place you're at, such as School or Work.
+  An admin choosing who is who in Home Assistant does not show anything by
+  itself, and nobody can switch it on for someone else.
+- **Matched to the wrong person?** Grown-ups can press **This isn't me** on the
+  Smart home page. If you're an admin and your Home Assistant person was matched
+  to someone else before, that person, or a grown-up who has been in the family
+  for a week or more, has to say it isn't theirs before you can show whether
+  you're home.
+- **Heating** can only be set within the family's safe range, if one is set. A
+  boost can go past it, so where a highest temperature is set, only grown-ups
+  can start one.
 - **"Confirmation pending"** means Homewick has asked Home Assistant and is
   waiting to see that it happened. It then changes to done, **Didn't work** or
   **Couldn't confirm**.

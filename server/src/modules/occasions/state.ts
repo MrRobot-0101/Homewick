@@ -7,6 +7,22 @@ import type { ID, IsoDate, Member, SessionRole } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { forbidden, localDate } from '../../core/util.js';
 
+/**
+ * Someone who was a grown-up here and has been made a child keeps their own say over their wishlist (wishlists.ts).
+ * On its own, so that a restore by hand can add it to an older backup (core/restore-files.ts).
+ */
+export const wishlistOwnSayMigrations: Migration[] = [
+  {
+    id: 'occasions-006-wishlist-own-say',
+    sql: `
+      CREATE TABLE occasions_wishlist_own_say (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
+];
+
 export const migrations: Migration[] = [
   {
     id: 'occasions-001-init',
@@ -195,6 +211,30 @@ export const migrations: Migration[] = [
         name TEXT NOT NULL,
         removed_at TEXT NOT NULL
       );
+    `,
+  },
+  {
+    id: 'occasions-004-notes-kept-from',
+    sql: `
+      -- Members an occasion was about, taken off it since: the notes that were there stay kept from them.
+      ALTER TABLE occasions_notes ADD COLUMN kept_from TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
+  {
+    id: 'occasions-005-budget-kept-from',
+    sql: `
+      -- The same for an overall budget: members taken off the occasion do not come to see it.
+      ALTER TABLE occasions_budgets ADD COLUMN kept_from TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
+  ...wishlistOwnSayMigrations,
+  {
+    // Columns only: who the occasion was about when a note was written or changed, and when an overall budget was
+    // set. Only those are kept from someone taken off it. Null = not known.
+    id: 'occasions-007-written-while-on',
+    sql: `
+      ALTER TABLE occasions_notes ADD COLUMN people_then TEXT;
+      ALTER TABLE occasions_budgets ADD COLUMN people_then TEXT;
     `,
   },
 ];

@@ -20,6 +20,7 @@ import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { DayLayoutsPanel } from './DayLayouts';
 import { SeasonModeSelect, SeasonMovementSwitch, SeasonalPanel } from './SeasonalPanel';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
+import { pathId } from '../../lib/apiPath';
 
 /** Wall display: pairing screens, and what they show. */
 export function DisplaySection() {
@@ -80,7 +81,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
     mutationFn: (link: DisplayLink) =>
       withParentPin(
         { title: `Remove "${link.name}"?`, body: 'Any screen showing it goes blank and must be paired again.', confirmLabel: 'Remove', danger: true },
-        (parentPin) => apiRequest('DELETE', `/api/auth/display-links/${link.id}`, { parentPin }),
+        (parentPin) => apiRequest('DELETE', `/api/auth/display-links/${pathId(link.id)}`, { parentPin }),
       ),
     onSuccess: (r, link) => {
       if (!r) return;
@@ -299,7 +300,20 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
 
 /* ───────── One display's own set-up ───────── */
 
-function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; household: DisplayPanel[]; onClose: () => void }) {
+/** Answers to one question, sent together. */
+const TOGETHER: (keyof DisplayDeviceConfig)[][] = [
+  ['areas', 'place'],
+  ['panels', 'layoutId'],
+];
+
+/** What was changed since the dialog opened. Only that is sent, so a change made elsewhere meanwhile stays. */
+export function changedSetup(opened: Partial<DisplayDeviceConfig>, now: Partial<DisplayDeviceConfig>): Partial<DisplayDeviceConfig> {
+  const differs = (k: keyof DisplayDeviceConfig) => JSON.stringify(opened[k]) !== JSON.stringify(now[k]);
+  const keys = (Object.keys(now) as (keyof DisplayDeviceConfig)[]).filter((k) => (TOGETHER.find((g) => g.includes(k)) ?? [k]).some(differs));
+  return Object.fromEntries(keys.map((k) => [k, now[k]]));
+}
+
+export function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; household: DisplayPanel[]; onClose: () => void }) {
   const qc = useQueryClient();
   const enabled = useModuleEnabled();
   const start: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, place: null, allowTicks: true, allowStepUp: true, palette: null, theme: null, ...link.config };
@@ -322,17 +336,20 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const layouts = useDisplayLayouts().data;
   const shownPanels = layout === 'own' ? (panels ?? household) : (layouts?.find((l) => l.id === layout)?.panels ?? (settings?.display.layout ? planPanels(settings.display.layout) : household));
   const sees = areas ?? (place ? areasForPlace(place, shownPanels) : null);
+  const setup = { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, place: areas ? null : place, allowTicks, allowStepUp, palette, theme, seasonal };
+  const [opened] = useState(() => ({ name: link.name, setup }));
 
   const save = useMutation({
     // The server asks for the PIN only when the screen would show more areas than before.
     mutationFn: () =>
-      withParentPinIfAsked({ title: `Show more on ${name.trim()}?`, body: 'Anyone near this screen can see the areas you added, and whatever its panels show.', confirmLabel: 'Save' }, (parentPin) =>
-        api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
-          name: name.trim(),
-          config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, place: areas ? null : place, allowTicks, allowStepUp, palette, theme, seasonal },
+      withParentPinIfAsked({ title: `Show more on ${name.trim()}?`, body: 'Anyone near this screen can see the areas you added, and whatever its panels show.', confirmLabel: 'Save' }, (parentPin) => {
+        const config = changedSetup(opened.setup, setup);
+        return api.patch<DisplayLink>(`/api/auth/display-links/${pathId(link.id)}`, {
+          ...(name.trim() !== opened.name ? { name: name.trim() } : {}),
+          ...(Object.keys(config).length ? { config } : {}),
           ...(parentPin ? { parentPin } : {}),
-        }),
-      ),
+        });
+      }),
     onSuccess: (saved) => {
       if (!saved) return;
       toast(`${name.trim()} saved`, 'success');

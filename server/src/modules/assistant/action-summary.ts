@@ -21,7 +21,9 @@ function weeklyDays(rule: unknown): string | null {
 
 export function describeAction(tool: string, input: unknown, options: Options): string {
   const a = (input ?? {}) as Record<string, unknown>;
-  const str = (k: string) => typeof a[k] === 'string' ? oneLine(a[k] as string, 200) : '';
+  // Whole, never cut short: the person is agreeing to exactly these words. The tool's schema has already limited their length.
+  const full = (v: unknown) => typeof v === 'string' ? oneLine(v, Number.POSITIVE_INFINITY) : '';
+  const str = (k: string) => full(a[k]);
   const num = (k: string) => typeof a[k] === 'number' ? a[k] as number : undefined;
   const money = (k: string) => num(k) === undefined ? '' : `£${num(k)!.toFixed(2)}`;
   const when = (value: string, timeOnly = false): string => {
@@ -38,8 +40,56 @@ export function describeAction(tool: string, input: unknown, options: Options): 
   const scope = a.scope === 'one' ? ` (only the occurrence${when(str('occurrenceStart')) ? ' on ' + when(str('occurrenceStart')) : ''})`
     : a.scope === 'following' ? ` (this and future occurrences${when(str('occurrenceStart')) ? ', from ' + when(str('occurrenceStart')) : ''})`
     : whole ? ' (whole series)' : '';
+  const day = (v: unknown) => when(full(v)) || full(v);
   let headline: string;
   switch (tool) {
+    case 'add_list_items': {
+      headline = `Add to ${str('list') || 'the list'}`;
+      for (const raw of Array.isArray(a.items) ? a.items : []) {
+        const i = (raw ?? {}) as Record<string, unknown>;
+        add([
+          `${full(i.text)}${full(i.quantity) ? ` (${full(i.quantity)})` : ''}`,
+          full(i.notes) ? `notes: ${full(i.notes)}` : '',
+          full(i.dueDate) ? `due ${day(i.dueDate)}` : '',
+          full(i.assignee) ? `for ${full(i.assignee)}` : '',
+        ].filter(Boolean).join(', '));
+      }
+      break;
+    }
+    case 'create_event': {
+      headline = `Add “${str('title')}” to the calendar`;
+      add(str('start') && `Start: ${day(a.start)}`);
+      add(str('end') && `End: ${day(a.end)}`);
+      add(str('repeat') && `Repeats: ${weeklyDays(a.repeat) ?? str('repeat')}`);
+      add(str('location') && `Location: ${str('location')}`);
+      add(str('description') && `Notes: ${str('description')}`);
+      if (Array.isArray(a.members) && a.members.length) add(`For ${joinList(a.members.map(String))}`);
+      add(str('category') && `Category: ${str('category')}`);
+      if (Array.isArray(a.reminders) && a.reminders.length) add(`Reminders: ${joinList(a.reminders.map((n) => n === 0 ? 'at the start' : `${n} minutes before`))}`);
+      break;
+    }
+    case 'add_meal_request': headline = `Ask for a meal: ${str('meal')}`; add(str('note') && `Notes: ${str('note')}`); break;
+    case 'add_to_trip': {
+      headline = `Add to ${str('trip') || 'the trip'}: ${str('name')}`;
+      add(a.kind === 'idea' ? 'An idea for something to do' : `To pack${str('for') ? ` for ${str('for')}` : ' (family list)'}`);
+      add(num('quantity') !== undefined ? `How many: ${num('quantity')}` : '');
+      add(str('notes') && `Notes: ${str('notes')}`);
+      add(str('link') && `Link: ${str('link')}`);
+      add(money('roughCost') && `Rough cost: ${money('roughCost')}`);
+      break;
+    }
+    case 'add_gift_idea': {
+      headline = `Save a present idea for ${str('for') || 'someone'}: ${str('name')}`;
+      add(str('occasion') && `For ${str('occasion')}`);
+      add(money('price'));
+      add(str('shop') && `Shop: ${str('shop')}`);
+      add(str('link') && `Link: ${str('link')}`);
+      add(str('notes') && `Notes: ${str('notes')}`);
+      if (Array.isArray(a.hideFrom) && a.hideFrom.length) add(`Hidden from ${joinList(a.hideFrom.map(String))}`);
+      add(a.hideFromChildren === true ? 'Hidden from the children' : '');
+      break;
+    }
+    case 'mark_home_job_done': headline = `Mark “${str('job')}” as done`; add(str('date') && day(a.date)); add(money('cost')); add(str('who') && `By ${str('who')}`); add(str('notes') && `Notes: ${str('notes')}`); break;
     case 'update_event': {
       headline = `Update ${event}${scope}`;
       const days = weeklyDays(a.repeat);

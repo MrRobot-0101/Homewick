@@ -6,7 +6,7 @@ import { useModuleEnabled } from '../../shell/areas';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, IconButton, LoadingBlock } from '../../ui';
 import { Ember, type EmberMood } from './Ember';
-import { Composer, type ComposerHandle } from './Composer';
+import { canDictate, Composer, type ComposerHandle } from './Composer';
 import { HistorySheet } from './HistorySheet';
 import { Thread } from './Thread';
 import { firstName, greeting, useAssistantStatus } from './data';
@@ -43,8 +43,9 @@ const BUILT_IN_STARTERS: Starter[] = [
 ];
 
 /** The AI notice under the composer: what Ember is, and where messages go. */
-function AiNotice({ chat, cloud, child }: { chat: boolean; cloud: string | null; child: boolean }) {
-  const where = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud}.` : 'Answered on your own network.';
+export function AiNotice({ chat, cloud, child, dictation }: { chat: boolean; cloud: string | null; child: boolean; dictation: boolean }) {
+  const answered = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud}.` : 'Answered on your own network.';
+  const where = dictation && !(chat && cloud) ? `${answered} Dictating uses your browser’s speech service.` : answered;
   return <p className="ember-chat__notice">{child ? `Ember is a computer helper and can get things wrong. Your grown-ups can read your chats. ${where}` : `Ember is AI and can make mistakes. ${where}`}</p>;
 }
 
@@ -86,6 +87,8 @@ export default function AssistantFeature() {
   /** No AI provider: Ember still answers simple questions from Homewick. */
   const builtInOnly = status.data?.available === true && !status.data.chat;
   const child = status.data?.child ?? false;
+  // Unknown until the status is in, so the microphone waits for it.
+  const dictation = status.data !== undefined && !status.data.localOnly;
   const emberName = status.data?.name || 'Ember';
   const enabled = useModuleEnabled();
   const starters = (builtInOnly ? BUILT_IN_STARTERS : child ? CHILD_STARTERS : STARTERS).filter((s) => !s.module || enabled(s.module));
@@ -296,8 +299,8 @@ export default function AssistantFeature() {
                 <span>{status.data.cloud.message}</span>
               </div>
             )}
-            <Composer ref={composer} busy={busy} onSend={send} onStop={chat.stop} />
-            {status.data && <AiNotice chat={status.data.chat} cloud={status.data.cloudProvider} child={child} />}
+            <Composer ref={composer} dictation={dictation} busy={busy} onSend={send} onStop={chat.stop} />
+            {status.data && <AiNotice chat={status.data.chat} cloud={status.data.cloudProvider} child={child} dictation={dictation && canDictate()} />}
           </>
         )}
       </div>

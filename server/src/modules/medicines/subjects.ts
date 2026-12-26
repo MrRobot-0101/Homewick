@@ -35,7 +35,9 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
     cache?.set('medicines:due', fresh);
     return fresh;
   };
-  const at = (memberId: ID, slot: string, cache?: Map<string, unknown>) => dueToday(cache).filter((d) => d.member.id === memberId && d.time === slot);
+  /** The doses at this time that the viewer may see (all of them when nobody is asking). */
+  const at = (memberId: ID, slot: string, viewer: Viewer | null, cache?: Map<string, unknown>) =>
+    dueToday(cache).filter((d) => d.member.id === memberId && d.time === slot && (!viewer || store.canSeeMedicine(viewer, d.member, d.row)));
 
   /** Who logged the dose (or doses) at this time, as far as is known. */
   function loggedBy(memberId: ID, slot: string, medicineId?: ID): ID | null {
@@ -60,7 +62,7 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
       const owner = store.memberById(about.id);
       const who = viewerFor(memberId);
       if (!owner || !who || !store.canSee(who.viewer, owner)) return { open: false, how: 'gone' };
-      const rows = at(owner.id, about.slot!, cache);
+      const rows = at(owner.id, about.slot!, who.viewer, cache);
       // Nothing is scheduled then any more (paused, deleted, times changed): there is nothing left to take.
       if (!rows.length) return { open: false, how: 'gone' };
       if (rows.some((d) => !d.logged)) return { open: true };
@@ -76,14 +78,14 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
       const row = store.medicineRow(about.id);
       const owner = row ? store.memberById(row.member_id) : null;
       const who = viewerFor(memberId);
-      if (!row || !owner || !who || !store.canSee(who.viewer, owner)) return { open: false, how: 'gone' };
-      const rows = at(owner.id, about.slot!, cache);
+      if (!row || !owner || !who || !store.canSeeMedicine(who.viewer, owner, row)) return { open: false, how: 'gone' };
+      const rows = at(owner.id, about.slot!, who.viewer, cache);
       const mine = rows.find((d) => d.row.id === row.id);
       if (!mine) return { open: false, how: 'gone' };
       if (mine.logged) return { open: false, how: 'done', by: loggedBy(owner.id, about.slot!, row.id) };
       // One tap is one dose only while it is the only one waiting at that time, and only for someone who may log it.
       const alone = rows.filter((d) => !d.logged).length === 1;
-      return { open: true, actions: alone && store.canLog(who.viewer, owner) ? ['taken'] : [] };
+      return { open: true, actions: alone && store.canLog(who.viewer, owner, row) ? ['taken'] : [] };
     },
     act(req: FastifyRequest, about, action) {
       if (action !== 'taken' || !about.date || !about.slot) throw httpError(409, 'no_action', 'Open Homewick to deal with this one');
@@ -93,7 +95,8 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
       return logging.oneAtATime(about.id, async () => {
         const row = store.medicineRow(about.id);
         if (!row) throw httpError(409, 'no_action', 'Open Homewick to deal with this one');
-        const others = at(row.member_id, slot).filter((d) => !d.logged && d.row.id !== row.id);
+        const asking = req.auth?.memberId ? viewerFor(req.auth.memberId) : null;
+        const others = at(row.member_id, slot, asking?.viewer ?? null).filter((d) => !d.logged && d.row.id !== row.id);
         if (others.length) throw httpError(409, 'no_action', 'More than one medicine is waiting now. Open Homewick to log them');
         // Exactly that dose, at the moment of the tap, for that day only.
         return logging.logDose(req, about.id, { status: 'taken', time: slot }, date);
@@ -107,7 +110,7 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
       const row = store.medicineRow(about.id);
       const owner = row ? store.memberById(row.member_id) : null;
       const who = viewerFor(memberId);
-      if (!row || !owner || !who || row.active !== 1 || !store.canManage(who.viewer, owner)) return { open: false, how: 'gone' };
+      if (!row || !owner || !who || row.active !== 1 || !store.canManage(who.viewer, owner, row)) return { open: false, how: 'gone' };
       const low = row.stock !== null && row.low_stock_at !== null && row.stock <= row.low_stock_at;
       return low ? { open: true } : { open: false, how: 'done' };
     },

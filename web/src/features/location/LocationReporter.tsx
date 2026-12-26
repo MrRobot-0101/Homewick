@@ -90,7 +90,7 @@ export function LocationReporter() {
       const previous = last;
       last = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, at: now };
       sending = true;
-      sendLocation(toLocationUpdate(pos))
+      sendLocation({ ...toLocationUpdate(pos), forMember: me?.id })
         .catch(() => {
           // Offline or the server hiccuped: forget this attempt so the next fix is sent.
           last = previous;
@@ -125,7 +125,7 @@ export function LocationReporter() {
       document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
     };
-  }, [active]);
+  }, [active, me?.id]);
 
   return null;
 }

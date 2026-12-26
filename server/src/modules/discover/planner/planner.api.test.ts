@@ -129,6 +129,17 @@ describe('the £60 Saturday', () => {
     expect(plan.sources.map((s) => s.id)).toContain('fixture');
   });
 
+  it('plans from a sentence with values the form would not take, as if they had not been said', async () => {
+    for (const text of ['on 1 january 2020, 2020-01-01', '31 april', '£99999 to spend, up to 50 hours each way', 'home by 8am', 'until 24']) {
+      const r = await t.api('POST', '/api/discover/plans/preview', { text });
+      expect(r.status, text).toBe(200);
+      const p = r.body as Plan;
+      expect(p.request.date >= localDate('Europe/London'), text).toBe(true);
+      expect(p.request.budgetMinor, text).toBeNull();
+      expect(p.request.maxTravelMinutes! <= 240, text).toBe(true);
+    }
+  });
+
   it('saves a private draft, shares it, and votes do not lose edits', async () => {
     const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP })).body as Plan;
     expect(saved.status).toBe('draft');
@@ -267,6 +278,139 @@ describe('plans for other people and hidden parts of a plan', () => {
     expect(JSON.stringify(got.options)).not.toContain(realTitle);
     expect(got.lastConfirmed!.stops.find((s) => s.hidden)!.title).toBe('Mystery stop');
   });
+
+  it('keeps the surprise out of the plan’s title, the list and the answers to changes', async () => {
+    const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP, request: { modes: ['mystery-day-out'] } })).body as Plan;
+    const option = saved.options.find((o) => o.stops.some((s) => s.hidden))!;
+    const stored = JSON.parse((t.app.db.prepare('SELECT body FROM planner_plans WHERE id = ?').get(saved.id) as { body: string }).body) as { options: { id: string; stops: { id: string; hidden: boolean; kind: string; title: string }[] }[] };
+    const secret = stored.options.find((o) => o.id === option.id)!.stops.find((s) => s.hidden && s.kind !== 'home')!;
+    const chose = (await t.api('POST', `/api/discover/plans/${saved.id}/edit`, { kind: 'choose', version: saved.version, optionId: option.id })).body as PlanEditResult;
+    expect(chose.plan.title).toContain('Mystery day out');
+    expect(chose.message).not.toContain(secret.title);
+    const locked = (await t.api('POST', `/api/discover/plans/${saved.id}/edit`, { kind: 'lock', version: chose.plan.version, optionId: option.id, stopId: secret.id })).body as PlanEditResult;
+    expect(locked.message).toBe('the mystery stop is kept whatever else changes.');
+    const listed = (await t.api('GET', '/api/discover/plans')).body as { id: string; title: string }[];
+    expect(listed.find((p) => p.id === saved.id)!.title).toContain('Mystery day out');
+    // A grown-up reveals it, and the title is the real one again.
+    const shown = (await t.api('POST', `/api/discover/plans/${saved.id}/edit`, { kind: 'reveal', version: locked.plan.version })).body as PlanEditResult;
+    expect(shown.plan.title).not.toContain('Mystery');
+  });
+});
+
+describe('a mystery plan that is changed and confirmed before anyone reveals it', () => {
+  type Stops = { id: string; hidden: boolean; kind: string; title: string }[];
+  const storedStops = (planId: string, optionId: string): Stops =>
+    (JSON.parse((t.app.db.prepare('SELECT body FROM planner_plans WHERE id = ?').get(planId) as { body: string }).body) as { options: { id: string; stops: Stops }[] }).options.find((o) => o.id === optionId)!.stops;
+  const edit = async (id: string, payload: object) => (await t.api('POST', `/api/discover/plans/${id}/edit`, payload)).body as PlanEditResult;
+  /** Surprises are the stops after the first: their names, from what the household server holds. */
+  const surprises = (stops: Stops) => stops.filter((s) => s.hidden && s.kind !== 'home').map((s) => s.title);
+  const expectSecret = (value: unknown, names: string[]) => {
+    for (const name of names) expect(JSON.stringify(value), name).not.toContain(name);
+  };
+
+  async function mystery(request: object = { modes: ['mystery-day-out'] }) {
+    const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP, request })).body as Plan;
+    const option = saved.options.find((o) => o.stops.filter((s) => s.kind !== 'home').length > 1)!;
+    expect(option, 'an option with more than one stop').toBeTruthy();
+    return { saved, option, names: surprises(storedStops(saved.id, option.id)) };
+  }
+
+  /** Make a change that rebuilds the day from its stops. */
+  async function change(plan: Plan, optionId: string): Promise<PlanEditResult> {
+    for (const kind of ['less-walking', 'cheaper', 'bring-the-dog', 'rain']) {
+      const r = await edit(plan.id, { kind, version: plan.version, optionId });
+      if (r.changed) return r;
+    }
+    throw new Error('no change could be made to the plan');
+  }
+
+  const eventWith = async (date: string, ref: string) =>
+    ((await t.api('GET', `/api/events?from=${date}&to=${addDays(date, 1)}`)).body as { id: string; title: string; description: string; location: string }[]).find((e) => e.description.includes(ref))!;
+
+  async function confirm(planId: string, version: number, optionId: string) {
+    const preview = (await t.api('POST', `/api/discover/plans/${planId}/confirm/preview`, { version, optionId })).body as PlanConfirmPreview;
+    const confirmed = await t.api('POST', `/api/discover/plans/${planId}/confirm`, { version, optionId, confirmKey: preview.confirmKey, acceptWarnings: true });
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    return { preview, confirmed: confirmed.body as Plan, event: await eventWith((confirmed.body as Plan).request.date, preview.confirmKey.slice(0, 8)) };
+  }
+
+  it('keeps the surprise after a change, a new request and a confirm', async () => {
+    const child = await t.addMember({ name: 'Ivy', role: 'child', birthday: '2016-05-01' });
+    const { saved, option, names } = await mystery();
+    const shared = (await t.api('POST', `/api/discover/plans/${saved.id}/share`, { version: saved.version, memberIds: [child.member.id] })).body as Plan;
+    const asChild = async () => (await t.app.inject({ method: 'GET', url: `/api/discover/plans/${saved.id}`, headers: { cookie: child.cookie } })).json() as Plan;
+    const view = (p: Plan) => ({ title: p.title, option: p.options.find((o) => o.id === option.id) ?? null, lastConfirmed: p.lastConfirmed });
+
+    const changed = await change(shared, option.id);
+    expect(storedStops(saved.id, option.id).slice(1).filter((s) => s.kind !== 'home').every((s) => s.hidden)).toBe(true);
+    const all = [...names, ...surprises(storedStops(saved.id, option.id))];
+    expectSecret([changed.message, view(changed.plan)], all);
+    expect(changed.plan.title).toContain('Mystery day out');
+
+    const { preview, confirmed, event } = await confirm(saved.id, changed.plan.version, option.id);
+    expect(preview.entry.title).toBe('Plans');
+    expect(event).toMatchObject({ title: 'Plans', location: '' });
+    expectSecret([preview, event, view(confirmed), view(await asChild())], all);
+    expect(confirmed.lastConfirmed!.stops.some((s) => s.hidden)).toBe(true);
+    expect((await asChild()).title).toContain('Mystery day out');
+    const listed = (await t.app.inject({ method: 'GET', url: '/api/discover/plans', headers: { cookie: child.cookie } })).json() as { id: string; title: string }[];
+    expect(listed.find((p) => p.id === saved.id)!.title).toContain('Mystery day out');
+
+    // A child asking for something else does not take the mystery off, or reveal it.
+    const asked = (await t.app.inject({ method: 'POST', url: `/api/discover/plans/${saved.id}/edit`, headers: { cookie: child.cookie }, payload: { kind: 'request', version: confirmed.version, request: { modes: [], memberIds: confirmed.request.memberIds.concat(child.member.id) } } })).json() as PlanEditResult;
+    expect(asked.plan.request.modes).toContain('mystery-day-out');
+    for (const o of asked.plan.options) for (const s of o.stops.slice(1)) if (s.kind !== 'home') expect(s.title).toBe('Mystery stop');
+    // Leave the Saturday free for the tests that follow.
+    await t.api('DELETE', `/api/events/${event.id}`);
+  });
+
+  it('keeps a stop secret once it has moved to the front', async () => {
+    const { saved, option } = await mystery();
+    const front = option.stops.find((s) => s.kind !== 'home')!;
+    const name = storedStops(saved.id, option.id).find((s) => s.id === front.id)!.title;
+    // As after the stop that used to lead the day has been taken out: a surprise now comes first.
+    const at = saved.options.findIndex((o) => o.id === option.id);
+    const index = option.stops.findIndex((s) => s.id === front.id);
+    t.app.db.prepare("UPDATE planner_plans SET body = json_set(body, ?, json('true')) WHERE id = ?").run(`$.options[${at}].stops[${index}].hidden`, saved.id);
+    const changed = await change(saved, option.id);
+    expect(storedStops(saved.id, option.id).find((s) => s.id === front.id)?.hidden).toBe(true);
+    expectSecret([changed.message, changed.plan.options.find((o) => o.id === option.id)], [name]);
+  });
+
+  it('does not show the stored title when the chosen option has no surprise left in it', async () => {
+    const { saved } = await mystery();
+    const body = JSON.parse((t.app.db.prepare('SELECT body FROM planner_plans WHERE id = ?').get(saved.id) as { body: string }).body) as { options: { stops: unknown[] }[] };
+    for (const o of body.options) o.stops = o.stops.slice(0, 1);
+    t.app.db.prepare("UPDATE planner_plans SET body = ?, title = 'Saturday: The Secret Place' WHERE id = ?").run(JSON.stringify(body), saved.id);
+    const got = (await t.api('GET', `/api/discover/plans/${saved.id}`)).body as Plan;
+    expect(got.title).toContain('Mystery day out');
+    expect(((await t.api('GET', '/api/discover/plans')).body as { id: string; title: string }[]).find((p) => p.id === saved.id)!.title).toContain('Mystery day out');
+  });
+
+  it('treats a plan made into a mystery as private, and only a grown-up can undo that', async () => {
+    const child = await t.addMember({ name: 'Bea', role: 'child', birthday: '2016-05-01' });
+    const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP })).body as Plan;
+    const shared = (await t.api('POST', `/api/discover/plans/${saved.id}/share`, { version: saved.version, memberIds: [child.member.id] })).body as Plan;
+    const r = await edit(saved.id, { kind: 'request', version: shared.version, request: { modes: ['mystery-day-out'] } });
+    const option = r.plan.options[0]!;
+    const names = surprises(storedStops(saved.id, option.id));
+    expectSecret([r.plan.title, r.plan.options[0]], names);
+    expect((t.app.db.prepare('SELECT private FROM planner_plans WHERE id = ?').get(saved.id) as { private: number }).private).toBe(1);
+
+    const { preview, event } = await confirm(saved.id, r.plan.version, option.id);
+    expect(preview.entry).toMatchObject({ title: 'Plans', location: '' });
+    expect(preview.entry.description).toMatch(/^Planned with Homewick \(ref /);
+    expect(event.title).toBe('Plans');
+    await t.api('DELETE', `/api/events/${event.id}`);
+
+    // Back past the confirm, then past the change that made it a mystery: the second step is for grown-ups.
+    const now = (await t.api('GET', `/api/discover/plans/${saved.id}`)).body as Plan;
+    const once = (await t.api('POST', `/api/discover/plans/${saved.id}/undo`, { version: now.version })).body as Plan;
+    const undo = () => t.app.inject({ method: 'POST', url: `/api/discover/plans/${saved.id}/undo`, headers: { cookie: child.cookie }, payload: { version: once.version } });
+    expect(once.request.modes).toContain('mystery-day-out');
+    expect((await undo()).statusCode).toBe(403);
+    expect((await t.api('POST', `/api/discover/plans/${saved.id}/undo`, { version: once.version })).status).toBe(200);
+  });
 });
 
 describe('after the outing', () => {
@@ -325,6 +469,7 @@ describe('challenges', () => {
     expect(c).toMatchObject({ target: 10, progress: 0, scope: 'household' });
     const ticked = (await t.api('POST', `/api/discover/challenges/${c.id}/entries`, { title: 'Beach walk' })).body;
     expect(ticked.progress).toBe(1);
+    expect((await t.api('POST', `/api/discover/challenges/${c.id}/entries`, { title: 'No such day', date: '2025-11-31' })).status).toBe(400);
     const hidden = (await t.api('PATCH', `/api/discover/challenges/${c.id}`, { dismissed: true })).body;
     expect(hidden.dismissed).toBe(true);
     expect((await t.api('PATCH', `/api/discover/challenges/${c.id}`, { dismissed: false })).body.dismissed).toBe(false);

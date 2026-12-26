@@ -12,10 +12,11 @@ import type {
 } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toastError } from '../../ui';
+import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'medicines' topic so realtime invalidation reaches it. */
 const ALL = ['medicines'] as const;
-const e = encodeURIComponent;
+const e = pathId;
 
 /** Plain fetchers. Components call the writes through `useMedicinesAction()` (or `useLogDose()` for doses). */
 export const medicinesApi = {

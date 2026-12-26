@@ -82,7 +82,16 @@ function itemsFor(items: BudgetItem[], viewer: string | null | undefined): Budge
  * pooled there as "Private spending"), so nothing in "Presents" gives it away. Everyone else's base is unchanged.
  */
 export function baseFor(base: BudgetBase, viewer: string | null | undefined): BudgetBase {
-  const reach = (i: BudgetItem) => reachOf(i.privateTo, kindOf(i), viewer);
+  // One cost can come as several items, each for different grown-ups with their own figure (occasion budgets). Someone
+  // with none of their own (they joined after a month was saved) has it counted once, not once for each.
+  const seen = new Set<string>(base.categories.flatMap((c) => c.items.filter((i) => reachOf(i.privateTo, kindOf(i), viewer) === 'shown').map((i) => i.ref)));
+  const spare = new Set<BudgetItem>();
+  for (const i of base.categories.flatMap((c) => c.items)) {
+    if (!i.privateTo || reachOf(i.privateTo, kindOf(i), viewer) === 'shown') continue;
+    if (seen.has(i.ref)) spare.add(i);
+    else if (reachOf(i.privateTo, kindOf(i), viewer) !== 'out') seen.add(i.ref);
+  }
+  const reach = (i: BudgetItem) => (spare.has(i) ? 'out' : reachOf(i.privateTo, kindOf(i), viewer));
   const affected = (i: BudgetItem) => reach(i) === 'out' || reach(i) === 'surprise';
   if (!viewer || !base.categories.some((c) => c.items.some(affected))) return base;
   const categories: BudgetCategory[] = base.categories.map((c) => ({ ...c, items: [...c.items] }));

@@ -49,6 +49,7 @@ const mod: HomewickModule = {
   migrations: discoverMigrations,
   register(app) {
     const service = createDiscoverService(app);
+    app.services.members?.onRoleChanged?.((memberId, { from, to }) => service.history.roleChanged(memberId, from, to));
 
     /** Accepts an IsoDate or an IsoDateTime and returns the household-local day. */
     const toLocalDay = (value: string | undefined, name: string, fallback: string): string => {

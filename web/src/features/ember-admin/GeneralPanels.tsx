@@ -106,13 +106,13 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
               {c.routing.fallbacks.map((f, i) => (
                 <div className="emb-list__row" key={refKey(f) + i}>
                   <span className="emb-list__main">{options.find((o) => o.key === refKey(f))?.label ?? f.model}</span>
-                  <IconButton label="Move up" disabled={i === 0} onClick={() => set((x) => ({ ...x, fallbacks: swap(x.fallbacks, i, i - 1) }))}>
+                  <IconButton label="Move up" disabled={i === 0} onClick={() => set((x) => ({ ...x, fallbacks: move(x.fallbacks, refKey(f), -1) }))}>
                     <ArrowUp size={16} />
                   </IconButton>
-                  <IconButton label="Move down" disabled={i === c.routing.fallbacks.length - 1} onClick={() => set((x) => ({ ...x, fallbacks: swap(x.fallbacks, i, i + 1) }))}>
+                  <IconButton label="Move down" disabled={i === c.routing.fallbacks.length - 1} onClick={() => set((x) => ({ ...x, fallbacks: move(x.fallbacks, refKey(f), 1) }))}>
                     <ArrowDown size={16} />
                   </IconButton>
-                  <IconButton label="Remove" onClick={() => set((x) => ({ ...x, fallbacks: x.fallbacks.filter((_, j) => j !== i) }))}>
+                  <IconButton label="Remove" onClick={() => set((x) => ({ ...x, fallbacks: x.fallbacks.filter((other) => refKey(other) !== refKey(f)) }))}>
                     <Trash2 size={16} />
                   </IconButton>
                 </div>
@@ -123,7 +123,7 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
                   value=""
                   onChange={(e) => {
                     const o = options.find((x) => x.key === e.target.value);
-                    if (o) set((x) => ({ ...x, fallbacks: [...x.fallbacks, o.ref] }));
+                    if (o) set((x) => ({ ...x, fallbacks: [...x.fallbacks.filter((other) => refKey(other) !== o.key), o.ref] }));
                   }}
                 >
                   <option value="">Add a fallback…</option>
@@ -142,9 +142,13 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
   );
 }
 
-function swap<T>(list: T[], a: number, b: number): T[] {
+/** The list with one model a place earlier (-1) or later (1). */
+function move<T extends { providerId: string; model: string }>(list: T[], key: string, by: -1 | 1): T[] {
+  const from = list.findIndex((x) => refKey(x) === key);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= list.length) return list;
   const out = [...list];
-  [out[a], out[b]] = [out[b], out[a]];
+  [out[from], out[to]] = [out[to], out[from]];
   return out;
 }
 

@@ -211,6 +211,10 @@ export type Transport = (url: URL, init: OutboundInit, pinned: ResolvedAddress[]
 
 const NO_BODY = new Set([204, 205, 304]);
 
+/** An answer with a status that no web answer has: the request failed. */
+const badStatus = (status: number): boolean => !(status >= 200 && status <= 599);
+const unusable = (status: number) => new Error(`The other server gave an answer that can't be used (HTTP ${status})`);
+
 function toWebResponse(res: http.IncomingMessage, controller: AbortController): Response {
   const headers = new Headers();
   for (const [name, value] of Object.entries(res.headers)) {
@@ -223,6 +227,7 @@ function toWebResponse(res: http.IncomingMessage, controller: AbortController): 
     }
   }
   const status = res.statusCode ?? 0;
+  if (badStatus(status)) throw unusable(status);
   let source: Readable = res;
   const encoding = String(res.headers['content-encoding'] ?? '').toLowerCase();
   if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'br') {
@@ -233,15 +238,35 @@ function toWebResponse(res: http.IncomingMessage, controller: AbortController): 
     headers.delete('content-encoding');
     headers.delete('content-length'); // the length of the compressed body, not of what is read
   }
-  if (NO_BODY.has(status) || status < 200) {
+  if (NO_BODY.has(status)) {
     res.resume();
-    return new Response(null, { status: status < 200 ? 200 : status, headers });
+    return new Response(null, { status, headers });
   }
   source.on('error', () => undefined);
   const body = Readable.toWeb(source) as ReadableStream<Uint8Array>;
   const response = new Response(body, { status, headers });
   res.once('close', () => controller.abort());
   return response;
+}
+
+/**
+ * Settle a request from its events. Any problem with the answer rejects the request.
+ */
+function settleFrom(req: http.ClientRequest, controller: AbortController, done: (res: Response) => void, fail: (err: unknown) => void): void {
+  req.on('response', (res) => {
+    try {
+      done(toWebResponse(res, controller));
+    } catch (err) {
+      res.destroy();
+      fail(err);
+    }
+  });
+  // "Switching protocols", which nothing here asks for, fails the request.
+  req.on('upgrade', (res, socket) => {
+    socket.destroy();
+    fail(unusable(res.statusCode ?? 0));
+  });
+  req.on('error', fail);
 }
 
 /** A local-looking name (no dot, "localhost", ".local", ".internal", ".lan"…): refused when a proxy would be the one to resolve it. */
@@ -259,31 +284,35 @@ function viaConnectProxy(url: URL, init: OutboundInit): Promise<Response> {
       connect.destroy();
       fail(err);
     };
+    // Listen for errors before anything can end the request.
+    connect.on('error', fail);
     if (init.signal) {
       if (init.signal.aborted) return abortAll(Object.assign(new Error('aborted'), { name: 'AbortError' }));
       init.signal.addEventListener('abort', () => abortAll(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
     }
-    connect.once('error', fail);
     connect.once('connect', (res, socket) => {
+      socket.on('error', fail);
       if (res.statusCode !== 200) {
         socket.destroy();
         return fail(new Error(`The proxy refused the connection (HTTP ${res.statusCode ?? 0})`));
       }
-      const secure = tls.connect({ socket, servername: net.isIP(host) ? undefined : host });
-      const req = https.request(
-        url,
-        {
+      try {
+        const secure = tls.connect({ socket, servername: net.isIP(host) ? undefined : host });
+        secure.on('error', fail);
+        const req = https.request(url, {
           method: init.method ?? 'GET',
           // No `agent` here, on purpose: given one (even `false`, which makes a fresh agent), Node ignores
           // `createConnection`, looks the host up itself and connects directly, bypassing the tunnel.
           createConnection: () => secure,
           headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
-        },
-        (r) => done(toWebResponse(r, controller)),
-      );
-      req.on('error', fail);
-      if (init.signal) init.signal.addEventListener('abort', () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
-      req.end(init.body);
+        });
+        settleFrom(req, controller, done, fail);
+        if (init.signal) init.signal.addEventListener('abort', () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+        req.end(init.body);
+      } catch (err) {
+        socket.destroy();
+        fail(err);
+      }
     });
     connect.end();
   });
@@ -293,29 +322,28 @@ const realTransport: Transport = async (url, init, pinned) => {
   if (init.proxy) return viaConnectProxy(url, init);
   // No pinned addresses means a proxy is doing the resolving (see `outboundRequest`): fetch honours it.
   if (!pinned) {
-    return fetch(url.toString(), { method: init.method ?? 'GET', headers: init.headers, body: init.body, redirect: 'manual', signal: init.signal });
+    const res = await fetch(url.toString(), { method: init.method ?? 'GET', headers: init.headers, body: init.body, redirect: 'manual', signal: init.signal });
+    if (!badStatus(res.status)) return res;
+    await res.body?.cancel().catch(() => undefined);
+    throw unusable(res.status);
   }
   const lib = url.protocol === 'https:' ? https : http;
   return new Promise<Response>((done, fail) => {
     const controller = new AbortController();
-    const req = lib.request(
-      url,
-      {
-        method: init.method ?? 'GET',
-        // The socket asks for the host's address here: it is given the checked ones and nothing else.
-        lookup: pinnedLookup(pinned) as never,
-        ...(init.ownConnection ? { agent: false as const } : {}),
-        headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
-      },
-      (res) => done(toWebResponse(res, controller)),
-    );
+    const req = lib.request(url, {
+      method: init.method ?? 'GET',
+      // The socket asks for the host's address here: it is given the checked ones and nothing else.
+      lookup: pinnedLookup(pinned) as never,
+      ...(init.ownConnection ? { agent: false as const } : {}),
+      headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
+    });
+    settleFrom(req, controller, done, fail);
     const abort = () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     if (init.signal) {
       if (init.signal.aborted) return abort();
       init.signal.addEventListener('abort', abort, { once: true });
       req.once('close', () => init.signal?.removeEventListener('abort', abort));
     }
-    req.on('error', fail);
     req.end(init.body);
   });
 };

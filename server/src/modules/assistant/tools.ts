@@ -7,7 +7,8 @@
  * time and names (not UTC and IDs) to the model, keep results small, and report
  * each successful write as an `AssistantAction` chip.
  */
-import { needsConfirmation, policyRefusal, type PolicyAudience } from './tool-policy.js';
+import { needsConfirmation, policyRefusal, WRITES_WORDS, type PolicyAudience } from './tool-policy.js';
+import { onlyOwnWords } from './own-words.js';
 import type { FastifyInstance } from 'fastify';
 import type {
   AssistantAction,
@@ -62,6 +63,13 @@ export interface ToolContext {
   policy?: PolicyAudience;
   /** Set only when the person has just confirmed this action in the app (never by the model). */
   confirmed?: boolean;
+  /**
+   * The model has household or outside text in front of it: from the chat so far, the person's notes, or a tool in
+   * this turn (chat.ts).
+   */
+  readHousehold?: boolean;
+  /** What the person wrote in the message being answered. */
+  said?: readonly string[];
 }
 
 export interface ToolOutcome {
@@ -105,7 +113,7 @@ export interface ToolDef {
    */
   terminal?: boolean;
   schema: JsonSchema & { type: 'object'; properties: Record<string, JsonSchema> };
-  /** For tools that need confirming: a quick check before the card is shown, so a doomed action is never offered. */
+  /** A check before a card is shown, besides trying the tool out (precheckTool). */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
   precheck?(input: any, ctx: ToolContext): string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` before `run`
@@ -410,7 +418,8 @@ function eventLite(ctx: ToolContext, e: EventOccurrence, names: Map<ID, string>,
   out.who = e.memberIds.length ? e.memberIds.map((id) => names.get(id) ?? 'someone') : 'whole family';
   const category = e.categoryId ? cats.get(e.categoryId) : undefined;
   if (category) out.category = category;
-  if (e.description) out.notes = oneLine(e.description, 140);
+  // A birthday's note says the age it brings, so it is left out.
+  if (e.description && e.source !== 'birthday') out.notes = oneLine(e.description, 140);
   if (e.isRecurring) {
     out.repeats = true;
     out.occurrenceStart = startRaw;
@@ -529,7 +538,7 @@ const TOOL_DEFS: ToolDef[] = [
     name: 'get_events',
     label: 'Checking the calendar…',
     description:
-      "Read the family calendar between two days (inclusive). Returns each occurrence with its id, title, local start/end, who it involves, location and whether it repeats. Use it for any question about plans, before changing or deleting an event (to get its id), and to check a day for clashes.",
+      "Read the family calendar between two days (inclusive). Returns each occurrence with its id, title, local start/end, who it involves, location and whether it repeats. Birthdays are listed from today on. Use it for any question about plans, before changing or deleting an event (to get its id), and to check a day for clashes.",
     schema: {
       type: 'object',
       properties: {
@@ -544,7 +553,8 @@ const TOOL_DEFS: ToolDef[] = [
       const { from, to } = requireRange(input, 400);
       const memberId = input.member ? resolveMember(ctx, input.member).id : undefined;
       const data = need(await call<EventOccurrence[]>(ctx, 'GET', '/api/events', { query: { from, to, memberId } }), 'the calendar');
-      const occurrences = Array.isArray(data) ? data : [];
+      // Only birthdays from today on are listed.
+      const occurrences = (Array.isArray(data) ? data : []).filter((e) => e.source !== 'birthday' || dateOf(e.occurrenceStart) >= ctx.today);
       const names = memberNames(ctx);
       const cats = new Map((await categories(ctx)).map((c) => [c.id, c.name]));
       const LIMIT = 80;
@@ -652,6 +662,8 @@ const TOOL_DEFS: ToolDef[] = [
       const query = scopeQuery(input);
       const path = `/api/events/${encodeURIComponent(input.eventId)}`;
       const current = need(await call<CalendarEvent>(ctx, 'GET', path), 'the calendar');
+      // Birthdays cannot be changed here.
+      if (current.source === 'birthday') throw new ToolError('Birthdays come from the family list and cannot be changed here.');
       const patch: Record<string, unknown> = await eventFields(ctx, input);
       if (input.title !== undefined) patch.title = input.title.trim();
 
@@ -732,6 +744,10 @@ const TOOL_DEFS: ToolDef[] = [
       },
       required: ['eventId', 'confirmed'],
       additionalProperties: false,
+    },
+    precheck(input: { scope?: string; occurrenceStart?: string }) {
+      scopeQuery(input);
+      return null;
     },
     async run(input: { eventId: string; scope?: string; occurrenceStart?: string; confirmed: boolean }, ctx) {
       if (!input.confirmed) {
@@ -1651,30 +1667,80 @@ export function checkToolInput(name: string, input: unknown): string | null {
   return problem ? `Invalid input for ${name}: ${problem}.` : null;
 }
 
+/** Whether this call waits for the person to tap Confirm. */
+export async function mustConfirm(name: string, input: unknown, ctx: ToolContext): Promise<boolean> {
+  let fromElsewhere = false;
+  if (ctx.readHousehold && WRITES_WORDS.has(name)) {
+    const names = async <T extends { name: string }>(load: Promise<T[]>): Promise<string[]> => (await load.catch(() => [])).map((x) => x.name);
+    fromElsewhere = !onlyOwnWords(name, input, {
+      said: ctx.said ?? [],
+      family: members(ctx).map((m) => m.name),
+      names: [...(await names(categories(ctx))), ...(await names(allLists(ctx)))],
+    });
+  }
+  return needsConfirmation(name, input, fromElsewhere);
+}
+
+/**
+ * Card tools whose only writes are requests to Homewick's routes. Each is tried first with every write turned away,
+ * so names and dates are checked exactly as the tool checks them. A tool that writes any other way must not be here.
+ */
+const TRIED_FIRST: ReadonlySet<string> = new Set([
+  ...WRITES_WORDS,
+  'update_event',
+  'plan_meals',
+  'mark_pet_care',
+  'log_meter_reading',
+  'add_renewal',
+  'mark_renewed',
+  'update_vehicle',
+  'log_spending',
+  'control_lights',
+  'run_scene',
+  'set_heating',
+  'create_place_reminder',
+]);
+
 /** Why a proposed action would fail before it reaches the person, or null. Expects input already checked against the schema. */
-export function precheckTool(name: string, input: unknown, ctx: ToolContext): string | null {
+export async function precheckTool(name: string, input: unknown, ctx: ToolContext): Promise<string | null> {
   const tool = TOOLS_BY_NAME.get(name);
-  if (!tool?.precheck) return null;
+  if (!tool) return null;
+  const refusal = notOffered(tool, ctx);
+  if (refusal) return refusal;
+  let writing = false;
   try {
-    return tool.precheck(input ?? {}, ctx);
+    const problem = tool.precheck?.(input ?? {}, ctx);
+    if (problem) return problem;
+    if (!TRIED_FIRST.has(name)) return null;
+    const inject: InjectFn = async (opts) => {
+      if (opts.method === 'GET') return ctx.inject(opts);
+      writing = true;
+      return { statusCode: 409, body: '{}' };
+    };
+    await tool.run(input ?? {}, { ...ctx, inject, cache: new Map() });
+    return null;
   } catch (err) {
-    return err instanceof ToolError ? err.message : 'That cannot be done.';
+    // Everything up to the first write went through: what failed after it is only the write being turned away.
+    if (writing) return null;
+    if (err instanceof ToolError) return err.message;
+    ctx.app.log.error({ err, tool: name }, 'assistant tool check crashed');
+    return 'That cannot be done.';
   }
 }
 
-/** Run one tool call. Always resolves: problems come back as an error result the model can relay. */
 /** True when every named tool ends the reply (ToolDef.terminal). */
 export function allTerminal(names: string[]): boolean {
   return names.length > 0 && names.every((n) => TOOLS_BY_NAME.get(n)?.terminal === true);
 }
 
+/** Run one tool call. Always resolves: problems come back as an error result the model can relay. */
 export async function runTool(name: string, input: unknown, ctx: ToolContext, maxChars = MAX_RESULT_CHARS): Promise<ToolOutcome> {
   const fail = (message: string): ToolOutcome => ({ content: JSON.stringify({ error: message }), isError: true, actions: [] });
   const tool = TOOLS_BY_NAME.get(name);
   if (!tool) return fail(`There is no tool called "${name}".`);
   const refusal = notOffered(tool, ctx);
   if (refusal) return fail(refusal);
-  if (ctx.policy && needsConfirmation(name, input) && !ctx.confirmed) return fail('This needs the person to confirm it in the app first.');
+  if (ctx.policy && !ctx.confirmed && (await mustConfirm(name, input, ctx))) return fail('This needs the person to confirm it in the app first.');
   const problem = validateAgainst(tool.schema, input ?? {});
   if (problem) {
     // The model's input did not match the schema (possibly truncated mid-stream): hand it back so it can retry.

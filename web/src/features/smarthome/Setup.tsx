@@ -7,6 +7,7 @@ import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, Card, Checkbox, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Page, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { useLicence } from '../../lib/licence';
 import { ApplianceEditor } from './ApplianceEditor';
 import {
   useConnect,
@@ -55,12 +56,12 @@ const STATUS_ONLY: SmartThingKind[] = ['lock', 'alarm', 'garage', 'door', 'windo
 const SCENE_ICONS = ['✨', '🎬', '🌅', '🌙', '🕯️', '🍽️', '🎉', '📖', '👋', '🏡', '💡', '🌱', '🎮', '☀️', '🛁', '▶️'];
 const ROOM_ICONS = ['🏠', '🛋️', '🍳', '🍽️', '🛏️', '🛁', '🚪', '💻', '🧺', '🚗', '🌳', '🧸', '📦', '🪴'];
 
-/** The same tidying the server does: http:// when missing, and only the address itself (no page after it). */
-function tidyAddress(text: string): string {
+/** The same tidying the server does: http:// when missing (https:// on Homewick Cloud), and only the address itself (no page after it). */
+function tidyAddress(text: string, scheme: 'http' | 'https'): string {
   const raw = text.trim();
   if (!raw) return '';
   try {
-    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`).origin;
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `${scheme}://${raw}`).origin;
   } catch {
     return raw;
   }
@@ -75,8 +76,9 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
   const test = useTestConnection();
   const connect = useConnect();
   const disconnect = useDisconnect();
+  const cloud = Boolean(useLicence().data?.cloud);
   // The saved token is only ever sent to the address it was saved with.
-  const sameAddress = status.configured && tidyAddress(url) === (status.address ?? '');
+  const sameAddress = status.configured && tidyAddress(url, cloud ? 'https' : 'http') === (status.address ?? '');
   const canSubmit = url.trim() !== '' && (token.trim() !== '' || sameAddress);
   const input = () => ({ url: url.trim(), ...(token.trim() ? { token: token.trim() } : {}) });
   const fail = (err: unknown) => setResult({ ok: false, message: err instanceof ApiRequestError ? err.message : 'Something went wrong' });
@@ -118,8 +120,8 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
             });
           }}
         >
-          <Field label="Home Assistant address" hint="Use the machine’s network address, not “localhost”.">
-            <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} name="ha-address" />
+          <Field label="Home Assistant address" hint={cloud ? 'Use your https:// address, for example from Nabu Casa.' : 'Use the machine’s network address, not “localhost”.'}>
+            <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder={cloud ? 'https://your-home.ui.nabu.casa' : 'http://homeassistant.local:8123'} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} name="ha-address" />
           </Field>
           <Field
             label="Long-lived access token"
@@ -501,8 +503,8 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
       <ul className="sh-peoplelist">
         {setup.people.map((p) => (
           <li key={p.id} className="sh-personrow">
-            <Checkbox checked={p.included} onChange={(included) => change(p.id, { included })} label={<strong>{p.name}</strong>} />
-            <Select aria-label={`Who is ${p.name}?`} value={p.memberId ?? ''} disabled={!p.included} onChange={(e) => change(p.id, { memberId: e.target.value || null })}>
+            <Checkbox checked={p.included} disabled={save.isPending} onChange={(included) => change(p.id, { included })} label={<strong>{p.name}</strong>} />
+            <Select aria-label={`Who is ${p.name}?`} value={p.memberId ?? ''} disabled={!p.included || p.locked || save.isPending} onChange={(e) => change(p.id, { memberId: e.target.value || null })}>
               <option value="">Not one of the family</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -511,6 +513,7 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
               ))}
             </Select>
             {p.memberId && !p.shared && <p className="sh-personrow__note muted">Hidden until they share whether they’re home.</p>}
+            {p.locked && <p className="sh-personrow__note muted">Only they can undo this match, on the Smart home page.</p>}
           </li>
         ))}
       </ul>
@@ -607,23 +610,23 @@ function AlertsCard({ setup }: { setup: SmartHomeSetup }) {
   );
 }
 
-function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
+export function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
   const save = useSavePermissions();
   const navigate = useNavigate();
-  const p = setup.permissions;
+  const p = save.isPending ? { ...setup.permissions, ...save.variables } : setup.permissions;
   return (
     <Card className="sh-card">
       <h3>Who can control things</h3>
       <div className="sh-stack">
         <Field label="Children may control">
-          <Select value={p.children} onChange={(e) => save.mutate({ ...p, children: e.target.value as typeof p.children })}>
+          <Select value={p.children} disabled={save.isPending} onChange={(e) => save.mutate({ children: e.target.value as typeof p.children })}>
             <option value="none">Nothing — they can only look</option>
             <option value="lights">Lights, lamps and light-only scenes</option>
             <option value="lights_heating">Lights, lamps, light-only scenes and heating</option>
           </Select>
         </Field>
         <Field label="Wall displays may" hint="Visitors can use it too.">
-          <Select value={p.display} onChange={(e) => save.mutate({ ...p, display: e.target.value as typeof p.display })}>
+          <Select value={p.display} disabled={save.isPending} onChange={(e) => save.mutate({ display: e.target.value as typeof p.display })}>
             <option value="view">Only show things</option>
             <option value="lights_scenes">Control lights, lamps and light-only scenes</option>
           </Select>
@@ -638,9 +641,10 @@ function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
 
 const HOUR_CHOICES = [6, 12, 24, 48];
 
-function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
+export function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
   const save = useSaveHistory();
-  const saved = setup.history ?? { hours: 48, longerDays: 30, longer: [] };
+  // One change at a time, each made to the newest copy, so a quick second change keeps the first.
+  const saved = save.isPending && save.variables ? save.variables : (setup.history ?? { hours: 48, longerDays: 30, longer: [] });
   const candidates = setup.historyCandidates ?? [];
   const [more, setMore] = useState(saved.longer.length > 0);
   const update = (patch: Partial<SmartHistorySettings>) => save.mutate({ ...saved, ...patch }, { onSuccess: () => toast('Saved', 'success') });
@@ -652,6 +656,7 @@ function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
         <Field label="Keep readings for">
           <Select
             value={String(saved.hours)}
+            disabled={save.isPending}
             onChange={async (e) => {
               const hours = Number(e.target.value);
               if (hours < saved.hours && !(await confirmDialog({ title: `Keep readings for ${hours} hours?`, body: 'Readings older than that are deleted straight away.', confirmLabel: 'Delete older readings', danger: true }))) return;
@@ -674,6 +679,7 @@ function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
             <Field label="Keep these for longer" hint="Temperature, humidity, power, energy and heating.">
               <Select
                 value={String(saved.longerDays)}
+                disabled={save.isPending}
                 onChange={async (e) => {
                   const longerDays = Number(e.target.value);
                   if (longerDays < saved.longerDays && saved.longer.length && !(await confirmDialog({ title: `Keep them for ${longerDays} days?`, body: 'Older readings for these sensors are deleted straight away.', confirmLabel: 'Delete older readings', danger: true }))) return;
@@ -692,6 +698,7 @@ function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
                 <li key={c.id}>
                   <Checkbox
                     checked={saved.longer.includes(c.id)}
+                    disabled={save.isPending}
                     onChange={(on) => toggle(c.id, on)}
                     label={
                       <span>
