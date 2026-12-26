@@ -1247,11 +1247,13 @@ describe('putting a plan on the calendar', () => {
 
   it('keeps the kind of outing when a change leaves the main stop as it was', async () => {
     const p = (await t.api('POST', '/api/discover/plans', freeDay(31))).body as Plan;
-    t.app.db.prepare("UPDATE planner_plans SET body = json_set(body, '$.options[0].novelty', 'familiar') WHERE id = ?").run(p.id);
-    const option = p.options[0]!;
+    // A short outing may have no lunch: one of the others does.
+    const at = p.options.findIndex((o) => o.stops.some((x) => x.kind === 'meal'));
+    const option = p.options[at]!;
+    t.app.db.prepare("UPDATE planner_plans SET body = json_set(body, ?, 'familiar') WHERE id = ?").run(`$.options[${at}].novelty`, p.id);
     const r = (await t.api('POST', `/api/discover/plans/${p.id}/edit`, { kind: 'swap-lunch', version: p.version, optionId: option.id })).body as PlanEditResult;
     expect(r.changed, r.message).toBe(true);
-    expect(r.plan.options[0]!.novelty).toBe('familiar');
+    expect(r.plan.options[at]!.novelty).toBe('familiar');
   });
 
   it('makes one entry, which the plan knows about, when someone changes the plan at the same moment', async () => {
