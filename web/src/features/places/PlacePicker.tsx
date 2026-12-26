@@ -36,7 +36,8 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
   const [picked, setPicked] = useState<Picked | null>(initial ? { ...initial } : null);
   const [dropping, setDropping] = useState(false);
   const [looking, setLooking] = useState(false);
-  const nameEdited = useRef(Boolean(initial));
+  /** A name that a lookup filled in (or has yet to) is replaced by the next one; a typed or searched name stays. */
+  const nameFromLookup = useRef(!initial);
   const lookup = useRef(0);
   const nameId = useId();
   const mapRef = useRef<HTMLDivElement>(null);
@@ -62,7 +63,10 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
   }
 
   const choose = (r: PlaceSearchResult) => {
-    nameEdited.current = false;
+    nameFromLookup.current = false;
+    // A lookup still on its way is for a spot that has been left.
+    lookup.current++;
+    setLooking(false);
     setDropping(false);
     setPicked({ name: r.name, address: r.address, lat: r.lat, lon: r.lon, source: 'search', osmRef: r.osmRef });
     reveal();
@@ -75,12 +79,14 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
     const mine = ++lookup.current;
     setPicked((cur) => ({ name: cur?.name ?? PINNED, address: cur?.address ?? '', lat, lon, source: 'pin', osmRef: null }));
     setLooking(true);
+    const found = (r: { name?: string; address?: string } | null) =>
+      setPicked((cur) => (cur ? { ...cur, address: r?.address ?? '', name: nameFromLookup.current || cur.name === PINNED ? r?.name || PINNED : cur.name } : cur));
     try {
       const r = searchOff ? null : await reversePlace(lat, lon);
-      if (mine !== lookup.current) return;
-      setPicked((cur) => (cur ? { ...cur, address: r?.address ?? '', name: nameEdited.current || (cur.name && cur.name !== PINNED) ? cur.name : r?.name || PINNED } : cur));
+      if (mine === lookup.current) found(r);
     } catch {
-      /* The pin still counts without an address. */
+      // The pin still counts without an address, but not with the last spot's.
+      if (mine === lookup.current) found(null);
     } finally {
       if (mine === lookup.current) setLooking(false);
     }
@@ -173,7 +179,7 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
                     id={nameId}
                     value={picked.name}
                     onChange={(e) => {
-                      nameEdited.current = true;
+                      nameFromLookup.current = false;
                       setPicked({ ...picked, name: e.target.value });
                     }}
                     maxLength={120}

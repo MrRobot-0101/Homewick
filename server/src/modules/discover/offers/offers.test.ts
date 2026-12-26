@@ -10,7 +10,7 @@ import type { SourcedOffer } from '../sources/offers/types.js';
 import { classifyOffer, percentSaved } from './classify.js';
 import { dateAfter, firstDate } from './dates.js';
 import { codeIn, draftFromEmail, parseEmail } from './email.js';
-import { createOffersIngest, expireOffers, STALE_DAYS } from './ingest.js';
+import { createOffersIngest, expireOffers, lastUsefulDay, normaliseOffer, STALE_DAYS } from './ingest.js';
 import { draftFromPage, linkPolicy } from './link.js';
 import { membershipFromText } from './presets.js';
 import { scrubCode } from './routes.js';
@@ -426,9 +426,85 @@ describe('email import (synthetic test email, labelled above)', () => {
     expect(d.provider).toBe('Larkmoor Wildlife Park');
   });
 
+  const read = (text: string, today = TODAY) => draftFromEmail(text, { timezone: 'Europe/London', today });
+
+  it.each([
+    ['Winter break £99pp for 2 nights', { pricePer: 'person', groupSize: null }],
+    ['Three nights £99 for 2 nights', { pricePer: null, groupSize: null }],
+    ['Lunch £20 for 3 courses', { pricePer: null, groupSize: null }],
+    ['£30 per person, tables for 4', { pricePer: 'person', groupSize: null }],
+    ['Dinner £40 for two with wine', { pricePer: 'group', groupSize: 2 }],
+    ['£60 for 4 people, £5 each extra', { pricePer: 'group', groupSize: 4 }],
+  ])('reads who a price is for: %s', (text, expected) => {
+    expect(read(text)).toMatchObject(expected);
+  });
+
+  it.each(['Kids go free - adults £20', 'Buy one get one free £12', 'Free entry for under 5s this weekend', 'Buy one ticket get one ticket free'])('does not call an offer free for: %s', (subject) => {
+    expect(read(`Subject: ${subject}\n\nSee you soon.`).free).toBe(false);
+  });
+
+  it.each(['Free cinema tickets for members', 'Free preview tickets', 'Free front row seats'])('reads free with a word or two before the tickets: %s', (subject) => {
+    const d = read(`Subject: ${subject}\n\nSee you soon.`);
+    expect(d).toMatchObject({ free: true, discountedPrice: 0 });
+    expect(d.kinds).toContain('free-tickets');
+  });
+
+  it.each(['Buy one get one free cinema ticket', 'Kids get free cinema tickets', 'Free kids tickets', 'Free cinema tickets for under 5s', 'Free drink with your ticket', 'Free parking for ticket holders', 'Fee-free cinema tickets from £5', 'Booking fee free theatre tickets', 'Booking fee free tickets', 'Hassle-free entry to the gardens'])(
+    'does not call the tickets free for: %s',
+    (subject) => {
+      const d = read(`Subject: ${subject}\n\nSee you soon.`);
+      expect(d.free).toBe(false);
+      expect(d.kinds).not.toContain('free-tickets');
+    },
+  );
+
+  it.each(['Fee-free cinema tickets from £5', 'Booking fee free theatre tickets', 'Commission free tickets'])('keeps tickets with nothing charged on top as discounted ones: %s', (text) => {
+    const kinds = classifyOffer(text, { hasDiscount: true });
+    expect(kinds).toContain('discounted-tickets');
+    expect(kinds).not.toContain('free-tickets');
+  });
+
+  it('leaves an offer with a price out of free tickets when words come between "free" and "tickets"', () => {
+    const text = 'Free preview tickets';
+    expect(classifyOffer(text, { price: 0 })).toContain('free-tickets');
+    expect(classifyOffer(text, { price: 5, hasDiscount: true })).toEqual(['discounted-tickets']);
+    expect(read(`Subject: ${text}\n\nNow £5.`).kinds).not.toContain('free-tickets');
+    expect(draftFromPage(`<title>${text} £5</title>`, new URL('https://example.com/offer')).kinds).not.toContain('free-tickets');
+    const item: SourcedOffer = { sourceOfferId: 'a', title: text, provider: 'Larkmoor', url: 'https://example.com/offer', discountedPrice: 5, verification: 'needs-checking' };
+    expect(normaliseOffer(item, 'feed').kinds).not.toContain('free-tickets');
+  });
+
+  it('calls an offer free only when the words say so and there is no price', () => {
+    expect(read('Subject: Free tickets for the lantern parade\n\nSee you soon.')).toMatchObject({ free: true, discountedPrice: 0 });
+    expect(read('Subject: Lantern parade\n\nAdmission is free this year.').free).toBe(true);
+    expect(read('Subject: Free entry to the gardens\n\nParking £3.')).toMatchObject({ free: false, discountedPrice: 3 });
+  });
+
+  it.each([
+    ['2026-12-20', 'Valid 18 Dec to 3 Jan', '2026-12-18', '2027-01-03'],
+    ['2027-01-02', 'Valid 18 Dec to 3 Jan', '2026-12-18', '2027-01-03'],
+    ['2026-12-10', 'Valid 1 March to 30 April 2028', '2028-03-01', '2028-04-30'],
+    ['2026-12-10', 'Valid 1 March 2028 to 30 April', '2028-03-01', '2028-04-30'],
+  ])('reads a date range pasted on %s: %s', (day, text, from, until) => {
+    expect(read(`Winter trail. ${text}.`, day)).toMatchObject({ bookFrom: from, bookUntil: until });
+  });
+
+  it('gives no range when written years put the start after the end', () => {
+    expect(read('Winter trail. Valid 18 Dec 2027 to 3 Jan 2027.')).toMatchObject({ bookFrom: null, bookUntil: null });
+  });
+
   it('finds codes only where a code is named', () => {
     expect(codeIn('Use code SAVE20 at checkout')).toBe('SAVE20');
     expect(codeIn('Valid until 20 December')).toBeNull();
+  });
+
+  it('finds a code after "is", "below" or "at checkout", and hides every code it finds', () => {
+    for (const text of ['Your code is SAVE20', 'Use the code below: SAVE20', 'Enter code at checkout SAVE20', 'Code: SAVE20', 'Your code is WINTER']) expect(codeIn(text), text).toMatch(/^(SAVE20|WINTER)$/);
+    for (const text of ['The code is valid until Friday', 'THE CODE IS VALID UNTIL FRIDAY', 'Enter the code below to claim', 'Your code is on its way']) expect(codeIn(text), text).toBeNull();
+    const draft = draftFromEmail('Subject: Spring sale\n\nUse the code below: SAVE20. Terms apply: code EXTRA5 excludes weekends.', { timezone: 'Europe/London', today: TODAY });
+    expect(draft.code).toBe('SAVE20');
+    expect(`${draft.title} ${draft.description} ${draft.restrictions}`).not.toMatch(/SAVE20|EXTRA5/);
+    expect(draft.notes.join(' ')).toContain('More than one code');
   });
 });
 
@@ -444,6 +520,22 @@ describe('shared links', () => {
     const out = scrubCode({ title: 'Use BLUE10', description: 'code blue10 works', restrictions: 'x', url: 'https://a.example/x?c=BLUE10', priceText: null }, 'BLUE10');
     expect(JSON.stringify(out)).not.toMatch(/blue10/i);
     expect(out.url).toBe('https://a.example/x');
+  });
+
+  it('scrubs a code from the names, the price words and a link path too', () => {
+    const out = scrubCode({ provider: 'BLUE10 Club', venue: 'Hall BLUE10', town: 'blue10', priceText: 'with BLUE10', url: 'https://a.example/claim/BLUE%310?x=1' }, 'BLUE10');
+    expect(JSON.stringify(out)).not.toMatch(/blue10|BLUE%310/i);
+    expect(out.url).toBe('https://a.example/');
+  });
+
+  it('keeps the link and the names when the code is a word in them', () => {
+    // The site's own name is no secret.
+    expect(scrubCode({ url: 'https://blue10.example/claim' }, 'BLUE10').url).toBe('https://blue10.example/claim');
+    expect(scrubCode({ url: 'https://www.legoland.co.uk/offers/winter' }, 'LEGOLAND').url).toBe('https://www.legoland.co.uk/offers/winter');
+    expect(scrubCode({ url: 'https://blue10.example/claim/blue10' }, 'BLUE10').url).toBe('https://blue10.example/');
+    // A code with no figure in it is often the place's own name.
+    const out = scrubCode({ provider: 'LEGOLAND', venue: 'Legoland Windsor', town: 'Legoland', priceText: 'Use LEGOLAND' }, 'LEGOLAND');
+    expect(out).toMatchObject({ provider: 'LEGOLAND', venue: 'Legoland Windsor', town: 'Legoland', priceText: 'Use [code kept in Homewick]' });
   });
 });
 
@@ -511,6 +603,13 @@ describe('the genuine-saving check', () => {
     expect(s.note).toMatch(/Saves £7 a person \(28%\).*entered by the household on 2026-12-05\. Not verified: this price was not checked live\./);
   });
 
+  it('does not compare a price for an unstated number of people with a price for one', () => {
+    const check = { id: 'p1', label: 'Splash Park standard day ticket', keywords: ['splash park'], price: 25, url: '', origin: 'household', checkedAt: '2026-12-05T12:00:00Z', checkedBy: null };
+    const s = savingCheck(row({ title: 'Splash Park family ticket', discountedPrice: 60, standardPrice: null, pricePer: null }), [check], label);
+    expect(s).toMatchObject({ status: 'not-checked', standardPrice: null });
+    expect(s.note).toMatch(/does not say whether the price is per person/);
+  });
+
   it('says plainly when there is no saving', () => {
     const check = { id: 'p1', label: 'Standard ticket', keywords: ['splash park'], price: 15, url: '', origin: 'link', checkedAt: '2026-12-05T12:00:00Z', checkedBy: null };
     expect(savingCheck(row(), [check], label).status).toBe('no-saving');
@@ -565,6 +664,13 @@ describe('offers ingest', () => {
     expect(kept!.currency).toBe('GBP');
     // Read again, it is the same offer.
     expect(ingest([long], meta('member-long'))).toMatchObject({ added: 0, unchanged: 1 });
+  });
+
+  it('ends a ballot with only a closing date on that day, but not one whose tickets go on sale later', () => {
+    const none = { expiresOn: null, eventEnd: null, eventStart: null, bookUntil: null, releaseAt: null, ballotClosesOn: '2027-01-10' };
+    expect(lastUsefulDay(none)).toBe('2027-01-10');
+    expect(lastUsefulDay({ ...none, releaseAt: '2027-02-01T09:00:00.000Z' })).toBeNull();
+    expect(lastUsefulDay({ ...none, eventStart: '2027-03-01' })).toBe('2027-03-01');
   });
 
   it('stores past member days as expired, and expires or withdraws stale offers daily', () => {
@@ -687,6 +793,21 @@ describe('offers and memberships over HTTP', () => {
     expect(eligible.every((o) => o.eligible)).toBe(true);
   });
 
+  it('keeps a stated percentage when no two prices give one', async () => {
+    const save = async (input: Record<string, unknown>) => (await t.api<Offer>('POST', '/api/discover/offers', input)).body;
+    const stated = await save({ title: 'Members get a quarter off', percentSaved: 25 });
+    expect(stated.percentSaved).toBe(25);
+    expect((await t.api<Offer>('PATCH', `/api/discover/offers/${stated.id}`, { title: 'A quarter off' })).body.percentSaved).toBe(25);
+    expect((await save({ title: 'Two prices', standardPrice: 40, discountedPrice: 20, percentSaved: 25 })).percentSaved).toBe(50);
+    await t.api('DELETE', `/api/discover/offers/${stated.id}`);
+  });
+
+  it('does not file a typed-in offer with a price under free tickets for "free preview tickets"', async () => {
+    const made = await t.api<Offer>('POST', '/api/discover/offers', { title: 'Free preview tickets', discountedPrice: 5 });
+    expect(made.body.kinds).not.toContain('free-tickets');
+    await t.api('DELETE', `/api/discover/offers/${made.body.id}`);
+  });
+
   it('imports from an email without saving, then saves a confirmed offer with its code kept for grown-ups only', async () => {
     const draft = await t.api<OfferDraft>('POST', '/api/discover/offers/import/email', { text: SYNTHETIC_BALLOT_EMAIL });
     expect(draft.status).toBe(200);
@@ -743,6 +864,70 @@ describe('offers and memberships over HTTP', () => {
     expect((await t.api('POST', '/api/discover/offers/import/link', { url: 'http://127.0.0.1/x' })).status).toBe(400);
   });
 
+  it('measures a wall display’s distances from near home, not from home itself', async () => {
+    // By id: the two lists are not sorted alike (a display is not told which memberships are held).
+    const far = async (cookie: string) => (await as<OfferPage>(cookie, 'GET', '/api/discover/offers?maxDistanceKm=2000&limit=500')).body.offers.map((o) => [o.id, o.distanceKm] as const).sort((a, b) => a[0].localeCompare(b[0]));
+    const [shown, exact] = [await far(display), await far(t.cookie)];
+    expect(shown.some(([, km]) => km !== null)).toBe(true);
+    expect(shown).not.toEqual(exact);
+    t.app.settings.patch({ latitude: 53.7912, longitude: -1.5388 } as never);
+    expect(await far(display)).toEqual(shown);
+    expect(await far(t.cookie)).not.toEqual(exact);
+    t.app.settings.patch({ latitude: 53.8008, longitude: -1.5491 } as never);
+  });
+
+  it('takes a code added later out of what was already saved', async () => {
+    const made = await t.api<Offer>('POST', '/api/discover/offers', { title: 'Boat trips', priceText: 'Quote RIVER55', url: 'https://boats.example/claim/RIVER55', provider: 'Boats' });
+    const patched = await t.api<Offer>('PATCH', `/api/discover/offers/${made.body.id}`, { code: 'RIVER55' });
+    expect(patched.body).toMatchObject({ code: 'RIVER55', url: 'https://boats.example/', priceText: 'Quote [code kept in Homewick]' });
+    expect((await as(display, 'GET', `/api/discover/offers/${made.body.id}`)).text).not.toContain('RIVER55');
+    await t.api('DELETE', `/api/discover/offers/${made.body.id}`);
+  });
+
+  it('does not tell a wall display which memberships are held, or what was saved unless the layer is on', async () => {
+    const list = async (cookie: string, query: string) => (await as<OfferPage>(cookie, 'GET', `/api/discover/offers?section=exclusive&limit=500${query}`)).body.offers;
+    expect((await list(t.cookie, '')).some((o) => o.membershipKey && o.eligible)).toBe(true);
+    const shown = await list(display, '');
+    expect(shown.filter((o) => o.membershipKey).map((o) => o.eligible)).not.toContain(true);
+    expect((await list(display, '&eligibleOnly=1')).map((o) => o.id)).toEqual(shown.map((o) => o.id));
+
+    const made = await t.api<Offer>('POST', '/api/discover/offers', { title: 'Spa afternoon', expiresOn: '2027-01-20' });
+    await t.api('POST', `/api/discover/offers/${made.body.id}/mark`, { saved: true });
+    const ends = async (cookie: string) => (await as<OfferCalendarItem[]>(cookie, 'GET', '/api/discover/offers/calendar?from=2027-01-01&to=2027-01-31&layers=expiries')).body.map((i) => i.offerId);
+    expect(await ends(display)).toEqual([]);
+    expect(await ends(t.cookie)).toContain(made.body.id);
+    await t.api('PUT', '/api/discover/offers/prefs', { layers: { expiries: true } });
+    expect(await ends(display)).toContain(made.body.id);
+    await t.api('PUT', '/api/discover/offers/prefs', { layers: { expiries: false } });
+    await t.api('DELETE', `/api/discover/offers/${made.body.id}`);
+  });
+
+  it('puts the end date of an offer for a typed-in membership on the calendar', async () => {
+    const card = await t.api<Membership>('POST', '/api/discover/memberships', { name: 'Town Library Card' });
+    const made = await t.api<Offer>('POST', '/api/discover/offers', { title: 'Card holders’ film night', membershipKey: 'Town Library Card', expiresOn: '2027-01-20' });
+    expect(made.body.eligible).toBe(true);
+    const items = await t.api<OfferCalendarItem[]>('GET', '/api/discover/offers/calendar?from=2027-01-01&to=2027-01-31');
+    expect(items.body.map((i) => i.id)).toContain(`${made.body.id}:expiry`);
+    await t.api('DELETE', `/api/discover/offers/${made.body.id}`);
+    await t.api('DELETE', `/api/discover/memberships/${card.body.id}`);
+  });
+
+  it('puts back a deleted offer or membership after the person named on it has left', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const made = await as<Offer>(jo.cookie, 'POST', '/api/discover/offers', { title: 'Kite day', confirmed: true });
+    const card = await as<Membership>(jo.cookie, 'POST', '/api/discover/memberships', { name: 'Kite Club', holderIds: [jo.member.id] });
+    expect((await t.api('DELETE', `/api/discover/offers/${made.body.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/discover/memberships/${card.body.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${jo.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    const trash = await t.api<{ id: string; recordId: string }[]>('GET', '/api/trash');
+    for (const id of [made.body.id, card.body.id]) {
+      const entry = trash.body.find((i) => i.recordId === id)!;
+      expect((await t.api('POST', `/api/trash/${entry.id}/restore`)).status, id).toBe(200);
+    }
+    expect((await t.api<Offer>('GET', `/api/discover/offers/${made.body.id}`)).body).toMatchObject({ title: 'Kite day', verification: 'verified', verifiedByName: null });
+    expect(store.membership(card.body.id)!.holderIds).toEqual([]);
+  });
+
   it('saves and hides per member; the display cannot mark', async () => {
     const page = (await as<OfferPage>(sam.cookie, 'GET', '/api/discover/offers?section=exclusive')).body;
     const id = page.offers[0]!.id;
@@ -783,6 +968,7 @@ describe('offers and memberships over HTTP', () => {
     expect(items.map((i) => i.layer)).toEqual(expect.arrayContaining(['member-events', 'ballots', 'releases', 'expiries']));
     expect(JSON.stringify(items)).not.toMatch(/PANTO99|SWITCHON27/);
 
+    expect((await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).status).toBe(200);
     const feeds = (await t.api<{ extra: { key: string; url: string }[] }>('GET', '/api/discover/feeds')).body;
     expect(feeds.extra.map((f) => f.key)).toEqual(expect.arrayContaining(['offers-member-events', 'offers-expiries', 'offers-ballots', 'offers-releases']));
     // Children do not get the household feed addresses.

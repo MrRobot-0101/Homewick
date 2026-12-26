@@ -4,6 +4,7 @@
  * storage limit, search, and the clean-up of left-over files.
  */
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -158,6 +159,55 @@ describe('files: taking the location out of pictures (unit)', () => {
     expect(text).not.toMatch(/2,35/);
     expect(text).not.toMatch(/12\/1/);
     expect(text).toContain('exif:GPSLatitude="'); // still well-formed: the attribute is there, blank
+    expect(await hasLocation(out.data)).toBe(false);
+  });
+
+  it('blanks XMP location fields in a packet without the usual wrapper', async () => {
+    const jpeg = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    const bare = XMP.slice(XMP.indexOf('<rdf:RDF'), XMP.indexOf('</x:xmpmeta>'));
+    const input = Buffer.concat([jpeg, Buffer.from(bare, 'latin1')]);
+    expect(await hasLocation(input)).toBe(true);
+    const out = await withoutLocation(input);
+    expect(out.data.length).toBe(input.length);
+    expect(out.data.toString('latin1')).not.toMatch(/51,27|2,35/);
+    expect(await hasLocation(out.data)).toBe(false);
+  });
+
+  it('re-encodes a PNG whose location is in packed or hex-written text', async () => {
+    const png = await plainPng();
+    const end = png.indexOf('IEND', 0, 'latin1') - 4;
+    const withChunk = (type: string, data: Buffer) => Buffer.concat([png.subarray(0, end), pngChunk(type, data), png.subarray(end)]);
+    const packed = withChunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0\x01\0\0\0', 'latin1'), zlib.deflateSync(Buffer.from(XMP, 'latin1'))]));
+    const hex = Buffer.from(XMP, 'latin1').toString('hex').replace(/.{72}/g, '$&\n');
+    const written = withChunk('zTXt', Buffer.concat([Buffer.from('Raw profile type xmp\0\0', 'latin1'), zlib.deflateSync(Buffer.from(`\nxmp\n    ${XMP.length}\n${hex}\n`, 'latin1'))]));
+    for (const input of [packed, written]) {
+      expect(await hasLocation(input)).toBe(true);
+      const out = await withoutLocation(input);
+      expect(out.changed).toBe(true);
+      expect(out.data.includes('iTXt') || out.data.includes('zTXt')).toBe(false);
+      await sharp(out.data, { failOn: 'error' }).raw().toBuffer();
+    }
+    // Packed text that says nothing about a place is left alone.
+    const harmless = withChunk('zTXt', Buffer.concat([Buffer.from('Comment\0\0', 'latin1'), zlib.deflateSync(Buffer.from('A day out'))]));
+    expect((await withoutLocation(harmless)).data).toBe(harmless);
+  });
+
+  it('blanks the position written in the video of a motion photo, keeping the video', async () => {
+    const jpeg = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    const box = (type: string, data: Buffer) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(data.length + 8, 0);
+      head.write(type, 4, 'latin1');
+      return Buffer.concat([head, data]);
+    };
+    const place = '+51.4500-002.5800/';
+    const video = Buffer.concat([box('ftyp', Buffer.from('isommp42', 'latin1')), box('moov', box('udta', box('\xa9xyz', Buffer.concat([Buffer.from([0, place.length, 0x15, 0xc7]), Buffer.from(place, 'latin1')]))))]);
+    const input = Buffer.concat([jpeg, video]);
+    expect(await hasLocation(input)).toBe(true);
+    const out = await withoutLocation(input);
+    expect(out.data.length).toBe(input.length);
+    expect(out.data.includes(place)).toBe(false);
+    expect(out.data.includes('ftypisommp42')).toBe(true);
     expect(await hasLocation(out.data)).toBe(false);
   });
 
@@ -452,6 +502,39 @@ describe('files: an upload is checked again once it has all arrived', () => {
   });
 });
 
+describe('files: an upload is checked again once the files are ready to save', () => {
+  let t: TestApp;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    return t.close();
+  });
+
+  /** Runs `meanwhile` while the server is filing the upload away, after the whole request has arrived. */
+  const during = (meanwhile: () => void) => {
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementationOnce(async (from, to) => {
+      meanwhile();
+      return rename(from, to);
+    });
+  };
+
+  it('keeps nothing when the person is signed out, or the record goes, in the meantime', async () => {
+    t = withRecords(await createTestApp());
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const rows = () => t.app.db.prepare('SELECT COUNT(*) AS n FROM attachments').get();
+    const file = [{ name: 'vet.pdf', data: PDF }];
+
+    during(() => void t.app.db.prepare('DELETE FROM sessions WHERE member_id = ?').run(sam.member.id));
+    expect((await upload(t, sam.cookie, 'pets.record', 'r1', file)).status).toBe(401);
+    expect(rows()).toEqual({ n: 0 });
+
+    during(() => void t.app.db.prepare("DELETE FROM pets_records WHERE id = 'r2'").run());
+    expect((await upload(t, t.cookie, 'pets.record', 'r2', file)).status).toBe(404);
+    expect(rows()).toEqual({ n: 0 });
+    expect(fs.readdirSync(storeDir(t)).filter((f) => f !== '.tmp')).toEqual([]);
+  });
+});
+
 describe('files: booking, vet and insurance paperwork', () => {
   let t: TestApp;
   let adult: string;
@@ -511,6 +594,18 @@ describe('files: booking, vet and insurance paperwork', () => {
     // And it can be taken back.
     expect((await as(t, adult, 'PATCH', `/api/attachments/${ticket.id}`, { childrenCanSee: false })).statusCode).toBe(200);
     expect((await as(t, child, 'GET', ticket.url)).statusCode).toBe(403);
+  });
+
+  it('a file taken back from the children takes its activity lines with it', async () => {
+    const [form] = (await upload(t, t.cookie, 'trips.booking', 'b1', [{ name: 'form.pdf', data: PDF }])).body as Attachment[];
+    const lines = async (cookie: string) => ((await as(t, cookie, 'GET', '/api/activity?module=attachments')).json() as ActivityPage).entries.filter((e) => e.recordId === form!.id);
+    await as(t, adult, 'PATCH', `/api/attachments/${form!.id}`, { childrenCanSee: true });
+    await as(t, adult, 'PATCH', `/api/attachments/${form!.id}`, { name: 'school-form.pdf' });
+    expect((await lines(child)).map((e) => e.summary)).toEqual([expect.stringContaining('school-form.pdf')]);
+
+    await as(t, adult, 'PATCH', `/api/attachments/${form!.id}`, { childrenCanSee: false });
+    expect(await lines(child)).toEqual([]);
+    expect(await lines(adult)).toHaveLength(4);
   });
 
   it('only paperwork has the switch, and the record’s own guard still wins', async () => {
@@ -622,6 +717,47 @@ describe('files: Recently deleted', () => {
     expect(await trashItem(sam.cookie, booking.id)).toBeTruthy();
     expect(await trashItem(child.cookie, booking.id)).toBeUndefined();
     expect(await trashItem(child.cookie, secret.id)).toBeUndefined();
+  });
+
+  it('keeps a file from someone its record has been closed to since it was deleted', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    let shared = true;
+    t.app.services.attachments!.guard!('demo.surprise', (_type, _id, viewer) => shared || viewer.memberId !== sam.member.id);
+    const [a] = (await upload(t, t.cookie, 'demo.surprise', 's1', [{ name: 'receipt.pdf', data: PDF }])).body as Attachment[];
+    await t.api('DELETE', `/api/attachments/${a.id}`);
+    expect(await trashItem(sam.cookie, a.id)).toBeTruthy();
+    shared = false;
+    expect(await trashItem(sam.cookie, a.id)).toBeUndefined();
+    expect(await trashItem(t.cookie, a.id)).toBeTruthy();
+  });
+
+  it('lets a child put back only a file on a record whose files they may change', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const theirs = (await as(t, sam.cookie, 'POST', '/api/occasions/bucket', { title: 'Build a den' })).json() as { id: string };
+    const other = (await t.api<{ id: string }>('POST', '/api/occasions/bucket', { title: 'See the sea' })).body;
+    const restore = async (owner: string) => {
+      const [a] = (await upload(t, t.cookie, 'occasions.bucket', owner, [{ name: 'day.pdf', data: PDF }])).body as Attachment[];
+      expect((await t.api('DELETE', `/api/attachments/${a.id}`)).status).toBe(200);
+      const item = await trashItem(t.cookie, a.id);
+      const res = await as(t, sam.cookie, 'POST', `/api/trash/${item!.id}/restore`);
+      return { status: res.statusCode, waiting: Boolean(await trashItem(t.cookie, a.id)) };
+    };
+    expect(await restore(other.id)).toEqual({ status: 403, waiting: true });
+    expect(await restore(theirs.id)).toEqual({ status: 200, waiting: false });
+  });
+
+  it('puts a file back only when the household’s own limit has room for it', async () => {
+    const big = Buffer.concat([PDF, Buffer.alloc(4000, 0x20)]);
+    setQuota(t, big.length + 100);
+    const [a] = (await upload(t, t.cookie, 'pets.record', 'r1', [{ name: 'first.pdf', data: big }])).body as Attachment[];
+    await t.api('DELETE', `/api/attachments/${a.id}`);
+    const [b] = (await upload(t, t.cookie, 'pets.record', 'r1', [{ name: 'second.pdf', data: big }])).body as Attachment[];
+    const item = await trashItem(t.cookie, a.id);
+    const full = await t.api<{ error: string }>('POST', `/api/trash/${item!.id}/restore`);
+    expect([full.status, full.body.error]).toEqual([409, 'storage_full']);
+    expect(await trashItem(t.cookie, a.id)).toBeTruthy();
+    await t.api('DELETE', `/api/attachments/${b.id}`);
+    expect((await t.api('POST', `/api/trash/${item!.id}/restore`)).status).toBe(200);
   });
 
   it('puts a file back without its uploader when they have left the family', async () => {
@@ -749,6 +885,38 @@ describe('files: household storage', () => {
     const u = (await t.api<StorageUsage>('GET', '/api/storage')).body;
     expect(u.warning).toBe(true);
     expect(u.full).toBe(false);
+  });
+});
+
+/* ───────────────────────────── A private expense’s files ───────────────────────────── */
+
+describe('files on a private expense', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    t = await createTestApp();
+  });
+  afterEach(() => t.close());
+
+  it('are never named to a grown-up who joins the household later', async () => {
+    const made = await t.api<{ id: string }>('POST', '/api/money/expenses', { description: 'Ring', amount: 40, paidBy: t.admin.id, split: [{ memberId: t.admin.id }], private: true });
+    expect(made.status).toBe(200);
+    const [kept] = (await upload(t, t.cookie, 'money.expense', made.body.id, [{ name: 'quartz-kept.pdf', data: PDF }])).body as Attachment[];
+    const [gone] = (await upload(t, t.cookie, 'money.expense', made.body.id, [{ name: 'quartz-gone.pdf', data: PDF }])).body as Attachment[];
+    expect((await as(t, t.cookie, 'DELETE', `/api/attachments/${gone.id}`)).statusCode).toBe(200);
+
+    const jo = (await t.addMember({ name: 'Jo', role: 'adult' })).cookie;
+    const seen = async (cookie: string) => (await as(t, cookie, 'GET', '/api/activity')).body + (await as(t, cookie, 'GET', '/api/trash')).body;
+    expect(await seen(jo)).not.toContain('quartz');
+    const [item] = ((await as(t, t.cookie, 'GET', '/api/trash')).json() as DeletedItem[]).filter((d) => d.recordId === gone.id);
+    expect(item.title).toBe('quartz-gone.pdf');
+    expect((await as(t, jo, 'DELETE', `/api/trash/${item.id}`)).statusCode).toBe(404);
+    expect((await as(t, jo, 'GET', kept.url)).statusCode).toBe(404);
+
+    // One saved without its people is asked about when it is read.
+    t.app.db.prepare('UPDATE platform_trash SET member_ids = ? WHERE record_id = ?').run('[]', gone.id);
+    expect((await as(t, jo, 'GET', '/api/trash')).body).not.toContain('quartz');
+    expect((await as(t, jo, 'POST', `/api/trash/${item.id}/restore`)).statusCode).toBe(404);
+    expect((await as(t, t.cookie, 'POST', `/api/trash/${item.id}/restore`)).statusCode).toBe(200);
   });
 });
 

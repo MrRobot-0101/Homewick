@@ -172,6 +172,38 @@ describe('existing households: PIN update on the next visit', () => {
     expect((await new Browser(t.app, t.deviceCookie).send('POST', '/api/auth/login', { memberId: t.admin.id, pin: '739104' })).status).toBe(200);
   });
 
+  it('until the PIN is confirmed, what everyone may read leaves out what is for grown-ups only', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    expect((await t.api('POST', '/api/trips/documents', { memberId: sam.member.id, type: 'passport', expiryDate: '2034-01-01' })).status).toBe(200);
+    expect((await t.api('POST', '/api/money/payments', { name: 'Broadband', amount: 32, frequency: 'yearly', nextDate: '2030-01-05' })).status).toBe(200);
+    const parent = new Browser(t.app, t.cookie);
+    const documents = async () => (await parent.send<{ memberId: string }[]>('GET', '/api/trips/documents')).body.length;
+    const found = async () => JSON.stringify((await parent.send('GET', '/api/search?q=Broadband')).body).includes('/money');
+    const agenda = async () => JSON.stringify((await parent.send('GET', '/api/agenda?from=2030-01-01&to=2030-01-31')).body).includes('Broadband');
+    expect([await documents(), await found(), await agenda()]).toEqual([1, true, true]);
+
+    t.app.db.prepare(`UPDATE members SET pin_status = 'legacy' WHERE id = ?`).run(t.admin.id);
+    expect([await documents(), await found(), await agenda()]).toEqual([0, false, false]);
+    // The session itself is still the admin's, and the settings are as ever.
+    expect((await parent.status()).body.session).toMatchObject({ role: 'admin', pinUpdate: 'confirm' });
+    expect((await parent.send('GET', '/api/settings')).status).toBe(200);
+
+    expect((await parent.send('POST', '/api/auth/pin-upgrade', { currentPin: TEST_PIN })).status).toBe(200);
+    expect([await documents(), await found(), await agenda()]).toEqual([1, true, true]);
+  });
+
+  it('a grown-up with no PIN at all reads nothing for grown-ups only', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    expect((await t.api('POST', '/api/trips/documents', { memberId: sam.member.id, type: 'passport', expiryDate: '2034-01-01' })).status).toBe(200);
+    t.app.db.prepare('UPDATE members SET pin_hash = NULL WHERE id = ?').run(t.admin.id);
+    const parent = new Browser(t.app, t.cookie);
+    for (const url of ['/api/money/summary', '/api/auth/display-links']) expect((await parent.send('GET', url)).body.error, url).toBe('pin_required');
+    expect((await parent.send<unknown[]>('GET', '/api/trips/documents')).body).toEqual([]);
+    expect((await parent.send('PATCH', `/api/members/${t.admin.id}`, { pin: '739104' })).status).toBe(200);
+    expect((await parent.send<unknown[]>('GET', '/api/trips/documents')).body).toHaveLength(1);
+    expect((await parent.send('GET', '/api/money/summary')).status).toBe(200);
+  });
+
   it('an old PIN that already meets the rules only needs confirming once', async () => {
     t.app.db.prepare(`UPDATE members SET pin_status = 'legacy' WHERE id = ?`).run(t.admin.id);
     const parent = new Browser(t.app, t.cookie);
@@ -877,6 +909,33 @@ describe('child profiles and device approvals are independent', () => {
     expect(count(t.app, 'SELECT COUNT(*) AS n FROM members WHERE id = ?', kid.member.id)).toBe(1);
   });
 
+  it('cancelling a "someone new" request and asking again still lets turning it down remove the person', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
+    const phone = new Browser(t.app, '', PHONE);
+    await phone.send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Cousin Sam' }, pin: '739104' });
+    expect((await phone.send('DELETE', '/api/auth/device/request')).status).toBe(200);
+    expect((await phone.send('POST', '/api/auth/device/request', { via: 'sign-in', name: 'Cousin Sam', pin: '739104' })).status).toBe(200);
+    const [req] = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests;
+    expect(req!.joining).toEqual({ role: 'adult' });
+    expect((await t.api('POST', `/api/security/devices/${req!.id}/reject`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(count(t.app, `SELECT COUNT(*) AS n FROM members WHERE name = 'Cousin Sam'`)).toBe(0);
+  });
+
+  it('someone who joined and has since used the family tablet is not removed by turning down their phone', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    const phone = new Browser(t.app, '', PHONE);
+    await phone.send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam' }, pin: '739104' });
+    await phone.send('DELETE', '/api/auth/device/request');
+    const tablet = await t.newDevice();
+    const id = (t.app.db.prepare(`SELECT id FROM members WHERE name = 'Sam'`).get() as { id: string }).id;
+    expect((await new Browser(t.app, tablet.cookie).send('POST', '/api/auth/login', { memberId: id, pin: '739104' })).status).toBe(200);
+    await phone.send('POST', '/api/auth/device/request', { via: 'sign-in', name: 'Sam', pin: '739104' });
+    const [req] = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests;
+    expect(req!.joining).toBeUndefined();
+    await t.api('POST', `/api/security/devices/${req!.id}/reject`, { parentPin: TEST_PIN });
+    expect(count(t.app, 'SELECT COUNT(*) AS n FROM members WHERE id = ?', id)).toBe(1);
+  });
+
   it('approving a request without naming it calls it after the person ("Maya’s phone")', async () => {
     const kid = await t.addMember({ name: 'Maya', role: 'child' });
     const link = await t.api('POST', '/api/auth/invites', { memberId: kid.member.id, parentPin: TEST_PIN });
@@ -1005,6 +1064,29 @@ describe('first parent, first device, and recovery', () => {
     expect(wrong.body.message).toMatch(/^That setup code isn’t right/);
     expect(wrong.body.message).not.toContain('brass-otter-7');
     expect((await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'brass-otter-7' })).status).toBe(200);
+  });
+
+  it('a long setup code is taken also once wrong codes have reached the shared limit', async () => {
+    const setup = (from: string, setupToken: string) =>
+      app.inject({ method: 'POST', url: '/api/auth/setup', remoteAddress: from, payload: { householdName: 'H', member: { name: 'Pat', pin: '739104' }, setupToken } });
+    const fill = async () => {
+      for (let i = 0; i < 100; i++) expect((await setup(`198.51.100.${Math.floor(i / 10) + 1}`, 'WRONG')).statusCode).toBe(403);
+    };
+    // A code Homewick made itself.
+    await fresh({ setupCodeAuto: true });
+    const code = app.config.setupToken;
+    await fill();
+    expect((await setup('203.0.113.5', 'WRONG')).statusCode).toBe(429);
+    // Each connection still has only its ten, also while the shared limit is up.
+    for (let i = 0; i < 10; i++) expect((await setup('203.0.113.6', 'WRONG')).statusCode).toBe(429);
+    expect((await setup('203.0.113.6', code)).statusCode).toBe(429);
+    expect((await setup('203.0.113.7', code)).statusCode).toBe(200);
+    await app.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    // A short code of the installer's own choosing keeps the shared limit.
+    await fresh({ setupToken: 'brass-otter-7' });
+    await fill();
+    expect((await setup('203.0.113.7', 'brass-otter-7')).statusCode).toBe(429);
   });
 
   it('a recovery link from the server’s command line restores a parent with no trusted device left', async () => {

@@ -63,6 +63,19 @@ describe('sources runner', () => {
     return { runner, request, ingested };
   };
 
+  it('takes away what a removed address brought: when the lines are saved and at each run', async () => {
+    const source = double({ configSpec: { label: 'Feeds', help: 'x', urls: true }, stillListed: (config) => (id) => config.includes(id) });
+    const { runner } = make([source]);
+    const removed: string[][] = [];
+    runner.setRemover('events', (sourceId, keep) => removed.push([sourceId, ...['a', 'b'].filter((id) => !keep(id))]));
+    runner.setConfig('test-source', ['a']);
+    expect(removed).toEqual([['test-source', 'b']]);
+    removed.length = 0;
+    await runner.tick();
+    expect(removed.length).toBeGreaterThan(0);
+    expect(removed.every((r) => r.join() === 'test-source,b')).toBe(true);
+  });
+
   it('runs a new source at once, then not again until six hours have passed', async () => {
     const a = double({});
     const { runner, ingested } = make([a]);
@@ -138,6 +151,50 @@ describe('sources runner', () => {
     runner.setKey('test-source', 'secret-key-1234567890');
     expect(runner.status(a).keyMask).not.toContain('secret');
     expect((await runner.syncNow('test-source'))[0].ok).toBe(true);
+  });
+
+  it('"Sync now" keeps the interval and back-off of a source on the operator’s account', async () => {
+    let status = 0;
+    const a = double({
+      operator: () => ({ lines: ['feed'] }),
+      behave: async () => {
+        if (status) throw new HttpStatusError(status, '7200');
+      },
+    });
+    const { runner } = make([a]);
+    const sync = async (minutes: number) => {
+      vi.setSystemTime(new Date(START.getTime() + minutes * MIN));
+      return (await runner.syncNow('test-source'))[0]!;
+    };
+    expect((await sync(0)).ok).toBe(true);
+    expect((await sync(60)).skipped).toBe('too-soon');
+    status = 429;
+    expect((await sync(361)).ok).toBe(false);
+    expect((await sync(400)).skipped).toBe('too-soon');
+    status = 0;
+    expect((await sync(482)).ok).toBe(true);
+  });
+
+  it('waits a day at most however long the answer asks, and a fault in one source does not stop the next', async () => {
+    const slow = double({
+      behave: async () => {
+        throw new HttpStatusError(429, '1e300');
+      },
+    });
+    const later = double({ id: 'later-source', label: 'Later source' });
+    const { runner } = make([slow, later]);
+    expect((await runner.tick()).map((o) => o.ok)).toEqual([false, true]);
+    expect(new Date(runner.state.get('test-source').backoffUntil!).getTime() - START.getTime()).toBe(24 * 60 * MIN);
+
+    const broken = double({ id: 'broken-source', minIntervalMinutes: 0 });
+    Object.defineProperty(broken, 'configSpec', {
+      get: () => {
+        throw new Error('broken');
+      },
+    });
+    const after = double({ id: 'after-source' });
+    const second = make([broken, after]).runner;
+    expect((await second.syncNow()).map((o) => o.ok)).toEqual([false, true]);
   });
 
   it('manual sync is allowed every five minutes at most', async () => {
@@ -234,6 +291,8 @@ describe('admin source routes', () => {
     expect((await t.api('PATCH', '/api/discover/admin/sources/icsfeeds', { config: ['http://127.0.0.1/x.ics'] })).status).toBe(400);
     const ok = await t.api('PATCH', '/api/discover/admin/sources/icsfeeds', { config: ['https://example.org/events.ics'] });
     expect(ok.body.config).toEqual(['https://example.org/events.ics']);
+    const subscribed = await t.api('PATCH', '/api/discover/admin/sources/icsfeeds', { config: ['webcal://example.org/events.ics', 'https://example.org/events.ics', 'WEBCALS://example.org/other.ics'] });
+    expect(subscribed.body.config).toEqual(['https://example.org/events.ics', 'https://example.org/other.ics']);
   });
 
   it('only admins', async () => {

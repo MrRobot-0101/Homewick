@@ -7,6 +7,7 @@ import { PhoneLink, useDemo } from '../demo';
 import { houseApi, useAct, useEmergency, useHouseSettings } from './api';
 import { looksPrivate, telHref } from './format';
 import { HousePage, LoadError, MoreDetails, NotesField, SelectField, SheetFooter, TextField, useFields } from './parts';
+import { isRefusal } from '../../lib/api';
 
 /**
  * The "only grown-ups" switch. On a new line it follows the label until the adult flips it: a label
@@ -155,7 +156,7 @@ export function EmergencyPage() {
     <HousePage title="In an emergency">
       {query.isPending ? (
         <LoadingBlock label="Loading…" />
-      ) : query.isError || !info ? (
+      ) : !info || isRefusal(query.error) ? (
         <LoadError what="the emergency page" error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>

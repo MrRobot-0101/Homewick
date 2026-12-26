@@ -13,9 +13,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ID, SearchHit, SessionRole, Visibility } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
-import { forbidden, httpError } from '../../core/util.js';
+import { badRequest, forbidden, httpError } from '../../core/util.js';
 import { loadShares, replaceShares, type ShareRow } from '../guests/shares.js';
-import { BOOKING_META, BOOKING_TYPES, bookingTitle, ids, type BookingRow, type IdeaRow, type PackingRow, type PlanRow, type SpendRow, type TripRow, type TripsStore } from './store.js';
+import { BOOKING_META, BOOKING_TYPES, TRIP_IDEAS_MAX, bookingTitle, ids, type BookingRow, type IdeaRow, type PackingRow, type PlanRow, type SpendRow, type TripRow, type TripsStore } from './store.js';
 
 export interface TripSnapshot {
   trip: TripRow;
@@ -42,6 +42,12 @@ export interface IdeaSnapshot {
 }
 
 const isAdult = (role: SessionRole) => role === 'admin' || role === 'adult';
+
+/** Refuses another idea on a trip that holds as many as it can, whether it is new or put back. */
+export function checkIdeaRoom(db: FastifyInstance['db'], tripId: ID): void {
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM trips_ideas WHERE trip_id = ?').get(tripId) as { n: number };
+  if (n >= TRIP_IDEAS_MAX) throw badRequest(`This trip has all the ideas it can hold (${TRIP_IDEAS_MAX}). Remove one to add another.`);
+}
 
 /** Record a line in the household activity log (a no-op without the platform). `summary` follows the person's name: "added the trip …". */
 export function tripsActivity(
@@ -181,6 +187,7 @@ export function registerTripsPlatform(app: FastifyInstance, store: TripsStore): 
       if (!isAdult(by.role) && (!by.memberId || s.idea.created_by !== by.memberId)) throw forbidden('You can only put back ideas you added');
       if (!tripExists(s.idea.trip_id)) throw httpError(409, 'conflict', `Put the trip “${s.tripName}” back first`);
       if (q.idea.get(s.idea.id, s.idea.trip_id)) throw httpError(409, 'conflict', 'That idea is already back');
+      checkIdeaRoom(db, s.idea.trip_id);
       const known = members();
       db.transaction(() => {
         insert('trips_ideas', { ...s.idea, hearts: keepList(known, s.idea.hearts), created_by: keep(known, s.idea.created_by) });

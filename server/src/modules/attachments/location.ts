@@ -15,7 +15,9 @@ import { SHARP_INPUT_LENIENT } from '../photos/limits.js';
  * How: every EXIF block in the file (JPEG APP1 and the extra images of a multi-picture JPEG, PNG
  * eXIf, WebP EXIF, the Exif item of HEIC/AVIF) is a little TIFF structure. Its GPS directory is
  * emptied in place — entries and their values overwritten with zeros, the entry count set to 0 —
- * and XMP location fields are blanked with spaces. Nothing changes length, so no offsets move and
+ * and XMP location fields are blanked with spaces, as is the position of a video saved after the
+ * picture (a motion photo). A location in a packed or hex-written PNG text chunk cannot be edited
+ * in place, so such a picture is re-encoded. Nothing changes length, so no offsets move and
  * the picture's pixels, orientation, date and camera details are untouched. PNG chunk checksums are
  * recomputed. Afterwards the result is checked again; if any location is still found (an unusual
  * container or directory) the picture is re-encoded by sharp, which keeps no metadata at all.
@@ -235,8 +237,11 @@ export const isJpegData = (buf: Buffer): boolean => buf.length > 3 && buf[0] ===
 
 /* ───────── XMP ───────── */
 
-const XMP_OPEN = Buffer.from('<x:xmpmeta', 'latin1');
-const XMP_CLOSE = Buffer.from('</x:xmpmeta>', 'latin1');
+/** An XMP packet, with its usual wrapper or (second) without it. */
+const XMP_ELEMENTS = [
+  ['<x:xmpmeta', '</x:xmpmeta>'],
+  ['<rdf:RDF', '</rdf:RDF>'],
+].map(([open, close]) => ({ open: Buffer.from(open!, 'latin1'), close: Buffer.from(close!, 'latin1') }));
 /** The part of `exif:GPSLatitude` that marks a location name, in an attribute or an element. */
 const GPS_NAME = /:gps[A-Za-z]*/gi;
 const CLOSING_TAG = /<\/([A-Za-z][\w.-]*:gps[A-Za-z]*)\s*>/gi;
@@ -244,22 +249,112 @@ const NAME_CHAR = /[\w.-]/;
 const ATTR_START = /\s*=\s*(["'])/y;
 const QUOTE = /["']/g;
 
-/** The XMP packets, none overlapping another. */
+/** The XMP packets, none inside another. */
 function xmpPackets(buf: Buffer): Range[] {
   const out: Range[] = [];
   let bytes = 0;
-  let at = buf.indexOf(XMP_OPEN);
-  while (at !== -1) {
-    const close = buf.indexOf(XMP_CLOSE, at);
-    if (close === -1) break;
-    const end = close + XMP_CLOSE.length;
-    out.push([at, end]);
-    within(out.length, LIMITS.xmpPackets);
-    bytes += end - at;
-    within(bytes, LIMITS.xmpBytes);
-    at = buf.indexOf(XMP_OPEN, end);
+  for (const { open, close } of XMP_ELEMENTS) {
+    const taken = [...out];
+    let at = buf.indexOf(open);
+    while (at !== -1) {
+      const around = taken.find(([s, e]) => at >= s && at < e);
+      if (around) {
+        at = buf.indexOf(open, around[1]);
+        continue;
+      }
+      const found = buf.indexOf(close, at);
+      if (found === -1) break;
+      const end = found + close.length;
+      out.push([at, end]);
+      within(out.length, LIMITS.xmpPackets);
+      bytes += end - at;
+      within(bytes, LIMITS.xmpBytes);
+      at = buf.indexOf(open, end);
+    }
   }
   return out;
+}
+
+/* ───────── Video after the picture ───────── */
+
+/** The MP4 box a phone's camera writes a video's position in: size, "©xyz", length, language, "+51.5-000.1/". */
+const MP4_PLACE = Buffer.from([0xa9, 0x78, 0x79, 0x7a]);
+
+/** The written positions of videos in the file (a motion photo keeps one after the picture), as ranges. */
+function videoPlaces(buf: Buffer): Range[] {
+  const out: Range[] = [];
+  for (let at = buf.indexOf(MP4_PLACE); at !== -1; at = buf.indexOf(MP4_PLACE, at + 1)) {
+    if (at < 4 || at + 8 > buf.length) continue;
+    const size = buf.readUInt32BE(at - 4);
+    const length = buf.readUInt16BE(at + 4);
+    const from = at + 8;
+    if (size > 128 || size < 12 + length || from + length > buf.length) continue;
+    if (!/^[+-]\d/.test(buf.toString('latin1', from, from + Math.min(length, 2)))) continue;
+    out.push([from, from + length]);
+    within(out.length, LIMITS.xmpPackets);
+  }
+  return out;
+}
+
+/* ───────── PNG text that cannot be edited where it is ───────── */
+
+const PNG_TEXT = new Set(['tEXt', 'zTXt', 'iTXt']);
+
+/**
+ * The text of a PNG chunk that a search of the file itself cannot read: one that is packed, or one of the
+ * "Raw profile type" chunks, which spell an EXIF or XMP block out in hex. Null for any other chunk.
+ */
+function hiddenText(type: string, data: Buffer, tally: { chunks: number; bytes: number }): Buffer | null {
+  const zero = data.indexOf(0);
+  if (zero === -1) return null;
+  const hex = data.subarray(0, zero).toString('latin1').startsWith('Raw profile type');
+  let at = zero + 1;
+  let packed = false;
+  if (type === 'zTXt') {
+    packed = true;
+    at += 1;
+  } else if (type === 'iTXt') {
+    packed = data[at] === 1;
+    at += 2;
+    // The language and the translated keyword.
+    for (let i = 0; i < 2; i++) {
+      const next = data.indexOf(0, at);
+      if (next === -1) return null;
+      at = next + 1;
+    }
+  }
+  if (!packed && !hex) return null;
+  within(++tally.chunks, LIMITS.xmpPackets);
+  const room = LIMITS.xmpBytes - tally.bytes;
+  let text = data.subarray(at);
+  if (packed) {
+    try {
+      text = zlib.inflateSync(text, { maxOutputLength: Math.max(1, room) });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new TooMuchMetadata();
+      return null; // damaged: nobody can read it
+    }
+  }
+  within((tally.bytes += text.length), LIMITS.xmpBytes);
+  if (!hex) return text;
+  // A new line, the profile's name, its length, then the bytes in hex.
+  const written = text.toString('latin1').trimStart().split('\n').slice(2).join('');
+  return Buffer.from(written.replace(/\s+/g, ''), 'hex');
+}
+
+/** True when such a chunk says where the picture was taken. */
+function hiddenPlace(buf: Buffer): boolean {
+  const tally = { chunks: 0, bytes: 0 };
+  for (const { at, dataEnd } of pngChunks(buf)) {
+    const type = buf.toString('latin1', at + 4, at + 8);
+    if (!PNG_TEXT.has(type)) continue;
+    const text = hiddenText(type, buf.subarray(at + 8, dataEnd), tally);
+    if (!text) continue;
+    const inside = scan(text);
+    if (!inside) throw new TooMuchMetadata();
+    if (inside.directories.length || inside.blank.length || inside.hidden) return true;
+  }
+  return false;
 }
 
 /**
@@ -326,8 +421,10 @@ function gpsFields(text: string, tally: { names: number }): Range[] {
 
 interface Found {
   directories: GpsDirectory[];
-  /** XMP location values, as ranges of the whole file. */
-  xmp: Range[];
+  /** Written locations (XMP values, a video's position), as ranges of the whole file. */
+  blank: Range[];
+  /** There is a location that cannot be edited where it is. */
+  hidden: boolean;
 }
 
 /** One look through the file. Null when it passes a limit. */
@@ -344,9 +441,9 @@ function scan(buf: Buffer): Found | null {
         if (directory.entries > 0) directories.push(directory);
       }
     }
-    const xmp: Range[] = [];
-    for (const [s, e] of xmpPackets(buf)) for (const [from, to] of gpsFields(buf.toString('latin1', s, e), tally)) xmp.push([s + from, s + to]);
-    return { directories, xmp };
+    const blank: Range[] = videoPlaces(buf);
+    for (const [s, e] of xmpPackets(buf)) for (const [from, to] of gpsFields(buf.toString('latin1', s, e), tally)) blank.push([s + from, s + to]);
+    return { directories, blank, hidden: hiddenPlace(buf) };
   } catch (err) {
     if (err instanceof TooMuchMetadata) return null;
     throw err;
@@ -414,7 +511,7 @@ async function readerFindsLocation(buf: Buffer): Promise<boolean> {
  */
 export async function hasLocation(buf: Buffer): Promise<boolean> {
   const found = scan(buf);
-  if (!found || found.directories.length > 0 || found.xmp.length > 0) return true;
+  if (!found || found.directories.length > 0 || found.blank.length > 0 || found.hidden) return true;
   return readerFindsLocation(buf);
 }
 
@@ -446,11 +543,11 @@ async function reencode(input: Buffer): Promise<LocationFree> {
  */
 export async function withoutLocation(input: Buffer): Promise<LocationFree> {
   const found = scan(input);
-  if (found) {
-    if (!found.directories.length && !found.xmp.length && !(await readerFindsLocation(input))) return { data: input, changed: false };
+  if (found && !found.hidden) {
+    if (!found.directories.length && !found.blank.length && !(await readerFindsLocation(input))) return { data: input, changed: false };
     const buf = Buffer.from(input);
     const changed = emptyGps(buf, found.directories);
-    for (const [from, to] of found.xmp) {
+    for (const [from, to] of found.blank) {
       buf.fill(0x20, from, to);
       changed.push([from, to]);
     }

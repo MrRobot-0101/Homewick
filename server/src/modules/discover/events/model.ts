@@ -1,6 +1,6 @@
 import type { DiscoverAreaInfo, LocalEventCategory, LocalEventStatus } from '@homewick/shared';
 import { haversineKm } from '../ticketmaster.js';
-import { decodeEntities } from '../text.js';
+import { decodeEntities, saysFree } from '../text.js';
 
 /**
  * Deterministic rules for local events: areas, categories from keywords, cancellation
@@ -74,6 +74,14 @@ export function distanceFrom(
   if (!town) return { km: null, approx: false };
   return { km: Math.round(haversineKm(home.latitude, home.longitude, town.latitude, town.longitude) * 10) / 10, approx: true };
 }
+
+/*
+ * Wall displays never get the home location. Distances shown to them are measured from a point snapped to a grid
+ * of about 5 km, or (where only the distance is held) rounded up to 5 km steps.
+ */
+export const coarsePoint = <T extends { latitude: number; longitude: number }>(p: T | null): T | null =>
+  p && { ...p, latitude: Math.round(p.latitude * 20) / 20, longitude: Math.round(p.longitude * 20) / 20 };
+export const coarseKm = (km: number | null): number | null => (km === null ? null : Math.max(5, Math.ceil(km / 5) * 5));
 
 /* ─────────────────────────────── Categories ───────────────────────────── */
 
@@ -169,7 +177,9 @@ const RULES: Rule[] = [
   },
 ];
 
-const FREE_TEXT = /\b(free (entry|admission|event|to attend|of charge)|admission (is )?free|entry (is )?free|no charge|free for all|free family)\b/i;
+const FREE_TEXT = /\b(free (entry|admission|event|to attend|of charge)|admission (is )?free|entry (is )?free|no charge|free for all|free family)\b/gi;
+/** Words that show somebody pays: "pay at the gate", "Adults £8". */
+const SOMEONE_PAYS = /\bpay (?:at|on) the (?:gate|door)\b|\badults?\b[^.!?£]{0,20}£\s?[1-9]/i;
 const NOT_FREE_HINT = /\b(free parking|free gift|free drink|free programme)\b/i;
 const DATE_NIGHT_TEXT = /\b(date night|couples?|valentine'?s?|candle ?lit|romantic|wine tasting|cocktail|supper club|dinner (show|and show)|murder mystery dinner|jazz night)\b/i;
 const NOT_DATE_NIGHT = /\b(kids|children|toddlers?|baby|family|schools?|junior|half[- ]term)\b/i;
@@ -217,7 +227,7 @@ export function categorise(e: CategoriseInput): Categorised {
   const free =
     e.free === true ||
     (priced && (e.priceMax ?? e.priceMin) === 0) ||
-    (!priced && e.free !== false && FREE_TEXT.test(text) && !NOT_FREE_HINT.test(title));
+    (!priced && e.free !== false && saysFree(text, FREE_TEXT, true) && !SOMEONE_PAYS.test(text) && !NOT_FREE_HINT.test(title));
   if (free) cats.add('free');
 
   const evening = !e.allDay && e.startTime !== null && e.startTime >= '17:30';
@@ -246,13 +256,13 @@ export function onlyFallbackCategory(e: { title: string; description?: string | 
 /* ───────────────────────── Status from the title ───────────────────────── */
 
 const CANCELLED_MARK = /^\s*(\*+\s*)?(cancelled|canceled)\b[\s:\-–—!*)]*|\[(cancelled|canceled)\]|\((cancelled|canceled)\)|\s[-–—]\s*(cancelled|canceled)\s*$|\bevent (is )?cancelled\b/i;
-const POSTPONED_MARK = /^\s*(\*+\s*)?postponed\b[\s:\-–—!*)]*|\[postponed\]|\(postponed\)|\s[-–—]\s*postponed\s*$|\b(new date|rescheduled)\b/i;
+const POSTPONED_MARK = /^\s*(\*+\s*)?postponed\b[\s:\-–—!*)]*|\[postponed\]|\(postponed\)|\s[-–—]\s*postponed\s*$|\b(new date(?!\s+nights?\b)|rescheduled)\b/i;
 
 /** Status words in a title ("CANCELLED - …", "… (Postponed)"), and the title without them. */
 export function statusFromTitle(title: string): { status: LocalEventStatus | null; title: string } {
   if (CANCELLED_MARK.test(title)) return { status: 'cancelled', title: cleanStatusWords(title) };
   if (POSTPONED_MARK.test(title)) {
-    const rescheduled = /\b(new date|rescheduled)\b/i.test(title);
+    const rescheduled = /\b(new date(?!\s+nights?\b)|rescheduled)\b/i.test(title);
     return { status: rescheduled ? 'rescheduled' : 'postponed', title: cleanStatusWords(title) };
   }
   return { status: null, title };

@@ -83,6 +83,8 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
     : undefined;
   const distance = c.distanceBand ? `${c.distanceBand}${c.distanceApprox ? ' (from the town centre)' : ''}` : undefined;
   const party = c.price.partyMinor !== null && !c.price.free ? `about £${(c.price.partyMinor / 100).toFixed(c.price.partyMinor % 100 ? 2 : 0)} for everyone${c.price.partyIsEstimate ? ' (estimate)' : ''}` : undefined;
+  // Reasons built from what the family likes (`tasteReasons`) stay on the household server.
+  const { reasons } = c;
   if (c.restricted) {
     return {
       ref,
@@ -95,7 +97,7 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
       ...(c.town ? { town: oneLine(c.town, 40) } : {}),
       ...(distance ? { distance } : {}),
       ...(c.ageMin ? { ageFrom: c.ageMin } : {}),
-      ...(c.reasons.length ? { why: c.reasons.slice(0, 3) } : {}),
+      ...(reasons.length ? { why: reasons.slice(0, 3) } : {}),
       source: oneLine(c.source, 40),
     };
   }
@@ -118,7 +120,7 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
     ...(c.facilities.length ? { facilities: c.facilities } : {}),
     ...(c.notable ? { notable: oneLine(c.notable, 120) } : {}),
     ...(c.saved ? { saved: true } : {}),
-    ...(c.reasons.length ? { why: c.reasons.slice(0, 4) } : {}),
+    ...(reasons.length ? { why: reasons.slice(0, 4) } : {}),
     source: oneLine(c.source, 40),
   };
 }
@@ -406,19 +408,34 @@ export const DISCOVER_TOOLS: ToolDef[] = [
       let events = all.filter((e) => e.sources.length > 0 && e.sources.every((s) => ctx.app.providers.sourceAllowsAi(s.sourceId)));
       const withheld = all.length - events.length;
 
-      // Family availability, only where it is cheap to know (a short range).
+      // Family availability, only where it is cheap to know (a short range). An event already running, or lasting
+      // several days, counts on each of its days in the asked range.
       let freeDays: Map<string, boolean> | null = null;
-      const lastDay = events.reduce((m, e) => (e.startDate > m ? e.startDate : m), page.from);
-      const span = Math.min(daysBetween(page.from, page.to), daysBetween(page.from, lastDay));
-      if (events.length && span <= FREE_DAYS_MAX) {
-        const res = await call<FreeDay[]>(ctx, 'GET', '/api/discover/free-days', { query: { from: page.from, to: addDays(page.from, Math.max(0, span)) } });
+      const firstDay = (e: LocalEvent) => (e.startDate > page.from ? e.startDate : page.from);
+      const lastDay = (e: LocalEvent) => (e.endDate < page.to ? e.endDate : page.to);
+      const latestStart = events.reduce((m, e) => (e.startDate > m ? e.startDate : m), page.from);
+      const startSpan = Math.min(daysBetween(page.from, page.to), daysBetween(page.from, latestStart));
+      if (events.length && startSpan <= FREE_DAYS_MAX) {
+        const latestEnd = events.reduce((m, e) => (lastDay(e) > m ? lastDay(e) : m), page.from);
+        const span = Math.max(0, startSpan, Math.min(FREE_DAYS_MAX, daysBetween(page.from, latestEnd)));
+        const res = await call<FreeDay[]>(ctx, 'GET', '/api/discover/free-days', { query: { from: page.from, to: addDays(page.from, span) } });
         if (res.ok && Array.isArray(res.data)) freeDays = new Map(res.data.map((d) => [d.date, d.free]));
       }
+      const freeDay = (e: LocalEvent): string | null => {
+        for (let d = firstDay(e); d <= lastDay(e) && freeDays?.has(d); d = addDays(d, 1)) if (freeDays.get(d)) return d;
+        return null;
+      };
       if (input.onlyFreeDays) {
         if (!freeDays) throw new ToolError('Family availability is only checked for ranges up to two months; narrow the dates.');
-        events = events.filter((e) => freeDays!.get(e.startDate) === true);
+        events = events.filter((e) => freeDay(e) !== null);
       }
 
+      // Which day the family calendar was looked at, when it is not the day the event started.
+      const calendarDay = (e: LocalEvent) => {
+        const day = (input.onlyFreeDays ? freeDay(e) : null) ?? firstDay(e);
+        if (!freeDays?.has(day)) return {};
+        return { familyCalendarFree: freeDays.get(day), ...(day !== e.startDate ? { familyCalendarDay: day } : {}) };
+      };
       const people = input.people !== undefined || input.budget !== undefined ? Math.round(input.people ?? 2) : null;
       const shown = events.slice(0, LIMIT);
       return {
@@ -439,7 +456,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             ...(people && !e.free && e.priceMin !== null ? { estimatedPartyFrom: formatMoney(e.priceMin * people, e.currency), people } : {}),
             availability: e.status === 'cancelled' || e.status === 'postponed' ? e.status : 'Check with venue',
             categories: e.categories,
-            ...(freeDays?.has(e.startDate) ? { familyCalendarFree: freeDays.get(e.startDate) } : {}),
+            ...calendarDay(e),
             ...(e.saved ? { saved: true } : {}),
             ...(e.calendarEventId ? { alreadyOnCalendar: true } : {}),
             source: e.sources.map((s) => s.label).join(', '),

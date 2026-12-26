@@ -112,6 +112,8 @@ export function registerPlatform(app: FastifyInstance, store: Store, platform: P
   const changed = () => {
     app.bus.publish('vehicles');
     app.bus.publish('agenda');
+    // What comes back may be a cost Money adds up.
+    if (app.moduleEnabled('money')) app.bus.publish('money');
   };
   const removeFiles = (ownerType: string, id: ID) => {
     try {
@@ -147,6 +149,7 @@ export function registerPlatform(app: FastifyInstance, store: Store, platform: P
         const snap = raw as VehicleSnapshot;
         if (!snap?.vehicle?.id) return;
         removeFiles(RECORD.vehicle, snap.vehicle.id);
+        state.kv.remove(stateKeys.dvlaFormer(snap.vehicle.id));
         for (const s of snap.services ?? []) removeFiles(RECORD.service, s.id);
       },
     });

@@ -57,7 +57,14 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
         note: note.trim(),
         ...(mode === 'new' ? { newAmount: number! } : mode === 'amount' ? { increaseAmount: number! } : { increasePercent: number! }),
       },
-      { onSuccess: () => (toast(past ? 'Price updated and kept in the history' : 'Price change saved', 'success'), onClose()), onError: toastError },
+      {
+        onSuccess: (saved) => {
+          const done = !past ? 'Price change saved' : saved?.priceUpdated === false ? `Kept in the history. The price stays ${gbp(target.price)}` : 'Price updated and kept in the history';
+          toast(done, 'success');
+          onClose();
+        },
+        onError: toastError,
+      },
     );
   };
 
@@ -99,7 +106,7 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
           >
             {mode === 'percent' ? <TextInput inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="3.9" autoFocus /> : <AmountInput value={value} onChange={setValue} autoFocus allowNegative={mode === 'amount'} />}
           </Field>
-          <Field label="From when?" hint="A past date updates the price now." error={errors.date}>
+          <Field label="From when?" hint="A past date updates the price now, unless a later change is on record." error={errors.date}>
             <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Note (optional)">
@@ -108,7 +115,7 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
           {newPrice !== null && newPrice > 0 && newPrice !== target.price && (
             <p className="money-callout">
               {gbp(target.price)} → <strong>{gbp(newPrice)}</strong> {target.unit}
-              {isDate(date) ? (past ? ' (already changed).' : ' from that date.') : '.'}
+              {isDate(date) ? ' from that date.' : '.'}
             </p>
           )}
         </form>

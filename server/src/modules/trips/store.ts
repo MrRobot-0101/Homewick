@@ -371,6 +371,9 @@ const DOCUMENT_NAMES: Record<TravelDocumentType, string> = { passport: 'passport
 
 /** The longest stretch of days laid out in an itinerary; longer trips only list the days that have something on. */
 const MAX_ITINERARY_DAYS = 120;
+/** The most activity ideas, and the most things on the packing lists, that one trip can hold. */
+export const TRIP_IDEAS_MAX = 300;
+export const TRIP_PACKING_MAX = 1000;
 
 /* ────────────────────────────────── Helpers ────────────────────────────────── */
 
@@ -749,7 +752,12 @@ export function createTripsStore(app: FastifyInstance) {
   const bestPassport = (docs: DocRow[]): DocRow | null =>
     docs.filter((d) => d.type === 'passport').sort((a, b) => (b.expiry_date ?? '').localeCompare(a.expiry_date ?? ''))[0] ?? null;
 
-  const sameCountry = (a: string, b: string): boolean => a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase();
+  /** The same country by any of its names ("USA", "United States"); by the words alone when neither is one we know. */
+  const sameCountry = (a: string, b: string): boolean => {
+    const [first, second] = [ruleForCountry(a).country, ruleForCountry(b).country];
+    if (first || second) return first === second;
+    return a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase();
+  };
 
   function documentReport(row: TripRow, bookings: BookingRow[], ctx: Ctx, viewer: Viewer): TripDocumentReport {
     const country = ruleForCountry(row.country);

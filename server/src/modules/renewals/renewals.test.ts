@@ -483,6 +483,26 @@ describe('renewals module', () => {
       expect((await t.api('POST', `/api/renewals/${oneOff.body.id}/renewed`, { nextRenewalDate: 'soon' })).status).toBe(400);
       expect((await t.api('POST', '/api/renewals/nope/renewed', {})).status).toBe(404);
     });
+
+    it('says when the term had already been marked, so nothing was saved', async () => {
+      const car = (await add(t, { kind: 'car-insurance', title: 'Car insurance', renewalDate: plusDays(5), price: 450 })).body;
+      const first = await t.api<RenewalView>('POST', `/api/renewals/${car.id}/renewed`, { renewing: car.renewalDate });
+      expect(first.body.alreadyRenewed).toBeUndefined();
+      const second = await t.api<RenewalView>('POST', `/api/renewals/${car.id}/renewed`, { renewing: car.renewalDate, price: 512 });
+      expect(second.body).toMatchObject({ alreadyRenewed: true, price: 450, renewalDate: first.body.renewalDate });
+    });
+
+    it('moves the same date on in Vehicles on Free too, so no reminder is left behind', async () => {
+      const due = plusDays(5);
+      const v = (await t.api<{ id: string }>('POST', '/api/vehicles', { nickname: 'Polo', fuel: 'petrol' })).body;
+      await t.api('POST', `/api/vehicles/${v.id}/dates`, { kind: 'insurance', dueDate: due, cost: 450, costPeriod: 'year' });
+      const car = (await add(t, { kind: 'car-insurance', title: 'Car insurance', renewalDate: due, price: 450 })).body;
+      const inVehicles = async () => (await t.api<{ keyDates: { dueDate: string; cost: number }[] }>('GET', `/api/vehicles/${v.id}`)).body.keyDates.map((d) => [d.dueDate, d.cost]);
+      t.app.entitlements.removeLicences();
+      expect((await t.api('POST', `/api/renewals/${car.id}/renewed`, { price: 500 })).status).toBe(200);
+      const [[next]] = await inVehicles();
+      expect(next > due).toBe(true);
+    });
   });
 
   describe('energy maths', () => {
@@ -781,7 +801,10 @@ describe('renewals module', () => {
       // An outward code that straddles two regions needs the whole postcode.
       expect(await lookupRegion('td15 1ab')).toBe('_N');
       expect(paths(mock).slice(1)).toEqual(['/v1/industry/grid-supply-points/?postcode=TD15', '/v1/industry/grid-supply-points/?postcode=TD15+1AB'].map((p) => p.replace('+', '%20')));
+      // An outward code with no region at all ends there: the whole postcode is not sent.
+      const before = mock.mock.calls.length;
       expect(await lookupRegion('ZZ9 9ZZ')).toBeNull();
+      expect(paths(mock).slice(before)).toEqual(['/v1/industry/grid-supply-points/?postcode=ZZ9']);
       expect(await lookupRegion('not a postcode')).toBeNull();
     });
 
@@ -843,17 +866,32 @@ describe('renewals module', () => {
       expect((await fetchSupplierTariffs('_L', NOW))?.tariffs.map((x) => x.id)).toEqual(['octopus-variable']);
     });
 
+    it('reads only answers of a sensible size from the API itself, and cuts a very long name', async () => {
+      const mock = stubOctopus({ details: { ...DETAILS, 'VAR-22-11-01': { ...(DETAILS['VAR-22-11-01'] as object), display_name: `Flexible Octopus ${'x'.repeat(500)}` } } });
+      const snapshot = await fetchSupplierTariffs('_L', NOW);
+      expect(snapshot!.tariffs[0].name).toHaveLength(80);
+      for (const call of mock.mock.calls) expect((call as unknown[])[1]).toMatchObject({ redirect: 'error' });
+
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ results: PRODUCTS, padding: 'x'.repeat(6 * 1024 * 1024) }), { status: 200 })));
+      expect(await fetchSupplierTariffs('_L', NOW)).toBeNull();
+    });
+
     it('adds supplier references on refresh, for the household region, and caches them for a day', async () => {
       t.app.settings.patch({ postcode: 'BS1 4DJ' });
       await t.api('PUT', '/api/energy/tariff', { electricityUnitRate: 30, electricityStandingCharge: 60, gasUnitRate: 7, gasStandingCharge: 30, annualElectricityKwh: 3000, annualGasKwh: 10000 });
 
       // Network down: the comparison still answers, without supplier figures.
+      setClock(t, '2026-12-06T09:45:00.000Z');
       const offline = await t.api<EnergyComparison>('POST', '/api/energy/comparison/refresh');
       expect(offline.status).toBe(200);
       expect(offline.body.references.map((r) => r.source)).toEqual(['price-cap']);
       expect(offline.body.checkedAt).toBeNull();
 
       const mock = stubOctopus({ gsp: { BS1: ['_L'] } });
+      // A failed fetch is left alone for a minute.
+      await t.api('POST', '/api/energy/comparison/refresh');
+      expect(mock).not.toHaveBeenCalled();
+      setClock(t, NOW.toISOString());
       const fresh = await t.api<EnergyComparison>('POST', '/api/energy/comparison/refresh');
       expect(fresh.body.references.map((r) => [r.id, r.source])).toEqual([
         ['price-cap', 'price-cap'],
@@ -894,6 +932,17 @@ describe('renewals module', () => {
       // …but not for ever: after a week they are dropped rather than passed off as current.
       setClock(t, '2026-12-14T12:00:00.000Z');
       expect((await t.api<EnergyComparison>('GET', '/api/energy/comparison')).body.references.map((r) => r.source)).toEqual(['price-cap']);
+    });
+
+    it('lets the button try again a minute after a failed fetch', async () => {
+      await t.api('PUT', '/api/energy/tariff', { electricityUnitRate: 30, electricityStandingCharge: 60 });
+      stubOctopus({ fail: true });
+      setClock(t, '2026-12-06T09:45:00.000Z');
+      await t.api('POST', '/api/energy/comparison/refresh');
+      stubOctopus();
+      setClock(t, '2026-12-06T09:47:00.000Z');
+      const c = await t.api<EnergyComparison>('POST', '/api/energy/comparison/refresh');
+      expect(c.body.references.map((r) => r.source)).toContain('supplier');
     });
 
     it('uses the default region when the household has no postcode', async () => {

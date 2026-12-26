@@ -18,10 +18,12 @@ import { useBillsLayer, useDecorWithBills } from './bills';
 import { useDecorWithOffers } from '../discover/offers/calendarLayer';
 import { useDecorWithLocalEvents, useLocalEventsLayer } from '../discover/local/calendarLayer';
 import { FilterBar } from './FilterBar';
+import { homeWall } from './homeTime';
 import { useFillHeight, useFilters, useMediaQuery, useModalFocus, useNow, useStoredView, useSwipe } from './hooks';
 import { MonthView } from './MonthView';
 import { DayPanel } from './parts';
 import { WeekView } from './WeekView';
+import { readFailed } from '../../lib/api';
 import './calendar.css';
 
 const VIEWS: { value: CalView; label: string }[] = [
@@ -215,7 +217,7 @@ export default function CalendarFeature() {
   };
 
   const startEdit = (occ: Occ, scope: Scope) => {
-    const draft = draftFromOccurrence(occ, scope);
+    const draft = draftFromOccurrence(occ, scope, (ms) => homeWall(ms, settings?.timezone || undefined));
     setEdit({ occ, scope, baseline: draft, initial: draft });
   };
   const requestEdit = (occ: Occ) => {
@@ -325,7 +327,7 @@ export default function CalendarFeature() {
         <FilterBar members={members} categories={categories} filters={filters} bills={bills} localEvents={localEvents} />
       </div>
 
-      {eventsQ.isError && (
+      {readFailed(eventsQ) && (
         <div className="cal-error" role="alert">
           <span>We couldn't load the calendar{eventsQ.error instanceof Error && eventsQ.error.message ? ` — ${eventsQ.error.message}` : ''}.</span>
           <Button size="sm" onClick={() => eventsQ.refetch()} loading={eventsQ.isFetching}>
@@ -365,7 +367,7 @@ export default function CalendarFeature() {
               decor={decorGet}
               fmt={fmt}
               loading={eventsQ.isLoading}
-              failed={eventsQ.isError}
+              failed={readFailed(eventsQ)}
               filtered={filters.active && raw.length > 0}
               onOpen={openEvent}
               onAdd={(day) => openNew({ date: day })}

@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Download, FolderInput, Heart, ImageIcon, Pencil, Trash2, X } from 'lucide-react';
 import type { Album, AlbumWithPhotos, ID, Photo } from '@homewick/shared';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
-import { Avatar, IconButton, confirmDialog, toast, toastError } from '../../ui';
+import { Avatar, IconButton, confirmDialog, lockScroll, toast, toastError } from '../../ui';
 import { AlbumPicker } from './AlbumPicker';
 import { Menu } from './Menu';
 import { bulkFailureMessage, useDeletePhotos, useMovePhotos, useRemoveRights, useUpdateAlbum, useUpdatePhoto } from './data';
@@ -199,11 +199,10 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
   // Lock page scroll and take focus while open; hand focus back afterwards.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     rootRef.current?.focus();
     return () => {
-      document.body.style.overflow = overflow;
+      unlock();
       window.clearTimeout(tapTimer.current);
       before?.focus?.();
     };

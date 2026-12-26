@@ -7,6 +7,7 @@ import { Avatar, Button, Card, EmptyState, Field, LoadingBlock, Select, TextInpu
 import { SettingsSection } from '../settings/SettingsSection';
 import { useSetQuota, useStorageUsage } from './api';
 import { formatSize } from './format';
+import { isRefusal } from '../../lib/api';
 import './attachments.css';
 
 const GB = 1024 ** 3;
@@ -27,19 +28,19 @@ export function StorageSection() {
   const [custom, setCustom] = useState('');
 
   const quota = q.data?.quotaBytes ?? null;
+  // Only when the saved limit changes: new usage figures must not wipe a limit that is being typed.
   useEffect(() => {
-    if (!q.data) return;
     if (quota === null) setChoice('none');
     else if (PRESETS.includes(quota / GB)) setChoice(String(quota / GB));
     else {
       setChoice('custom');
       setCustom(String(Math.round((quota / GB) * 10) / 10));
     }
-  }, [q.data, quota]);
+  }, [quota]);
 
   if (!isAdmin) return <EmptyState title="Admins only" />;
   if (q.isPending) return <LoadingBlock label="Adding up the files…" />;
-  if (q.isError) return <EmptyState title="Storage couldn’t be checked" body={q.error.message} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
+  if (!q.data || isRefusal(q.error)) return <EmptyState title="Storage couldn’t be checked" body={q.error?.message} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
 
   const u = q.data;
   const pct = u.fraction === null ? null : Math.min(100, Math.round(u.fraction * 100));

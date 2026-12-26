@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import type { HouseholdSettings, IsoDate, NearbyEvent } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { FitList } from '../fit';
-import { useZone } from '../time';
+import { minutesAt, useZone } from '../time';
 import { Panel } from './Panel';
 
 function priceText(ev: NearbyEvent): string {
@@ -24,9 +24,13 @@ function distanceText(km: number | null, units: HouseholdSettings['units']): str
   return `${rounded} ${units === 'imperial' ? (rounded === 1 ? 'mile' : 'miles') : 'km'}`;
 }
 
+/** Listings give a date alone, or midnight, when only the day is known. */
+const timeKnown = (start: string, zone: string | undefined): boolean => start.includes('T') && minutesAt(Date.parse(start), zone) !== 0;
+
 /** A few things on nearby in the next fortnight. */
 export function NearbyPanel({ day, events, units, wide }: { day: IsoDate; events: NearbyEvent[]; units: HouseholdSettings['units']; wide: boolean }) {
-  const fmt = useTimeFormatter(useZone());
+  const zone = useZone();
+  const fmt = useTimeFormatter(zone);
   const upcoming = events.filter((e) => e.date >= day).sort((a, b) => a.start.localeCompare(b.start));
   if (!upcoming.length) return null;
   return (
@@ -40,7 +44,7 @@ export function NearbyPanel({ day, events, units, wide }: { day: IsoDate; events
         {(ev) => {
           const date = parseISO(ev.date);
           const where = [ev.venue, ev.city].filter(Boolean).join(', ');
-          const bits = [`${format(date, 'EEE')} ${fmt(ev.start)}`, where, distanceText(ev.distanceKm, units)].filter(Boolean);
+          const bits = [timeKnown(ev.start, zone) ? `${format(date, 'EEE')} ${fmt(ev.start)}` : format(date, 'EEE'), where, distanceText(ev.distanceKm, units)].filter(Boolean);
           const price = priceText(ev);
           return (
             <div className="wd-near">

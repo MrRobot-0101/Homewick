@@ -11,6 +11,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, PlanRequest, ProactiveKind, ProactiveSettings, ProactiveSuggestion } from '@homewick/shared';
+import { entitled } from '../../../core/licensing/index.js';
 import { handleSubject } from '../../../core/notification-subjects.js';
 import { addDays, localDate, localTime, newId, nowIso, weekday } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
@@ -69,6 +70,9 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     q.putPrefs.run({ member_id: member, frequency: next.frequency, quiet_start: next.quietStart, quiet_end: next.quietEnd, muted: JSON.stringify(next.muted.filter((k) => KINDS.includes(k))), notify: next.notify ? 1 : 0 });
   }
 
+  /** The day a suggestion is about has gone: there is nothing left to show. */
+  const past = (r: Row) => ((JSON.parse(r.request) as Partial<PlanRequest>).date ?? '9999') < localDate(tz());
+
   /**
    * A notification about a suggestion ends when the suggestion is put away: any answer in the app (Show me, Cheaper,
    * Another weekend, Not now, Stop) sets `dismissed_at`, and a suggestion is only kept for a week. There is no button.
@@ -79,7 +83,7 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
       const row = q.get.get(about.id, memberId) as Row | undefined;
       if (!row) return { open: false, how: 'gone' };
       if (row.dismissed_at) return { open: false, how: 'done', by: memberId };
-      return row.created_at < new Date(Date.now() - SUGGESTION_DAYS * 86_400_000).toISOString() ? { open: false, how: 'expired' } : { open: true };
+      return past(row) || row.created_at < new Date(Date.now() - SUGGESTION_DAYS * 86_400_000).toISOString() ? { open: false, how: 'expired' } : { open: true };
     },
   });
 
@@ -92,7 +96,13 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
 
   const toSuggestion = (r: Row): ProactiveSuggestion => ({ id: r.id, kind: r.kind, title: r.title, reason: r.reason, request: JSON.parse(r.request) as Partial<PlanRequest>, createdAt: r.created_at });
 
-  /** The one suggestion to show now, if any. */
+  /** A suggestion named after a listing is shown only while this person may still see that listing. */
+  function listingWithheld(r: Row, role: string): boolean {
+    const eventId = /^(?:se|fa):(.+)$/.exec(r.dedupe_key)?.[1];
+    if (!eventId) return false;
+    return !entitled(app, 'discover.localIntegrations') || (role === 'child' && !events.get(eventId, { role: 'child', memberId: r.member_id }));
+  }
+
   /** The public demo shows one fixed sample suggestion (the coming Saturday); nothing is generated from visitors' data. */
   function demoSample(member: ID): ProactiveSuggestion | null {
     const today = localDate(tz());
@@ -102,13 +112,14 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     return { id: `demo-${sat}`, kind: 'weekend', title: 'Saturday looks free', reason: 'Nothing is on your calendar between 10 and 5. Want a plan? (Sample suggestion in the demo.)', request: { date: sat }, createdAt: `${today}T08:00:00.000Z` };
   }
 
+  /** The one suggestion to show now, if any. */
   function current(member: ID, role: string): ProactiveSuggestion | null {
     if (role === 'display') return null;
     if (app.config.demo) return prefs(member).enabled ? demoSample(member) : null;
     const p = prefs(member);
     if (!p.enabled || p.frequency === 'off' || quiet(p)) return null;
     const row = q.open.get(member, new Date(Date.now() - SUGGESTION_DAYS * 86_400_000).toISOString()) as Row | undefined;
-    if (!row || p.muted.includes(row.kind)) return null;
+    if (!row || p.muted.includes(row.kind) || past(row) || listingWithheld(row, role)) return null;
     return toSuggestion(row);
   }
 
@@ -129,13 +140,19 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     const p = prefs(member);
     if (!p.enabled || p.frequency === 'off' || app.config.demo) return null;
     if (!due(member, p)) return null;
+    // Everything is read as this person would read it: a child is not offered what Discover keeps from children.
+    const role = app.listMembers().find((m) => m.id === member)?.role;
+    if (!role) return null;
+    const viewer = { role, memberId: member };
+    // Listings need the same entitlement as Discover's Events list.
+    const listings = entitled(app, 'discover.localIntegrations');
     const today = localDate(tz());
     const candidates: { kind: ProactiveKind; key: string; title: string; reason: string; request: Partial<PlanRequest> }[] = [];
 
     // A confirmed outdoor plan with rain forecast: offer Plan B.
-    for (const s of planner.list({ role: 'adult', memberId: member })) {
+    for (const s of planner.list(viewer)) {
       if (s.status !== 'confirmed' || s.date < today || s.date > addDays(today, 3)) continue;
-      const plan = planner.get(s.id, { role: 'adult', memberId: member });
+      const plan = planner.get(s.id, viewer);
       const chosen = plan.options.find((o) => o.id === plan.chosenOptionId) ?? plan.options[0];
       const outdoor = chosen?.stops.some((x) => x.kind === 'activity' && x.details.indoor === false);
       const fc = await app.services.weather?.forecast().catch(() => null);
@@ -145,19 +162,19 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
 
     // Something saved that ends soon.
     try {
-      const saved = events.list({ from: today, to: addDays(today, 3), includeCancelled: false }, { role: 'adult', memberId: member }).events.filter((e) => e.saved && e.endDate <= addDays(today, 3));
+      const saved = listings ? events.list({ from: today, to: addDays(today, 3), includeCancelled: false }, viewer).events.filter((e) => e.saved && e.endDate <= addDays(today, 3)) : [];
       for (const e of saved.slice(0, 1)) candidates.push({ kind: 'saved-expiring', key: `se:${e.id}`, title: `Last chance: ${e.title.slice(0, 80)}`, reason: `You saved this and it ends ${dayName(e.endDate)}.`, request: { date: e.startDate > today ? e.startDate : today } });
     } catch { /* Discover listings unavailable */ }
 
     // A newly announced listing in something they love (only from learned interests while learning is on).
-    if (planner.taste.learning(member)) {
+    if (listings && planner.taste.learning(member)) {
       const strong = new Set(planner.taste.profile(member).inferred.filter((t) => t.strength === 'strong').map((t) => t.topic));
       if (strong.size) {
         try {
-          const fresh = events.list({ from: today, to: addDays(today, 30), includeCancelled: false }, { role: 'adult', memberId: member }).events
+          const fresh = events.list({ from: today, to: addDays(today, 30), includeCancelled: false }, viewer).events
             .filter((e) => Date.now() - Date.parse(e.firstSeenAt) < 3 * 86_400_000 && categoriesFor(e.title + ' ' + e.categories.join(' ')).some((c) => strong.has(c)));
           const e = fresh[0];
-          if (e) candidates.push({ kind: 'favourite-announced', key: `fa:${e.id}`, title: `New: ${e.title.slice(0, 80)}`, reason: 'Just announced, and it matches what you enjoy.', request: { date: e.startDate } });
+          if (e) candidates.push({ kind: 'favourite-announced', key: `fa:${e.id}`, title: `New: ${e.title.slice(0, 80)}`, reason: 'Just announced, and it matches what you enjoy.', request: { date: e.startDate > today ? e.startDate : today } });
         } catch { /* unavailable */ }
       }
     }
@@ -166,13 +183,13 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     const wd = weekday(today);
     if (wd === 4 || wd === 5) {
       const sat = addDays(today, 6 - wd);
-      if (!planner.busy(sat, [member]).some((b) => b.start < 17 * 60 && b.end > 10 * 60)) {
+      if (!planner.allDayOn(sat, [member]) && !planner.busy(sat, [member]).some((b) => b.start < 17 * 60 && b.end > 10 * 60)) {
         candidates.push({ kind: 'weekend', key: `wk:${sat}`, title: 'Saturday looks free', reason: 'Nothing is on your calendar between 10 and 5. Want a plan?', request: { date: sat } });
       }
     }
 
     // A dry spell: no outing confirmed as "we went" for three weeks (only after they have used the planner).
-    const mine = planner.list({ role: 'adult', memberId: member });
+    const mine = planner.list(viewer);
     if (mine.length && !mine.some((s) => s.status === 'done' && s.date >= addDays(today, -21))) {
       const nextSat = addDays(today, (6 - wd + 7) % 7 || 7);
       candidates.push({ kind: 'dry-spell', key: `ds:${today.slice(0, 7)}`, title: 'Time for a day out?', reason: 'It has been a few weeks since your last outing.', request: { date: nextSat } });
@@ -214,8 +231,14 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     }
     q.dismiss.run(nowIso(), row.id);
     app.bus.publish('discover');
+    if (action === 'another-weekend') {
+      let date = addDays((req.date as IsoDate) ?? localDate(tz()), 7);
+      while (date < localDate(tz())) date = addDays(date, 7);
+      return { request: { ...req, date } };
+    }
+    // Tapped after the day (on a page left open): the suggestion just goes away.
+    if (past(row)) return { request: null };
     if (action === 'cheaper') return { request: { ...req, modes: [...(req.modes ?? []), 'on-a-budget'] } };
-    if (action === 'another-weekend') return { request: { ...req, date: addDays((req.date as IsoDate) ?? localDate(tz()), 7) } };
     return { request: req };
   }
 

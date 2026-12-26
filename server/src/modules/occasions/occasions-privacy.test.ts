@@ -682,3 +682,114 @@ describe('costs and Money: another grown-up learns nothing about a present kept 
     expect(Math.round(((await forecast(alex.cookie)) - (await forecast(jo.cookie))) * 100)).toBe(8124);
   });
 });
+
+/* ───────────────────────── What a hidden thing leaves no sign of ───────────────────────── */
+
+describe('a note or budget kept from someone changes nothing they are given', () => {
+  it('keeps one note of their own for someone the main note is kept from, however often they save it', async () => {
+    await ok(t, jo.cookie, 'POST', '/api/occasions/christmas/notes', { text: 'Crackers', visibility: 'everyone' });
+    await ok(t, alex.cookie, 'PATCH', '/api/occasions/christmas', { notes: 'Surprise for Jo' });
+    const main = (await ok<OccasionNote[]>(t, alex.cookie, 'GET', '/api/occasions/christmas/notes'))[0]!;
+    await ok(t, alex.cookie, 'PATCH', `/api/occasions/notes/${main.id}`, { visibility: 'adults-except', aboutIds: [jo.member.id] });
+
+    const texts = async () => (await ok<OccasionNote[]>(t, jo.cookie, 'GET', '/api/occasions/christmas/notes')).map((n) => n.text);
+    const field = async (text: string) => (await ok<OccasionView>(t, jo.cookie, 'PATCH', '/api/occasions/christmas', { notes: text })).notes;
+    expect(await field('Buy tape')).toBe('Buy tape');
+    expect(await field('Buy tape and tags')).toBe('Buy tape and tags');
+    expect(await texts()).toEqual(['Buy tape and tags', 'Crackers']);
+    expect(await field('')).toBe('Crackers');
+    expect(await texts()).toEqual(['Crackers']);
+    expect((await ok<OccasionView>(t, alex.cookie, 'GET', '/api/occasions/christmas')).notes).toBe('Surprise for Jo');
+  });
+
+  it('counts for a former member only the notes this grown-up could read', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Jo’s day', date: '2026-12-20', memberIds: [jo.member.id] });
+    await ok(t, alex.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Not Pat’s business', visibility: 'adults-except', aboutIds: [pat.member.id] });
+    await ok(t, alex.cookie, 'DELETE', `/api/members/${pat.member.id}`, { parentPin: TEST_PIN });
+    const counts = async (cookie: string) => (await ok<FormerMemberArchive[]>(t, cookie, 'GET', '/api/occasions/archive')).map((f) => f.noteCount);
+    expect(await counts(alex.cookie)).toEqual([1]);
+    expect(await counts(jo.cookie)).toEqual([]);
+  });
+
+  it('names a private budget’s line after that budget, whatever other budgets there are', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const lines = async () => (await ok<CostItem[]>(t, jo.cookie, 'GET', '/api/costs')).filter((c) => c.module === 'occasions').map((c) => c.id);
+    await ok(t, alex.cookie, 'PUT', '/api/occasions/christmas/budget', { recipient: member(pat.member.id), amount: 30 });
+    const before = await lines();
+    expect(before).toEqual([`budget:christmas:2026:m-${pat.member.id}`]);
+    await ok(t, alex.cookie, 'PUT', '/api/occasions/christmas/budget', { recipient: member(jo.member.id), amount: 40 });
+    expect(await lines()).toEqual(before);
+  });
+
+  it('tells each grown-up about the presents still to buy that they can see', async () => {
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Prize day', date: '2026-12-15', memberIds: [sam.member.id] });
+    const idea = (name: string, extra: object = {}) => ok(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(sam.member.id), name, occasionId: day.id, ...extra });
+    await idea('Book');
+    await idea('Kite', { hiddenFrom: [jo.member.id] });
+    const nudges = async (cookie: string) =>
+      (await ok<{ id: string; title: string }[]>(t, cookie, 'GET', '/api/agenda?from=2026-12-07&to=2026-12-31')).filter((i) => i.id.startsWith('to-buy:')).map((i) => [i.id, i.title]);
+    const id = `to-buy:${day.id}:2026:member:${sam.member.id}`;
+    expect(await nudges(jo.cookie)).toEqual([[id, '1 present still to buy for Sam']]);
+    expect(await nudges(alex.cookie)).toEqual([[id, '2 presents still to buy for Sam']]);
+    expect(await nudges(sam.cookie)).toEqual([]);
+    expect(await nudges(wall)).toEqual([]);
+  });
+});
+
+describe('a privacy deletion reaches what is waiting in Recently deleted', () => {
+  it('removes the former member’s presents and wishlist items there, and notes and budgets about them', async () => {
+    const trashed = async () => (await ok<DeletedItem[]>(t, alex.cookie, 'GET', '/api/trash')).map((d) => d.title).sort();
+    await ok(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(kit.member.id), name: 'Still listed', occasionId: 'christmas' });
+    const gone = await ok<GiftIdea>(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(kit.member.id), name: 'Skates', occasionId: 'christmas' });
+    await ok(t, alex.cookie, 'DELETE', `/api/occasions/gifts/${gone.id}`);
+    const other = await ok<GiftIdea>(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(jo.member.id), name: 'Scarf', occasionId: 'christmas' });
+    await ok(t, alex.cookie, 'DELETE', `/api/occasions/gifts/${other.id}`);
+    const wish = await ok<{ id: string }>(t, kit.cookie, 'POST', '/api/occasions/wishlists/items', { title: 'Slime' });
+    await ok(t, kit.cookie, 'DELETE', `/api/occasions/wishlists/items/${wish.id}`);
+    const day = await ok<OccasionView>(t, alex.cookie, 'POST', '/api/occasions', { kind: 'custom', title: 'Outing', date: '2027-05-01' });
+    await ok(t, alex.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Keep it from Kit', visibility: 'adults-except', aboutIds: [kit.member.id] });
+    await ok(t, alex.cookie, 'POST', `/api/occasions/${day.id}/notes`, { text: 'Pack lunches' });
+    await ok(t, alex.cookie, 'PUT', `/api/occasions/${day.id}/budget`, { recipient: member(kit.member.id), amount: 15 });
+    await ok(t, alex.cookie, 'DELETE', `/api/occasions/${day.id}`);
+
+    await ok(t, alex.cookie, 'DELETE', `/api/members/${kit.member.id}`, { parentPin: TEST_PIN });
+    const [entry] = await ok<FormerMemberArchive[]>(t, alex.cookie, 'GET', '/api/occasions/archive');
+    await ok(t, alex.cookie, 'DELETE', `/api/occasions/archive/${entry!.id}`);
+    expect(await trashed()).toEqual(['Outing', 'Scarf']);
+
+    const outing = (await ok<DeletedItem[]>(t, alex.cookie, 'GET', '/api/trash')).find((d) => d.title === 'Outing')!;
+    await ok(t, alex.cookie, 'POST', `/api/trash/${outing.id}/restore`);
+    expect((await ok<OccasionNote[]>(t, alex.cookie, 'GET', `/api/occasions/${day.id}/notes`)).map((n) => n.text)).toEqual(['Pack lunches']);
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM occasions_budgets WHERE recipient_id = ?').get(kit.member.id)).toEqual({ n: 0 });
+  });
+});
+
+describe('a bucket-list item that is removed', () => {
+  it('waits in Recently deleted with its hearts and photos, and its removal is logged', async () => {
+    const item = await ok<{ id: string }>(t, sam.cookie, 'POST', '/api/occasions/bucket', { title: 'Build a den' });
+    await ok(t, jo.cookie, 'POST', `/api/occasions/bucket/${item.id}/vote`, { on: true });
+    const rows = () => t.app.db.prepare('SELECT COUNT(*) AS n FROM attachments WHERE owner_id = ?').get(item.id);
+    t.app.db
+      .prepare("INSERT INTO attachments (id, owner_type, owner_id, name, mime, size, created_at) VALUES ('photo0000001', 'occasions.bucket', ?, 'den.jpg', 'image/jpeg', 10, ?)")
+      .run(item.id, NOW);
+    const files = `/api/attachments?ownerType=occasions.bucket&ownerId=${item.id}`;
+
+    await ok(t, sam.cookie, 'DELETE', `/api/occasions/bucket/${item.id}`);
+    expect(rows()).toEqual({ n: 1 });
+    expect((await as(t, jo.cookie, 'GET', files)).status).toBe(404);
+    expect(JSON.stringify(await ok(t, jo.cookie, 'GET', '/api/activity'))).toContain('Sam removed “Build a den” from the bucket list');
+    const [waiting] = (await ok<DeletedItem[]>(t, jo.cookie, 'GET', '/api/trash')).filter((d) => d.recordId === item.id);
+    expect((await as(t, kit.cookie, 'POST', `/api/trash/${waiting!.id}/restore`)).status).toBe(403);
+
+    await ok(t, sam.cookie, 'POST', `/api/trash/${waiting!.id}/restore`);
+    const [back] = await ok<{ id: string; votes: string[] }[]>(t, jo.cookie, 'GET', '/api/occasions/bucket');
+    expect(back!.votes.sort()).toEqual([sam.member.id, jo.member.id].sort());
+    expect(await ok<unknown[]>(t, jo.cookie, 'GET', files)).toHaveLength(1);
+
+    await ok(t, alex.cookie, 'DELETE', `/api/occasions/bucket/${item.id}`);
+    const [again] = (await ok<DeletedItem[]>(t, alex.cookie, 'GET', '/api/trash')).filter((d) => d.recordId === item.id);
+    await ok(t, alex.cookie, 'DELETE', `/api/trash/${again!.id}`);
+    expect(rows()).toEqual({ n: 0 });
+  });
+});

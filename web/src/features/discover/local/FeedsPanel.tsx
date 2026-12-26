@@ -4,6 +4,7 @@ import { useAuth } from '../../../lib/auth';
 import { Button, Card, LoadingBlock, SectionTitle, toast } from '../../../ui';
 import { QueryError } from '../states';
 import { useFeedActions, useFeeds } from './data';
+import { isRefusal } from '../../../lib/api';
 
 const absolute = (url: string) => (/^https?:\/\//.test(url) ? url : `${window.location.origin}${url}`);
 
@@ -53,7 +54,7 @@ export function FeedsPanel() {
       <p className="muted lev-lead">Keep these links private.</p>
       {feeds.isPending ? (
         <LoadingBlock />
-      ) : feeds.isError ? (
+      ) : !feeds.data || isRefusal(feeds.error) ? (
         <QueryError title="Couldn't load the calendar links" error={feeds.error} onRetry={() => feeds.refetch()} />
       ) : (
         <>
@@ -95,7 +96,7 @@ export function FeedsPanel() {
           {feeds.data.householdOff && (
             <Card className="lev-feeds">
               <h3 className="lev-feeds__title">Household links</h3>
-              <p className="muted">Switched off.</p>
+              <p className="muted">No household links.</p>
               <Button size="sm" icon={<Link2 size={16} />} loading={actions.rotateHousehold.isPending} onClick={() => actions.rotateHousehold.mutate()}>
                 Make new household links
               </Button>

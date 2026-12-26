@@ -109,6 +109,14 @@ export interface SourceResult<TItem> {
   complete?: boolean;
   /** A note for the admin page ("3 pages read; 12 events had no date and were skipped"). */
   note?: string;
+  /** Set when the source was asked only for this circle: a listing outside it cannot be expected back. */
+  area?: SourceArea;
+}
+
+export interface SourceArea {
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
 }
 
 export interface SourceKeySpec {
@@ -164,6 +172,11 @@ export interface SourceAdapter<TItem = unknown> {
   verified: boolean;
   /** Ranking when the same event comes from several sources: higher wins for the canonical fields. */
   priority?: number;
+  /**
+   * For a source whose lines are addresses: which stored listings (by their id) still belong to one of them. The rest
+   * are removed when the lines are saved and at each run.
+   */
+  stillListed?: (config: string[]) => (sourceEventId: string) => boolean;
   fetch(ctx: SourceContext): Promise<SourceResult<TItem>>;
 }
 
@@ -206,6 +219,8 @@ export interface IngestMeta {
    * long as the catalogue's provider allows.
    */
   exact?: boolean;
+  /** The circle the source was asked for, when it was: see `SourceResult.area`. */
+  area?: SourceArea;
 }
 
 /** May take its time: the runner waits, and runs nothing else from any source until it is done. */

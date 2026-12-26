@@ -63,6 +63,8 @@ export interface ToolContext {
   policy?: PolicyAudience;
   /** Set only when the person has just confirmed this action in the app (never by the model). */
   confirmed?: boolean;
+  /** At Confirm: what the card was made about (ToolDef.basis). */
+  basis?: CardBasis;
   /**
    * The model has household or outside text in front of it: from the chat so far, the person's notes, or a tool in
    * this turn (chat.ts).
@@ -70,6 +72,12 @@ export interface ToolContext {
   readHousehold?: boolean;
   /** What the person wrote in the message being answered. */
   said?: readonly string[];
+}
+
+/** The dated thing a card moves on, as it stood when the card was made. */
+export interface CardBasis {
+  id: ID;
+  date: IsoDate | null;
 }
 
 export interface ToolOutcome {
@@ -116,6 +124,12 @@ export interface ToolDef {
   /** A check before a card is shown, besides trying the tool out (precheckTool). */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
   precheck?(input: any, ctx: ToolContext): string | null;
+  /** Settles, as a card is made, what would otherwise be worked out afresh when it is confirmed, so the card can say which. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
+  pin?(input: any, ctx: ToolContext): Promise<unknown>;
+  /** Noted with a card, apart from the input, so that a date which has moved on since is not moved on again. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
+  basis?(input: any, ctx: ToolContext): Promise<CardBasis | null>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` before `run`
   run(input: any, ctx: ToolContext): Promise<{ data: unknown; actions?: AssistantAction[] }>;
 }
@@ -691,6 +705,25 @@ const TOOL_DEFS: ToolDef[] = [
               end = { allDay: false, date: localDate(ctx.tz, finish), instant: finish };
             }
           }
+        } else if (current.rrule && !query.scope && end && !start && end.allDay === current.allDay) {
+          // Whole series, only the end: its date is that of whichever occurrence was in mind, so only the length
+          // comes from it, applied to the series' first date.
+          const seriesDate = eventDate(ctx, current);
+          if (end.allDay) {
+            if (!input.occurrenceStart) throw new ToolError('To change how long every occurrence of this all-day event lasts, pass start as well as end');
+            const span = daysBetween(dateOf(input.occurrenceStart), end.date);
+            if (span < 0) throw new ToolError('end must not be before start');
+            end = { allDay: true, date: addDays(seriesDate, span) };
+          } else {
+            const from = new Date(current.start).getTime();
+            const to = new Date(current.end);
+            // An event that already runs over days keeps the day it finishes on.
+            const days = to.getTime() - from >= 24 * 60 * 60_000 ? daysBetween(seriesDate, localDate(ctx.tz, to)) : 0;
+            const time = localTime(ctx.tz, end.instant);
+            let date = addDays(seriesDate, days);
+            if (zonedToUtc(ctx.tz, date, time).getTime() <= from) date = addDays(date, 1);
+            end = { allDay: false, date, instant: zonedToUtc(ctx.tz, date, time) };
+          }
         }
         const allDay = start ? start.allDay : current.allDay;
         if (!start && end && end.allDay !== current.allDay) {
@@ -978,6 +1011,14 @@ const TOOL_DEFS: ToolDef[] = [
       required: ['chore'],
       additionalProperties: false,
     },
+    // The day the card names is the one ticked, however long the card waits.
+    async pin(input: { date?: string }, ctx) {
+      return input.date ? input : { ...input, date: ctx.today };
+    },
+    precheck(input: { member?: string }, ctx) {
+      // Homewick would turn this down after the card: say so before it is shown.
+      return ctx.role === 'child' && input.member && resolveMember(ctx, input.member).id !== ctx.memberId ? 'You can only tick off chores as yourself.' : null;
+    },
     async run(input: { chore: string; date?: string; member?: string }, ctx) {
       const date = input.date ? requireDate(input.date, 'date') : ctx.today;
       const doer = input.member ? resolveMember(ctx, input.member) : resolveMember(ctx, 'me');
@@ -1055,7 +1096,7 @@ const TOOL_DEFS: ToolDef[] = [
     name: 'get_bins',
     label: 'Checking bin day…',
     description:
-      'Upcoming bin collections: which bins go out on which days. Bins usually need to go out the evening before the collection date. `alreadyPutOut` means someone has put them out: never tell anyone to do it again. A collection may carry `notes`: a bank holiday caution (the date is NOT changed), a council notice that moved it (say the council\'s explanation), or a warning that the council has published changes Homewick cannot apply. Repeat those notes faithfully with their link; never say a collection has moved or will move unless a note says so.',
+      'Upcoming bin collections: which bins go out on which days. Bins usually need to go out the evening before the collection date. `alreadyPutOut` means someone has put them out: never tell anyone to do it again. `estimated` means the date is a guess: say so. A collection may carry `notes`: a bank holiday caution (the date is NOT changed), a council notice that moved it (say the council\'s explanation), or a warning that the council has published changes Homewick cannot apply. Repeat those notes faithfully with their link; never say a collection has moved or will move unless a note says so.',
     schema: {
       type: 'object',
       properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How many days ahead to look (default 14).' } },
@@ -1074,6 +1115,7 @@ const TOOL_DEFS: ToolDef[] = [
             bins: c.bins.map((b) => b.name),
             ...(c.moved ? { movedFromUsualDay: true } : {}),
             ...(c.putOut ? { alreadyPutOut: true } : {}),
+            ...(c.estimated ? { estimated: true } : {}),
             // The council's own words, exactly as shown to the household: pass them on, never invent a change.
             ...(c.notes?.length ? { notes: c.notes.map((n) => ({ kind: n.kind, text: n.text, ...(n.originalDate ? { councilPageStillShows: n.originalDate } : {}), ...(n.url ? { link: n.url } : {}) })) } : {}),
           })),
@@ -1472,9 +1514,18 @@ const TOOL_DEFS: ToolDef[] = [
       required: ['renewal'],
       additionalProperties: false,
     },
+    async basis(input: { renewal: string }, ctx) {
+      const renewal = pick(await allRenewals(ctx), input.renewal, (r) => r.title, 'renewal');
+      return { id: renewal.id, date: renewal.renewalDate };
+    },
     async run(input: { renewal: string; provider?: string; price?: number; nextRenewalDate?: string }, ctx) {
       grownUpsOnly(ctx);
-      const renewal = pick(await allRenewals(ctx), input.renewal, (r) => r.title, 'renewal');
+      const all = await allRenewals(ctx);
+      const renewal = ctx.basis ? all.find((r) => r.id === ctx.basis!.id) : pick(all, input.renewal, (r) => r.title, 'renewal');
+      if (!renewal) throw new ToolError('That renewal has been finished or removed since this was asked. Nothing was changed.');
+      if (ctx.basis && ctx.basis.date !== renewal.renewalDate) {
+        throw new ToolError(`${renewal.title} has changed since this was asked: it is now due ${shortDate(renewal.renewalDate)}, so it may already be renewed. Nothing was changed.`);
+      }
       // The term Ember just read: a repeat (or someone renewing it meanwhile) then changes nothing.
       const body: Record<string, unknown> = { renewing: renewal.renewalDate };
       if (input.provider !== undefined) body.provider = input.provider.trim();
@@ -1551,6 +1602,7 @@ const TOOL_DEFS: ToolDef[] = [
             ...(r.asOf ? { asOf: r.asOf } : {}),
             // The price cap is a reference, never the household's own tariff; say when Homewick's figures are old.
             ...(r.source === 'price-cap' ? { isTheOfgemCapNotTheirTariff: true, ...(r.basis ? { capFiguresFor: r.basis } : {}), ...(r.periodTo ? { capPeriodEnds: r.periodTo } : {}) } : {}),
+            ...(r.startsOn ? { notInForceUntil: r.startsOn } : {}),
             ...(r.stale ? { outOfDate: 'These price-cap figures are for a period that has ended; say so and suggest checking Ofgem.' } : {}),
           })),
           compare: links,
@@ -1669,6 +1721,9 @@ export function checkToolInput(name: string, input: unknown): string | null {
 
 /** Whether this call waits for the person to tap Confirm. */
 export async function mustConfirm(name: string, input: unknown, ctx: ToolContext): Promise<boolean> {
+  // A chore ticked in another person's name needs no card when the person named them and the chore in this message,
+  // or nothing that someone else wrote has been read (the same check as for lists).
+  if (name === 'complete_chore') return needsConfirmation(name, input) && Boolean(ctx.readHousehold) && !onlyOwnWords(name, input, { said: ctx.said ?? [], family: [], names: [] });
   let fromElsewhere = false;
   if (ctx.readHousehold && WRITES_WORDS.has(name)) {
     const names = async <T extends { name: string }>(load: Promise<T[]>): Promise<string[]> => (await load.catch(() => [])).map((x) => x.name);
@@ -1690,6 +1745,7 @@ const TRIED_FIRST: ReadonlySet<string> = new Set([
   'update_event',
   'plan_meals',
   'mark_pet_care',
+  'complete_chore',
   'log_meter_reading',
   'add_renewal',
   'mark_renewed',
@@ -1725,6 +1781,24 @@ export async function precheckTool(name: string, input: unknown, ctx: ToolContex
     if (err instanceof ToolError) return err.message;
     ctx.app.log.error({ err, tool: name }, 'assistant tool check crashed');
     return 'That cannot be done.';
+  }
+}
+
+/** The input to keep with a card (ToolDef.pin). As given when there is nothing to settle, or it cannot be done. */
+export async function pinToolInput(name: string, input: unknown, ctx: ToolContext): Promise<unknown> {
+  try {
+    return (await TOOLS_BY_NAME.get(name)?.pin?.(input ?? {}, { ...ctx, cache: new Map() })) ?? input;
+  } catch {
+    return input; // the tool says what is wrong when it runs
+  }
+}
+
+/** What a new card is about (ToolDef.basis), or null. */
+export async function toolBasis(name: string, input: unknown, ctx: ToolContext): Promise<CardBasis | null> {
+  try {
+    return (await TOOLS_BY_NAME.get(name)?.basis?.(input ?? {}, { ...ctx, cache: new Map() })) ?? null;
+  } catch {
+    return null; // the tool says what is wrong when it runs
   }
 }
 

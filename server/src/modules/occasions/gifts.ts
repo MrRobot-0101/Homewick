@@ -185,6 +185,8 @@ export interface GiftStore {
   restoreLinks(occasionId: ID, links: { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] }): void;
   /** Keep the overall budgets now on an occasion from these members, whoever it is about from now on. */
   keepBudgetFrom(occasionId: ID, ids: ID[]): void;
+  /** Move the presents and budgets of an occasion from one year to another (a one-off put off to a new date). */
+  moveYear(occasionId: ID, from: number, to: number): void;
   /** Whether an overall budget set while this person was on the occasion is kept from them by their being on it. */
   budgetKeptFor(occasionId: ID, memberId: ID): boolean;
   /** Record who was on the occasion on overall budgets that do not say yet. */
@@ -236,6 +238,9 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     items: db.prepare('SELECT id, member_ids FROM occasions_items'),
     scrubItem: db.prepare('UPDATE occasions_items SET member_ids = ? WHERE id = ?'),
     removeBudgetsForOccasion: db.prepare('DELETE FROM occasions_budgets WHERE occasion_id = ?'),
+    moveGiftsYear: db.prepare('UPDATE occasions_gifts SET year = ? WHERE occasion_id = ? AND year = ?'),
+    // A budget already saved in the new year gives way to the one being moved.
+    moveBudgetsYear: db.prepare('UPDATE OR REPLACE occasions_budgets SET year = ? WHERE occasion_id = ? AND year = ?'),
     removeBudgetsForRecipient: db.prepare('DELETE FROM occasions_budgets WHERE recipient_type = ? AND recipient_id = ?'),
     removeOverride: db.prepare('DELETE FROM occasions_overrides WHERE occasion_id = ?'),
     overrideIds: db.prepare('SELECT occasion_id FROM occasions_overrides'),
@@ -264,33 +269,30 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     return true;
   }
 
+  /** A birthday stops existing when its person's date of birth is cleared (or they leave). */
+  function lostBirthday(occasionId: string | null, members: Map<ID, Member>, persons: Map<ID, OccasionPerson>): boolean {
+    if (!occasionId) return false;
+    if (occasionId.startsWith('birthday-m-')) return !members.get(occasionId.slice('birthday-m-'.length))?.birthday;
+    if (occasionId.startsWith('birthday-p-')) return !persons.get(occasionId.slice('birthday-p-'.length))?.birthday;
+    return false;
+  }
+
+  /** A present on a birthday that does not exist just now reads as an any-time idea. */
+  const asAnyTime = (row: GiftRow, members: Map<ID, Member>, persons: Map<ID, OccasionPerson>): GiftRow =>
+    lostBirthday(row.occasion_id, members, persons) ? { ...row, occasion_id: null, year: null } : row;
+
   /**
-   * A birthday stops existing when its person's date of birth is cleared (or they leave). Its presents
-   * then become any-time ideas and its budgets go, rather than pointing at an occasion nobody can open.
-   * Cheap and idempotent, so it runs before every read of the presents.
+   * While a birthday does not exist, its presents read as any-time ideas and its budgets as not there, rather
+   * than pointing at an occasion nobody can open. Nothing is rewritten (anyone may clear their own date of
+   * birth), so both are as they were once the date is back.
    */
   function settleLostBirthdays(reading: GiftReading): GiftReading {
     const { members, persons, rows, budgets } = reading;
-    const lost = (occasionId: string | null): boolean => {
-      if (!occasionId) return false;
-      if (occasionId.startsWith('birthday-m-')) return !members.get(occasionId.slice('birthday-m-'.length))?.birthday;
-      if (occasionId.startsWith('birthday-p-')) return !persons.get(occasionId.slice('birthday-p-'.length))?.birthday;
-      return false;
-    };
-    const gone = new Set(rows.filter((r) => lost(r.occasion_id)).map((r) => r.occasion_id as string));
-    for (const b of budgets) if (lost(b.occasion_id)) gone.add(b.occasion_id);
-    if (!gone.size) return reading;
-    db.transaction(() => {
-      for (const id of gone) {
-        q.detachOccasion.run(id);
-        q.removeBudgetsForOccasion.run(id);
-      }
-    })();
     return {
       members,
       persons,
-      rows: rows.map((r) => (r.occasion_id && gone.has(r.occasion_id) ? { ...r, occasion_id: null, year: null } : r)),
-      budgets: budgets.filter((b) => !gone.has(b.occasion_id)),
+      rows: rows.map((r) => asAnyTime(r, members, persons)),
+      budgets: budgets.filter((b) => !lostBirthday(b.occasion_id, members, persons)),
     };
   }
 
@@ -495,8 +497,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
       const audience = adults.filter((id) => !recipients.includes(id));
       own.push({ key, adults, amounts: figures(audience, (id) => left(budget, seenBy(rows, id))) });
     };
-    // Counts every budget, shown or not, so that a line keeps its key when an earlier one is used up.
-    let n = 0;
+    // A line's key comes from its own budget, so it says nothing about any other.
     for (const b of reading.budgets) {
       if (b.occasion_id !== occasion.id || b.year !== year) continue;
       const theirs = bought.filter((r) => r.recipient_type === b.recipient_type && r.recipient_id === b.recipient_id);
@@ -504,7 +505,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
         const m = members.get(b.recipient_id);
         if (!m) continue;
         if (m.role === 'child') shared.push({ amount: b.amount, rows: theirs });
-        else push(`m${n++}`, b.amount, [m.id], theirs);
+        else push(`m-${m.id}`, b.amount, [m.id], theirs);
       } else if (b.recipient_type === 'person') {
         if (persons.has(b.recipient_id)) shared.push({ amount: b.amount, rows: theirs });
       } else if (rule !== 'none') {
@@ -512,7 +513,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
         const from = [...(rule === 'shared' ? [] : rule), ...jsonStrings(b.kept_from)];
         // Every grown-up may know: it is the shared figure. Otherwise it has its own line.
         if (!from.some((id) => adults.includes(id))) overall = b.amount;
-        else push(`o${n++}`, b.amount, from, bought);
+        else push('o', b.amount, from, bought);
       }
     }
     if (overall !== null) own.unshift({ key: '', adults, amounts: figures(adults, (id) => left(overall!, seenBy(bought, id))) });
@@ -600,7 +601,8 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
       recipient_id: input.recipient.id,
       name: input.name,
       notes: input.notes ?? '',
-      price: input.price === undefined || input.price === null ? null : money(input.price),
+      // A price over the children's limit (copied from a wishlist) is left off a child's idea; the routes refuse a typed one.
+      price: input.price === undefined || input.price === null || (viewer.isChild && input.price > settings.get().childPriceLimit) ? null : money(input.price),
       shop: input.shop ?? '',
       link: tidyLink(input.link ?? ''),
       buyer_id: buyer,
@@ -652,7 +654,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
       recordType: GIFT_TRASH,
       recordId: row.id,
       summary,
-      url: row.occasion_id ? occasionLink(row.occasion_id) : '/occasions/gifts',
+      url: row.occasion_id && !lostBirthday(row.occasion_id, memberMap(), personMap()) ? occasionLink(row.occasion_id) : '/occasions/gifts',
       actor,
       ...giftVisibility(...rows),
     });
@@ -668,6 +670,20 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
 
   const wishlistExists = db.prepare('SELECT 1 FROM occasions_wishlist WHERE id = ?');
 
+  /**
+   * Where a one-off's presents and budgets of another year go back to: the year of its date, when they were left behind
+   * by a move. Several other years, or a present already given, are a history (it used to come round), which stays.
+   */
+  function yearsAfterMove(occasionId: ID, rows: { year: number | null; status?: string }[]): (year: number) => number {
+    const occasion = occasions.get(occasionId);
+    const date = occasion?.repeat === 'once' ? occasions.cycleYear(occasion) : null;
+    const others = rows.filter((r) => r.year !== null && r.year !== date);
+    const moved = date !== null && new Set(others.map((r) => r.year)).size === 1 && !others.some((r) => r.status === 'given');
+    return (year) => (moved ? date : year);
+  }
+  const storedYears = db.prepare("SELECT year, status FROM occasions_gifts WHERE occasion_id = ? UNION ALL SELECT year, '' AS status FROM occasions_budgets WHERE occasion_id = ?");
+  const giftStatus = db.prepare('SELECT status FROM occasions_gifts WHERE id = ?');
+
   function trashHandlers(): TrashRegistration[] {
     return [
       {
@@ -680,11 +696,12 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
             const recipientHere = row.recipient_type === 'member' ? members.has(row.recipient_id) : occasions.person(row.recipient_id) !== undefined;
             if (!recipientHere) throw badRequest('The person it was for is no longer in the family list, so it can’t be put back');
             if (!canSee(row, toViewer(by))) throw notFound('That is no longer in Recently deleted');
-            const occasionHere = row.occasion_id === null || occasions.get(row.occasion_id) !== undefined;
+            // A member's birthday that is only without its date for now keeps its presents.
+            const occasionHere = row.occasion_id === null || occasions.get(row.occasion_id) !== undefined || (row.occasion_id.startsWith('birthday-m-') && members.has(row.occasion_id.slice('birthday-m-'.length)));
             const restored: GiftRow = {
               ...row,
               occasion_id: occasionHere ? row.occasion_id : null,
-              year: occasionHere ? row.year : null,
+              year: occasionHere && row.occasion_id && row.year !== null ? yearsAfterMove(row.occasion_id, [...(storedYears.all(row.occasion_id, row.occasion_id) as { year: number; status: string }[]), row])(row.year) : occasionHere ? row.year : null,
               wishlist_item_id: row.wishlist_item_id && wishlistExists.get(row.wishlist_item_id) ? row.wishlist_item_id : null,
               buyer_id: row.buyer_id && members.has(row.buyer_id) ? row.buyer_id : null,
               created_by: row.created_by && members.has(row.created_by) ? row.created_by : null,
@@ -713,8 +730,15 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
   const reattach = db.prepare('UPDATE occasions_gifts SET occasion_id = ?, year = ? WHERE id = ? AND occasion_id IS NULL');
   const restoreBudget = db.prepare('INSERT OR IGNORE INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount, kept_from, people_then) VALUES (?, ?, ?, ?, ?, ?, ?)');
   function restoreLinks(occasionId: ID, links: { gifts: { id: ID; year: number | null }[]; budgets: BudgetRow[] }): void {
-    for (const g of Array.isArray(links?.gifts) ? links.gifts : []) reattach.run(occasionId, g.year, g.id);
-    for (const b of Array.isArray(links?.budgets) ? links.budgets : []) restoreBudget.run(occasionId, b.year, b.recipient_type, b.recipient_id, b.amount, b.kept_from ?? '[]', b.people_then ?? null);
+    const gifts = Array.isArray(links?.gifts) ? links.gifts : [];
+    const budgets = Array.isArray(links?.budgets) ? links.budgets : [];
+    const yearOf = yearsAfterMove(occasionId, [...gifts.map((g) => ({ year: g.year, status: (giftStatus.get(g.id) as { status: string } | undefined)?.status })), ...budgets]);
+    for (const g of gifts) reattach.run(occasionId, g.year === null ? null : yearOf(g.year), g.id);
+    // The date's own year first: a budget that finds one there already goes back under its own year.
+    for (const b of [...budgets].sort((a, z) => Number(z.year === yearOf(z.year)) - Number(a.year === yearOf(a.year)))) {
+      const put = (year: number) => restoreBudget.run(occasionId, year, b.recipient_type, b.recipient_id, b.amount, b.kept_from ?? '[]', b.people_then ?? null).changes;
+      if (!put(yearOf(b.year))) put(b.year);
+    }
   }
 
   function keepBudgetFrom(occasionId: ID, ids: ID[]): void {
@@ -774,12 +798,17 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
 
     let occasionId = current.occasion_id;
     let year = current.year;
-    if (patch.occasionId !== undefined || patch.year !== undefined) {
+    // (A year alone means nothing while the present's birthday does not exist.)
+    if (patch.occasionId !== undefined || (patch.year !== undefined && !lostBirthday(current.occasion_id, memberMap(), personMap()))) {
       const moved = patch.occasionId !== undefined && patch.occasionId !== current.occasion_id;
       const resolved = resolveOccasion(patch.occasionId === undefined ? current.occasion_id : patch.occasionId, patch.year !== undefined ? patch.year : moved ? null : current.year);
       occasionId = resolved.occasion?.id ?? null;
       year = resolved.year;
     }
+
+    // A one-off has one set of presents, whichever year this one was written in: saving it puts it with the date.
+    const once = occasionId ? occasions.get(occasionId) : undefined;
+    if (once?.repeat === 'once') year = occasions.cycleYear(once);
 
     const status = patch.status ?? current.status;
     // An idea carried over from an earlier year that is now bought belongs to the coming one, not to last year's history.
@@ -828,7 +857,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
       record('updated', [current, next], req, viewer.memberId, `${nameOf(app, viewer.memberId)} marked a present for ${recipientName(target) ?? 'someone'} as ${STATUS_WORDS[next.status] ?? next.status}`);
     } else record('updated', [current, next], req, viewer.memberId);
     changed();
-    return toGift(next, viewer, cycleYears());
+    return toGift(asAnyTime(next, memberMap(), personMap()), viewer, cycleYears());
   });
 
   app.delete('/api/occasions/gifts/:id', async (req): Promise<{ ok: true }> => {
@@ -957,6 +986,10 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     q.detachOccasion.run(id);
     q.removeBudgetsForOccasion.run(id);
   };
+  const moveYear = (id: ID, from: number, to: number): void => {
+    q.moveGiftsYear.run(to, id, from);
+    q.moveBudgetsYear.run(to, id, from);
+  };
   const forgetPerson = (id: ID): void => {
     dropFiles((q.all.all() as GiftRow[]).filter((r) => r.recipient_type === 'person' && r.recipient_id === id).map((r) => r.id));
     q.removeForPerson.run(id);
@@ -1053,6 +1086,7 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
     snapshotLinks,
     restoreLinks,
     keepBudgetFrom,
+    moveYear,
     budgetKeptFor,
     noteBudgetPeople,
     trashHandlers,

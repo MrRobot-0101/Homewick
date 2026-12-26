@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { IdCard, Plus, Search, SlidersHorizontal, Tag, Ticket } from 'lucide-react';
 import type { Offer, OfferKind, OfferQuery } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
+import { useSettings } from '../../../lib/hooks';
 import { Button, Checkbox, EmptyState, Field, LoadingBlock, SegmentedControl, Select, TextInput } from '../../../ui';
 import { FilterChips } from '../FilterChips';
 import { QueryError } from '../states';
@@ -11,6 +12,7 @@ import { useMemberships, useOffer, useOffers } from './data';
 import { ImportSheet } from './ImportSheet';
 import { OfferCard } from './OfferCard';
 import { OfferSheet } from './OfferSheet';
+import { isRefusal } from '../../../lib/api';
 import './offers.css';
 
 type Section = 'exclusive' | 'free-tickets';
@@ -49,7 +51,10 @@ const COPY: Record<Section, { empty: string; count: [string, string] }> = {
 };
 
 export function OffersView({ section }: { section: Section }) {
-  const { isAdult } = useAuth();
+  const { isAdult, isDisplay } = useAuth();
+  const imperial = useSettings()?.units === 'imperial';
+  // The filter's values stay in kilometres; only the words follow the household's units.
+  const within = (km: number) => `Within ${imperial ? `${Math.round(km / 1.609)} miles` : `${km} km`}`;
   const [params, setParams] = useUrlState();
   const kinds = KIND_FILTERS[section];
   const kind = oneOf(params.get('kind'), kinds.map((k) => k.value), 'all');
@@ -62,6 +67,7 @@ export function OffersView({ section }: { section: Section }) {
   const to = params.get('to') ?? '';
   const qText = params.get('q') ?? '';
   const [more, setMore] = useState(Boolean(budget || from || to));
+  const [draftQ, setDraftQ] = useState(qText);
   const [adding, setAdding] = useState(false);
   const openId = params.get('offer');
   // Exclusive Offers also holds the everyday local offers (Wowcher and imports), one tap away.
@@ -97,7 +103,7 @@ export function OffersView({ section }: { section: Section }) {
       <div className="ofr-head">
         <form className="ofr-search" role="search" onSubmit={(e) => e.preventDefault()}>
           <Search size={16} aria-hidden="true" />
-          <TextInput type="search" aria-label="Search offers" placeholder="Search offers" defaultValue={qText} onChange={(e) => setParams({ q: e.target.value.trim() || null })} />
+          <TextInput type="search" aria-label="Search offers" placeholder="Search offers" value={draftQ} onChange={(e) => { setDraftQ(e.target.value); setParams({ q: e.target.value.trim() || null }); }} />
         </form>
         {isAdult && (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
@@ -133,15 +139,16 @@ export function OffersView({ section }: { section: Section }) {
           <Field label="Distance">
             <Select value={near} onChange={(e) => setParams({ near: e.target.value === 'usual' ? null : e.target.value })}>
               <option value="usual">Near home + worth a trip</option>
-              <option value="10">Within 10 km</option>
-              <option value="25">Within 25 km</option>
-              <option value="50">Within 50 km</option>
-              <option value="100">Within 100 km</option>
+              {[10, 25, 50, 100].map((km) => (
+                <option key={km} value={km}>
+                  {within(km)}
+                </option>
+              ))}
               <option value="any">Any distance</option>
             </Select>
           </Field>
           <div className="ofr-filters__checks">
-            <Checkbox checked={eligible} onChange={(v) => setParams({ eligible: v ? '1' : null })} label="Only ones we can use" />
+            {!isDisplay && <Checkbox checked={eligible} onChange={(v) => setParams({ eligible: v ? '1' : null })} label="Only ones we can use" />}
             <Checkbox checked={saved} onChange={(v) => setParams({ saved: v ? '1' : null })} label="Saved" />
           </div>
           <Button size="sm" variant="ghost" icon={<SlidersHorizontal size={16} />} aria-expanded={more} onClick={() => setMore((m) => !m)}>
@@ -174,7 +181,7 @@ export function OffersView({ section }: { section: Section }) {
 
       {offers.isPending ? (
         <LoadingBlock label="Looking for offers…" />
-      ) : offers.isError ? (
+      ) : !offers.data || isRefusal(offers.error) ? (
         <QueryError title="Couldn't load offers" error={offers.error} onRetry={() => offers.refetch()} retrying={offers.isFetching} />
       ) : offers.data.offers.length === 0 ? (
         <EmptyState
@@ -183,7 +190,14 @@ export function OffersView({ section }: { section: Section }) {
           body={filtered ? 'Try fewer filters or a wider distance.' : undefined}
           action={
             filtered ? (
-              <Button onClick={() => setParams({ kind: null, min: null, near: null, eligible: null, saved: null, budget: null, from: null, to: null, q: null })}>Clear filters</Button>
+              <Button
+                onClick={() => {
+                  setDraftQ('');
+                  setParams({ kind: null, min: null, near: null, eligible: null, saved: null, budget: null, from: null, to: null, q: null });
+                }}
+              >
+                Clear filters
+              </Button>
             ) : isAdult ? (
               <Button variant="primary" onClick={() => setAdding(true)}>
                 Add an offer

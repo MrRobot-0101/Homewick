@@ -17,14 +17,14 @@ export interface EditOutcome {
 }
 
 type Role = 'main' | 'meal' | 'extra';
-interface Current {
+export interface Current {
   places: PlannerPlace[];
   roles: Role[];
   ids: string[];
   locked: boolean[];
 }
 
-function current(option: PlanOption, byId: Map<string, PlannerPlace>): Current | null {
+export function current(option: PlanOption, byId: Map<string, PlannerPlace>): Current | null {
   const stops = option.stops.filter((s) => s.kind !== 'home' && s.placeId);
   const places = stops.map((s) => byId.get(s.placeId!));
   if (places.some((p) => !p)) return null; // a stop's source has gone: handled by the recheck, not by an edit
@@ -76,7 +76,7 @@ function replaceAt(c: Current, index: number, input: EngineInput, seed: string, 
 }
 
 /** Make every unlocked stop satisfy the (changed) request, replacing those that no longer do. */
-function conform(c: Current, input: EngineInput, seed: string, what: string): { option: PlanOption | null; message: string } {
+export function conform(c: Current, input: EngineInput, seed: string, what: string): { option: PlanOption | null; message: string } {
   let working = { ...c, places: [...c.places] };
   const replaced: string[] = [];
   for (let i = 0; i < working.places.length; i++) {

@@ -124,7 +124,8 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
   /* ── The gate: one hook for every API request, after the sign-in guard. ── */
   app.addHook('onRequest', async (req) => {
     const path = req.url.split('?')[0] ?? '';
-    if (!path.startsWith('/api/') || !req.auth) return;
+    // Photo and file addresses (/media/) as well: a paused display is not sent those either.
+    if ((!path.startsWith('/api/') && !path.startsWith('/media/')) || !req.auth) return;
 
     // Wall displays beyond what this edition includes are paused (kept, with their layouts, until Plus returns).
     if (req.auth.role === 'display' && req.homewickDisplay && !ent.has('displays.multiple')) {

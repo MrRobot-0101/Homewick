@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Database from 'better-sqlite3';
 import type {
+  ActivityPage,
   AgendaItem,
   CostItem,
+  DeletedItem,
   MoneyBudgetMonth,
   MoneyBudgetMonthSummary,
+  MoneyCategory,
   MoneyCommitment,
   MoneyCommitmentDetail,
   MoneyContractsView,
   MoneyForecast,
+  MoneyIncome,
   MoneyPriceChange,
+  MoneySpend,
   MoneySubscriptionsView,
   MoneySummary,
   MoneyUpcomingPayments,
@@ -42,7 +48,7 @@ import {
 } from './maths.js';
 import { rescheduleFrom, scheduleFrom } from './schemas.js';
 import { balancesOf, sharesFor } from './sharing.js';
-import { moneyState } from './store.js';
+import { moneyMigrations, moneyState } from './store.js';
 
 /* ──────────────────────────────── Test plumbing ─────────────────────────────── */
 
@@ -302,6 +308,16 @@ describe('money maths', () => {
       expect(goalProgress({ ...base, targetDate: '2026-12-10', saved: 100_000 }).neededPerMonth).toBe(20_000);
     });
 
+    it('counts calendar months, so whole months are never counted as one more', () => {
+      const need = (today: string, targetDate: string) => goalProgress({ ...base, today, targetDate, saved: 30_000 }).neededPerMonth;
+      // £900 to go. Three months that happen to be long are still three; one is still one.
+      expect(need('2026-07-01', '2026-10-01')).toBe(30_000);
+      expect(need('2026-12-01', '2027-01-01')).toBe(90_000);
+      expect(need('2027-01-31', '2027-02-28')).toBe(90_000);
+      // A day over is a part month, which rounds up.
+      expect(need('2026-07-01', '2026-10-02')).toBe(22_500);
+    });
+
     it('is ahead, on track or behind a steady pace', () => {
       // Half way through the year a steady pace is about half the target (183 of 365 days → £601.64).
       expect(goalProgress({ ...base, saved: 60_000 })).toMatchObject({ status: 'on-track', expectedByNow: 60_164, percent: 50 });
@@ -339,6 +355,26 @@ describe('money maths', () => {
 
     const late = finishBudget(base, new Map([['food', 64_000]]), '2026-12', TODAY, true);
     expect(late.categories.find((c) => c.id === 'food')).toMatchObject({ used: 640, left: -40, over: true });
+  });
+});
+
+describe('money data already stored', () => {
+  it('notes the day each stored first date was last saved', () => {
+    const db = new Database(':memory:');
+    const at = moneyMigrations.findIndex((m) => m.id === 'money-006-start-noted');
+    // One of those before it reads the Occasions tables, which are not here.
+    for (const m of moneyMigrations.slice(0, at)) if (m.id !== 'money-005-present-budget-names') db.exec(m.sql);
+    db.exec(`
+      INSERT INTO money_payments (id, name, category, amount_pence, frequency, created_at, updated_at, starts_on)
+      VALUES ('a', 'TV licence', 'other', 18000, 'yearly', '2026-01-02T09:00:00.000Z', '2026-12-07T09:00:00.000Z', '2027-12-07'),
+             ('b', 'Water', 'other', 3000, 'monthly', '2026-01-02T09:00:00.000Z', '2026-12-07T09:00:00.000Z', NULL);
+    `);
+    db.exec(moneyMigrations[at]!.sql);
+    expect(db.prepare('SELECT id, start_noted FROM money_payments ORDER BY id').all()).toEqual([
+      { id: 'a', start_noted: '2026-12-07' },
+      { id: 'b', start_noted: null },
+    ]);
+    db.close();
   });
 });
 
@@ -1160,6 +1196,21 @@ describe('money module', () => {
       expect((await t.api('POST', '/api/money/expenses/settle', { from: sam.id, to: sam.id, amount: 5 })).status).toBe(400);
       expect((await t.api('PATCH', '/api/money/expenses/ghost', { amount: 5 })).status).toBe(404);
     });
+
+    it('can still be corrected when someone in it has left the household', async () => {
+      const sam = (await t.addMember({ name: 'Sam', role: 'adult' })).member;
+      const meal = (await t.api<SharedExpense>('POST', '/api/money/expenses', { description: 'Takeaway', amount: 30, paidBy: sam.id })).body;
+      const other = (await t.api<SharedExpense>('POST', '/api/money/expenses', { description: 'Milk', amount: 2, paidBy: t.admin.id, split: [{ memberId: t.admin.id }] })).body;
+      expect((await t.api('DELETE', `/api/members/${sam.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+      // As the form sends it: the same people, the same payer, a new note.
+      const same = { note: 'Friday', paidBy: sam.id, splitMode: 'equal', split: meal.shares.map((s) => ({ memberId: s.memberId })) };
+      const saved = await t.api<SharedExpense>('PATCH', `/api/money/expenses/${meal.id}`, same);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(saved.body).toMatchObject({ note: 'Friday', paidBy: sam.id, shares: meal.shares });
+      // Someone who has left still cannot be added to one they were not part of.
+      expect((await t.api('PATCH', `/api/money/expenses/${other.id}`, { paidBy: sam.id })).status).toBe(400);
+      expect((await t.api('PATCH', `/api/money/expenses/${other.id}`, { split: [{ memberId: sam.id }] })).status).toBe(400);
+    });
   });
 
   describe('savings goals', () => {
@@ -1178,7 +1229,7 @@ describe('money module', () => {
       // Three months on with only one more payment: behind.
       setClock(t, '2027-03-07T12:00:00.000Z');
       let d = (await t.api<SavingsGoalDetail>('POST', `/api/money/goals/${g.id}/contributions`, { amount: 200, note: 'January' })).body;
-      expect(d).toMatchObject({ saved: 500, status: 'behind', expectedByNow: 1186.81, neededPerMonth: 475 }); // 90 of 182 days; £1,900 over 4 months
+      expect(d).toMatchObject({ saved: 500, status: 'behind', expectedByNow: 1186.81, neededPerMonth: 633.34 }); // 90 of 182 days; £1,900 over 3 months
       expect(d.contributions[0]).toMatchObject({ amount: 200, memberId: t.admin.id, date: '2027-03-07' });
       expect((await t.api<MoneySummary>('GET', '/api/money/summary')).body.alerts.find((a) => a.kind === 'goal-behind')).toMatchObject({ title: '🏖️ Summer holiday is falling behind', url: `/money/goals/${g.id}` });
 
@@ -1436,6 +1487,219 @@ describe('money module', () => {
       const s = (await t.api<MoneySummary>('GET', '/api/money/summary')).body;
       expect(s.left).toBe(-200);
       expect(s.alerts.find((a) => a.kind === 'overspent')).toMatchObject({ severity: 'warning', detail: 'Costs and spending come to £1,200 against £1,000 coming in.' });
+    });
+  });
+
+  describe('a record of who changed what', () => {
+    const log = async () => (await t.api<ActivityPage>('GET', '/api/activity?module=money')).body.entries.map((e) => e.summary);
+
+    it('notes a price change recorded and removed', async () => {
+      const p = await payment({ name: 'Sky', amount: 45 });
+      const change = await t.api<MoneyPriceChange>('POST', '/api/money/price-changes', { ref: `money:pay-${p.id}`, effectiveDate: TODAY, newAmount: 49 });
+      expect(change.body.priceUpdated).toBe(true);
+      expect(await log()).toContain('Alex recorded a price change for Sky: £49 from 07/12/2026');
+      expect((await t.api('DELETE', `/api/money/price-changes/${change.body.id}`)).status).toBe(200);
+      expect(await log()).toContain('Alex removed a price change for Sky: £49 from 07/12/2026');
+    });
+
+    it('notes a savings entry removed, and Recently deleted puts it back', async () => {
+      const goal = (await t.api<SavingsGoalDetail>('POST', '/api/money/goals', { name: 'Holiday', target: 900 })).body;
+      const saved = (await t.api<SavingsGoalDetail>('POST', `/api/money/goals/${goal.id}/contributions`, { amount: 40, note: 'Tin' })).body;
+      expect((await t.api('DELETE', `/api/money/goals/${goal.id}/contributions/${saved.contributions[0].id}`)).status).toBe(200);
+      expect(await log()).toContain('Alex removed a savings entry: £40 put towards Holiday');
+      const item = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((i) => i.title === 'Savings entry: £40 put towards Holiday')!;
+
+      // With the goal itself in Recently deleted, that goes back first.
+      await t.api('DELETE', `/api/money/goals/${goal.id}`);
+      const early = await t.api<{ message: string }>('POST', `/api/trash/${item.id}/restore`);
+      expect([early.status, early.body.message]).toEqual([409, 'Put the savings goal back first']);
+      const gone = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((i) => i.title === 'Savings goal: Holiday')!;
+      await t.api('POST', `/api/trash/${gone.id}/restore`);
+      expect((await t.api('POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+      const back = (await t.api<SavingsGoalDetail>('GET', `/api/money/goals/${goal.id}`)).body;
+      expect(back).toMatchObject({ saved: 40, contributions: [expect.objectContaining({ amount: 40, note: 'Tin' })] });
+    });
+
+    it('says when a back-dated change is history only', async () => {
+      const p = await payment({ name: 'Water', amount: 38 });
+      await t.api('PATCH', `/api/money/payments/${p.id}`, { amount: 35 });
+      const earlier = await t.api<MoneyPriceChange>('POST', '/api/money/price-changes', { ref: `money:pay-${p.id}`, effectiveDate: '2026-12-01', increaseAmount: 3 });
+      expect(earlier.body.priceUpdated).toBe(false);
+      expect((await t.api<RegularPayment>('GET', `/api/money/payments/${p.id}`)).body.amount).toBe(35);
+    });
+  });
+
+  describe('the next seven days', () => {
+    it('counts today and the six days after it, so a weekly payment is in it once', async () => {
+      await payment({ name: 'Cleaner', amount: 50, frequency: 'weekly', nextDate: TODAY });
+      const s = (await t.api<MoneySummary>('GET', '/api/money/summary')).body;
+      expect(s.next7).toEqual({ total: 50, count: 1 });
+    });
+  });
+
+  describe('a monthly renewal marked renewed', () => {
+    it('keeps a rise recorded for a later month, and drops one for the month just renewed', async () => {
+      const r = await renewal({ kind: 'mobile', title: 'Netflix', renewalDate: TODAY, price: 10.99, pricePeriod: 'month', repeatMonths: 1 });
+      const rr = `renewals:${r.id}`;
+      await t.api('POST', '/api/money/price-changes', { ref: rr, effectiveDate: '2027-04-01', newAmount: 12.99 });
+      await t.api('POST', `/api/renewals/${r.id}/renewed`, {});
+      const rises = async () => (await t.api<MoneyCommitmentDetail>('GET', `/api/money/commitments/detail?ref=${ref(rr)}`)).body.rises.map((x) => [x.effectiveDate, x.newAmount]);
+      expect(await rises()).toEqual([['2027-04-01', 12.99]]);
+      // One dated the day the term being renewed starts is settled by the price given.
+      await t.api('POST', '/api/money/price-changes', { ref: rr, effectiveDate: '2027-01-07', newAmount: 11.5 });
+      await t.api('POST', `/api/renewals/${r.id}/renewed`, { price: 11.25 });
+      expect(await rises()).toEqual([['2027-04-01', 12.99]]);
+    });
+  });
+
+  describe('payments that have ended or not started', () => {
+    const view = async <T>(url: string) => (await t.api<T>('GET', url)).body;
+
+    it('leaves them out of what is paid now, on every page that adds it up', async () => {
+      await payment({ name: 'Music', amount: 10, kind: 'subscription' });
+      const ended = await payment({ name: 'Films', amount: 8.99, kind: 'subscription', paymentDay: 30, endsOn: '2026-11-30' });
+      const later = await payment({ name: 'Car finance', amount: 300, kind: 'subscription', nextDate: '2027-03-15' });
+      expect(later.startsOn).toBe('2027-03-15');
+
+      const subs = await view<MoneySubscriptionsView>('/api/money/subscriptions');
+      expect(subs.items.map((i) => i.label).sort()).toEqual(['Car finance', 'Music']);
+      expect(subs).toMatchObject({ monthlyTotal: 10, yearlyTotal: 120, notStarted: { count: 1, monthlyAfter: 300 } });
+      const running = await view<RunningCosts>('/api/money/running-costs');
+      expect(running.items.map((i) => i.label)).toEqual(['Music']);
+      expect(running.monthlyTotal).toBe(10);
+      expect(running.notStarted?.map((i) => i.label)).toEqual(['Car finance']);
+      const contracts = await view<MoneyContractsView>('/api/money/contracts');
+      expect(contracts.items.map((i) => i.ref)).toEqual(expect.arrayContaining([`money:pay-${ended.id}`, `money:pay-${later.id}`]));
+      expect(contracts).toMatchObject({ yearlyNow: 120, yearlyAfter: 120 });
+    });
+
+    it('asks “still worth it?” of neither', async () => {
+      await payment({ name: 'Films', amount: 8.99, kind: 'subscription', paymentDay: 30, endsOn: '2027-06-30' });
+      await payment({ name: 'Backup plan', amount: 60, kind: 'subscription', frequency: 'yearly', nextDate: '2029-01-10' });
+      // More than a year on: the first has ended and the second has not been taken yet.
+      setClock(t, '2028-02-01T12:00:00.000Z');
+      expect((await view<MoneySubscriptionsView>('/api/money/subscriptions')).reviewDue).toBe(0);
+      expect((await view<MoneySummary>('/api/money/summary')).alerts.filter((a) => a.kind === 'review-due')).toEqual([]);
+      expect((await view<AgendaItem[]>('/api/agenda?from=2027-12-01&to=2028-02-29')).filter((a) => a.title.startsWith('Still worth it?'))).toEqual([]);
+    });
+
+    it('shows the next date of one whose first is more than a year away', async () => {
+      const vpn = await payment({ name: 'VPN', amount: 90, frequency: 'yearly', nextDate: '2028-12-01' });
+      expect(vpn.nextDate).toBe('2028-12-01');
+      expect((await view<MoneyCommitment[]>('/api/money/commitments'))[0]?.nextDue).toBe('2028-12-01');
+    });
+
+    it('keeps the month it starts in when only the day of the month changes', async () => {
+      const gym = await payment({ name: 'Gym', amount: 25, nextDate: '2027-03-15' });
+      const moved = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${gym.id}`, { paymentDay: 20 })).body;
+      expect(moved).toMatchObject({ paymentDay: 20, startsOn: '2027-03-20', nextDate: '2027-03-20' });
+      expect((await view<MoneyBudgetMonth>('/api/money/budget')).totals.committed).toBe(0);
+      const earlier = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${gym.id}`, { paymentDay: 1 })).body;
+      expect(earlier).toMatchObject({ startsOn: '2027-03-01', nextDate: '2027-03-01' });
+      // Clearing the first date (sent as "no next date") still makes it an ordinary monthly payment.
+      const now = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${gym.id}`, { paymentDay: 20, nextDate: null })).body;
+      expect(now).toMatchObject({ startsOn: null, nextDate: '2026-12-20' });
+    });
+
+    it('pay from a job that has not started is not counted before its first pay day', async () => {
+      const pay = (await t.api<MoneyIncome>('POST', '/api/money/incomes', { label: 'New job', amount: 1000, frequency: 'four-weekly', nextDate: '2027-02-05' })).body;
+      expect(pay).toMatchObject({ nextDate: '2027-02-05', startsOn: '2027-02-05' });
+      expect((await view<MoneyBudgetMonth>('/api/money/budget')).totals.income).toBe(0);
+      expect((await view<MoneyUpcomingPayments>('/api/money/upcoming?days=90')).payDays.map((p) => p.date)).toEqual(['2027-02-05', '2027-03-05']);
+      const forecast = await view<MoneyForecast>('/api/money/forecast?months=4');
+      expect(forecast.months.map((m) => m.income)).toEqual([0, 0, 1000, 1000]);
+      expect((await view<MoneySummary>('/api/money/summary')).setUp).toBe(true);
+      // Saving it again as the form does changes nothing; monthly pay keeps its start month on a new pay day.
+      const same = (await t.api<MoneyIncome>('PATCH', `/api/money/incomes/${pay.id}`, { label: 'Job', nextDate: '2027-02-05', payDay: null })).body;
+      expect(same.startsOn).toBe('2027-02-05');
+      const monthly = (await t.api<MoneyIncome>('POST', '/api/money/incomes', { label: 'Pension', amount: 500, nextDate: '2027-04-10' })).body;
+      const moved = (await t.api<MoneyIncome>('PATCH', `/api/money/incomes/${monthly.id}`, { payDay: 25, nextDate: null })).body;
+      expect(moved).toMatchObject({ startsOn: '2027-04-25', nextDate: '2027-04-25' });
+    });
+
+    const budgetNow = async () => (await view<MoneyBudgetMonth>('/api/money/budget')).totals;
+    const runningNow = () => view<RunningCosts>('/api/money/running-costs');
+
+    it('counts a yearly bill added the day it was paid', async () => {
+      const tv = await payment({ name: 'TV licence', amount: 180, kind: 'subscription', frequency: 'yearly', nextDate: '2027-12-07' });
+      // The next date stays the one given; today's is not asked for again.
+      expect(tv).toMatchObject({ startsOn: null, nextDate: '2027-12-07' });
+      expect((await view<MoneyUpcomingPayments>('/api/money/upcoming?days=30')).items).toEqual([]);
+      expect(await runningNow()).toMatchObject({ monthlyTotal: 15, yearlyTotal: 180, notStarted: [] });
+      expect(await view<MoneySubscriptionsView>('/api/money/subscriptions')).toMatchObject({ yearlyTotal: 180, notStarted: { count: 0 } });
+      expect(await view<MoneyContractsView>('/api/money/contracts')).toMatchObject({ yearlyNow: 180 });
+      expect((await budgetNow()).committed).toBe(15);
+    });
+
+    it('counts one paid early and moved on, without asking for the date it has been paid for', async () => {
+      const tv = await payment({ name: 'TV licence', amount: 180, frequency: 'yearly', nextDate: '2026-12-20' });
+      const moved = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${tv.id}`, { nextDate: '2027-12-20' })).body;
+      expect(moved).toMatchObject({ startsOn: null, nextDate: '2027-12-20' });
+      expect(await runningNow()).toMatchObject({ yearlyTotal: 180, notStarted: [] });
+      expect((await budgetNow()).committed).toBe(15);
+      expect((await view<MoneyUpcomingPayments>('/api/money/upcoming?days=60')).items).toEqual([]);
+    });
+
+    it('counts pay added on pay day, and pay moved on by one period', async () => {
+      const added = (await t.api<MoneyIncome>('POST', '/api/money/incomes', { label: 'Job', amount: 1200, frequency: 'four-weekly', nextDate: '2027-01-04' })).body;
+      expect(added.startsOn).toBeNull();
+      expect((await budgetNow()).income).toBe(1300);
+      // Entered on the day, then moved to the next one: today's pay day still shows as today.
+      const other = (await t.api<MoneyIncome>('POST', '/api/money/incomes', { label: 'Shifts', amount: 120, frequency: 'four-weekly', nextDate: TODAY })).body;
+      const movedOn = (await t.api<MoneyIncome>('PATCH', `/api/money/incomes/${other.id}`, { nextDate: '2027-01-04' })).body;
+      expect(movedOn).toMatchObject({ startsOn: null, nextDate: TODAY });
+      expect((await budgetNow()).income).toBe(1430);
+      // Paid two days early and moved on: still money coming in, with nothing more expected on the old day.
+      const early = (await t.api<MoneyIncome>('POST', '/api/money/incomes', { label: 'Tips', amount: 120, frequency: 'four-weekly', nextDate: '2026-12-09' })).body;
+      const later = (await t.api<MoneyIncome>('PATCH', `/api/money/incomes/${early.id}`, { nextDate: '2027-01-06' })).body;
+      expect(later).toMatchObject({ startsOn: null, nextDate: '2027-01-06' });
+      expect((await budgetNow()).income).toBe(1560);
+      expect((await view<MoneyUpcomingPayments>('/api/money/upcoming?days=20')).payDays.map((p) => p.label)).toEqual(['Job', 'Shifts']);
+    });
+
+    it('keeps one that has not started as not started, however it is edited before it does', async () => {
+      const car = await payment({ name: 'Car finance', amount: 300, nextDate: '2027-03-15' });
+      // Under five weeks before the new first date: the day of the month moves, and it is still to start.
+      setClock(t, '2027-02-05T12:00:00.000Z');
+      const moved = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${car.id}`, { paymentDay: 12 })).body;
+      expect(moved).toMatchObject({ startsOn: '2027-03-12', nextDate: '2027-03-12' });
+      setClock(t, '2027-02-25T12:00:00.000Z');
+      const noted = (await t.api<RegularPayment>('PATCH', `/api/money/payments/${car.id}`, { notes: 'Ask about the deposit', amount: 310 })).body;
+      expect(noted.startsOn).toBe('2027-03-12');
+      expect(await runningNow()).toMatchObject({ monthlyTotal: 0, notStarted: [{ label: 'Car finance' }] });
+    });
+
+    it('counts a payment stored as not started the day it was paid, and one deleted and put back', async () => {
+      const tv = await payment({ name: 'TV licence', amount: 180, frequency: 'yearly', nextDate: '2027-12-07' });
+      // A row with the next date as its first, and no note of the day it was given.
+      t.app.db.prepare('UPDATE money_payments SET starts_on = anchor_date, start_noted = NULL WHERE id = ?').run(tv.id);
+      expect(await runningNow()).toMatchObject({ yearlyTotal: 180, notStarted: [] });
+      expect((await budgetNow()).committed).toBe(15);
+      expect((await t.api('DELETE', `/api/money/payments/${tv.id}`)).status).toBe(200);
+      const [item] = (await t.api<DeletedItem[]>('GET', '/api/trash')).body;
+      expect((await t.api('POST', `/api/trash/${item!.id}/restore`)).status).toBe(200);
+      expect(await runningNow()).toMatchObject({ yearlyTotal: 180, notStarted: [] });
+    });
+
+    it('a one-off uses up its category’s limit in its own month only', async () => {
+      await t.api('PATCH', '/api/money/categories/housing', { monthlyLimit: 250 });
+      await payment({ name: 'Repair', amount: 200, frequency: 'one-off', nextDate: '2026-12-20', category: 'housing' });
+      await payment({ name: 'Gutter', amount: 100, frequency: 'one-off', nextDate: '2027-02-02', category: 'housing' });
+      const f = await view<MoneyForecast>('/api/money/forecast?months=4');
+      expect(f.months.map((m) => m.everyday)).toEqual([50, 250, 150, 250]);
+      expect(f.totalEveryday).toBe(700);
+      expect(f.totalNet).toBe(-1000);
+    });
+
+    it('a spend restored after its category was removed goes under “Everything else”', async () => {
+      const fun = (await t.api<MoneyCategory>('POST', '/api/money/categories', { name: 'Days out' })).body;
+      const spend = (await t.api<MoneySpend>('POST', '/api/money/spends', { amount: 12, category: fun.id })).body;
+      await t.api('DELETE', `/api/money/spends/${spend.id}`);
+      expect((await t.api('DELETE', `/api/money/categories/${fun.id}`)).body).toMatchObject({ archived: false });
+      const item = (await view<DeletedItem[]>('/api/trash')).find((i) => i.module === 'money')!;
+      expect((await t.api('POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+      expect((await view<MoneySpend[]>('/api/money/spends'))[0]).toMatchObject({ id: spend.id, category: 'other' });
+      expect((await view<MoneyBudgetMonth>('/api/money/budget')).totals.spent).toBe(12);
     });
   });
 });

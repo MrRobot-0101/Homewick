@@ -27,6 +27,7 @@ function SubscriptionCard({ c }: { c: MoneyCommitment }) {
           {c.kind !== 'payment' ? ` · from ${c.sourceLabel}` : ''}
         </span>
         <span className="money-row__tags">
+          {c.startsOn && <Pill tone="info">Starts {dayLabel(c.startsOn)}</Pill>}
           {trialSoon && <Pill tone="warning">Free trial ends {dueLabel(c.trialEnds!)}</Pill>}
           {c.reviewDue && <Pill tone="warning">Still worth it?</Pill>}
           {c.rises.length > 0 && <Pill tone="warning">Price change coming</Pill>}
@@ -119,6 +120,12 @@ export function SubscriptionsPage() {
                   <p className="money-quiet">
                     {v.trials.count === 1 ? 'One free trial is' : `${v.trials.count} free trials are`} not counted yet. If kept, {v.trials.count === 1 ? 'it adds' : 'they add'}{' '}
                     <strong className="tabular">{gbp(v.trials.monthlyAfter)}</strong> a month once the trial ends.
+                  </p>
+                )}
+                {v.notStarted && v.notStarted.count > 0 && (
+                  <p className="money-quiet">
+                    {v.notStarted.count === 1 ? 'One has' : `${v.notStarted.count} have`} not started yet, so {v.notStarted.count === 1 ? 'it is' : 'they are'} not counted. Then{' '}
+                    <strong className="tabular">{gbp(v.notStarted.monthlyAfter)}</strong> a month more.
                   </p>
                 )}
               </Card>

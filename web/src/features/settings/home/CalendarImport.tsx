@@ -11,6 +11,15 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 const looksLikeIcs = (file: File): boolean => /\.(ics|ical|ifb|icalendar)$/i.test(file.name) || file.type === 'text/calendar';
 
+/** What to say after an import. A server from before `changed` sends none. */
+export function importMessage({ imported, added = imported, changed = 0 }: { imported: number; added?: number; changed?: number }): { text: string; kind: 'success' | 'info' } {
+  if (imported === 0) return { text: 'No events found in that file', kind: 'info' };
+  const updated = changed > 0 ? `${plural(changed, 'event')} updated` : null;
+  if (added === 0) return updated ? { text: updated, kind: 'success' } : { text: 'Already imported. Nothing new.', kind: 'info' };
+  if (imported === added) return { text: `Imported ${plural(imported, 'event')} into the family calendar`, kind: 'success' };
+  return { text: `Added ${plural(added, 'new event')}. ${updated ? `${updated}.` : 'The rest were already here.'}`, kind: 'success' };
+}
+
 /** "Import a calendar file (.ics)": a one-off copy of the events in an .ics file. */
 export function CalendarImport() {
   const qc = useQueryClient();
@@ -22,14 +31,12 @@ export function CalendarImport() {
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append('file', file, file.name);
-      return api.upload<{ imported: number; added?: number; updated?: number }>('/api/calendar/import', form);
+      return api.upload<{ imported: number; added?: number; updated?: number; changed?: number }>('/api/calendar/import', form);
     },
-    onSuccess: ({ imported, added = imported }) => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['events'] });
-      if (imported > 0 && added === 0) toast('Already imported. Nothing new.', 'info');
-      else if (imported > added) toast(`Added ${plural(added, 'new event')}. The rest were already here.`, 'success');
-      else if (imported > 0) toast(`Imported ${plural(imported, 'event')} into the family calendar`, 'success');
-      else toast('No events found in that file', 'info');
+      const { text, kind } = importMessage(result);
+      toast(text, kind);
     },
     onError: toastError,
     onSettled: () => setFileName(null),

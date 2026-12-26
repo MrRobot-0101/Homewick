@@ -2,9 +2,10 @@
  * Things every answer and every request must get right, whatever the route: how an address may be written,
  * what browsers are told, what the log keeps, and what the household's settings document may hold.
  */
+import http from 'node:http';
 import net from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { neverStored, pageSecurityPolicy } from '../app.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { neverStored, pageSecurityPolicy, SIGNED_OUT_BODY_MS } from '../app.js';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { redactLogUrl } from './proxy.js';
 
@@ -39,6 +40,57 @@ describe('how a request names what it wants', () => {
     expect(await send('OPTIONS * HTTP/1.1')).toBe(400);
     expect(await send('GET /api/health HTTP/1.1')).toBe(200);
   });
+});
+
+describe('how long a request may take to arrive', () => {
+  /** A POST whose headers arrive and whose body stops half-way. */
+  const half = async (url: string, cookie: string, body: string) => {
+    const arrived = new Promise((resolve) => t.app.server.once('request', resolve));
+    const s = net.connect(port, '127.0.0.1', () =>
+      s.write(`POST ${url} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${cookie}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body.slice(0, 5)}`),
+    );
+    let answer = '';
+    s.on('data', (d) => (answer += d));
+    s.on('error', () => undefined);
+    const closed = new Promise<string>((resolve) => s.once('close', () => resolve(answer)));
+    await arrived;
+    return { s, closed, rest: () => s.write(body.slice(5)) };
+  };
+
+  it('is a minute for whoever is not signed in, and longer for a member', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const body = JSON.stringify({ name: 'Holiday packing', icon: 'x' });
+      const visitor = await half('/api/auth/login', '', body);
+      const refused = await half('/api/lists', '', body);
+      const member = await half('/api/lists', t.cookie, body);
+      await vi.advanceTimersByTimeAsync(SIGNED_OUT_BODY_MS + 1);
+      await visitor.closed;
+      await refused.closed;
+      expect(member.s.destroyed).toBe(false);
+      member.rest();
+      expect(await member.closed).toMatch(/^HTTP\/1\.1 20/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a phone’s open live stream does not hold up stopping, and the database is closed', async () => {
+    const other = await createTestApp();
+    await other.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = other.app.server.address() as net.AddressInfo;
+    const agent = new http.Agent({ keepAlive: true });
+    const stream = await new Promise<http.IncomingMessage>((resolve, reject) =>
+      http.get({ host: '127.0.0.1', port: address.port, path: '/api/stream', headers: { cookie: other.cookie }, agent }, resolve).on('error', reject),
+    );
+    expect(stream.statusCode).toBe(200);
+    stream.resume();
+    const started = Date.now();
+    await other.close();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(other.app.db.open).toBe(false);
+    agent.destroy();
+  }, 15_000);
 });
 
 describe('what browsers are told', () => {

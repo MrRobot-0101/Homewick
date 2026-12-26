@@ -11,6 +11,7 @@ import { useAddToCalendar, useDateIdeaDone, useDateIdeas, useDateNights, useDele
 import { fullDate, parseMoney, pounds, useToday } from './format';
 import { Choice, FormError, Group, LoadError, MemberChips, MoneyInput, Pill, Tabs } from './parts';
 import { safeHref } from '../../lib/safeLink';
+import { isRefusal, readFailed } from '../../lib/api';
 
 type IdeaTarget = { idea?: DateIdea } | null;
 
@@ -235,7 +236,7 @@ export function DateNightsPage() {
           <p className="muted occ-hint">Choose who is going above.</p>
         ) : plan.isPending ? (
           <LoadingBlock label="Checking everyone’s calendar…" />
-        ) : plan.isError || !plan.data ? (
+        ) : !plan.data || isRefusal(plan.error) ? (
           <LoadError what="your free evenings" onRetry={() => void plan.refetch()} />
         ) : plan.data.slots.length === 0 ? (
           <EmptyState icon="🗓️" title="No free evenings in that time" action={days !== '56' ? <Button onClick={() => setDays('56')}>Look 8 weeks ahead</Button> : undefined} />
@@ -262,7 +263,7 @@ export function DateNightsPage() {
         <SectionTitle>Our date ideas</SectionTitle>
         {ideas.isPending ? (
           <LoadingBlock />
-        ) : ideas.isError ? (
+        ) : readFailed(ideas) ? (
           <LoadError what="your date ideas" onRetry={() => void ideas.refetch()} />
         ) : (ideas.data ?? []).length === 0 ? (
           <EmptyState

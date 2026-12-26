@@ -94,6 +94,16 @@ describe('the address classifier', () => {
   });
 });
 
+describe('giving up while a name is still being looked up', () => {
+  it('rejects as soon as the signal aborts, however slow the name server is', async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const give = new AbortController();
+    setTimeout(() => give.abort(), 20);
+    await expect(outboundRequest(new URL('https://slow.example/'), { resolver: never, signal: give.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(outboundRequest(new URL('https://slow.example/'), { resolver: never, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+  }, 5_000);
+});
+
 describe('resolving and pinning', () => {
   it('refuses a name when any answer is private, and a name that does not resolve', async () => {
     await expect(resolveChecked('mixed.test', { resolver: async () => [{ address: '93.184.216.34' }, { address: '10.0.0.5' }] })).rejects.toMatchObject({ kind: 'private' });
@@ -230,6 +240,33 @@ describe('an answer that can’t be used', () => {
     try {
       const resolver = async () => Promise.reject(new Error('no DNS here'));
       await expect(outboundRequest(new URL('https://calendar.example.com/x'), { resolver })).rejects.toThrow(/HTTP 999/);
+    } finally {
+      fetched.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('leaves a name that does not resolve to the proxy only when the proxy would carry it', async () => {
+    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
+    vi.stubEnv('HTTPS_PROXY', 'http://127.0.0.1:9');
+    vi.stubEnv('https_proxy', '');
+    for (const name of ['HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy']) vi.stubEnv(name, '');
+    const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ status: 200, body: null } as Response);
+    try {
+      const resolver = async () => Promise.reject(new Error('no DNS here'));
+      const ask = (url: string) => outboundRequest(new URL(url), { resolver });
+      const unresolved = { name: 'OutboundBlockedError', kind: 'unresolved' };
+      // No proxy for plain http: the connection would be made from here.
+      await expect(ask('http://calendar.example.com/x')).rejects.toMatchObject(unresolved);
+      expect((await ask('https://calendar.example.com/x')).status).toBe(200);
+      vi.stubEnv('HTTP_PROXY', 'http://127.0.0.1:9');
+      expect((await ask('http://calendar.example.com/x')).status).toBe(200);
+      // Named in NO_PROXY: connected to directly, so the address has to be checked here.
+      for (const list of ['*', 'localhost, calendar.example.com', '.example.com', '*.example.com:443']) {
+        vi.stubEnv('NO_PROXY', list);
+        await expect(ask('https://calendar.example.com/x'), list).rejects.toMatchObject(unresolved);
+      }
+      expect(fetched).toHaveBeenCalledTimes(2);
     } finally {
       fetched.mockRestore();
       vi.unstubAllEnvs();

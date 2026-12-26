@@ -1,4 +1,4 @@
-/** What a wall display is told about dates of birth: the day and month, never the year or an age. */
+/** What a wall display is told about dates of birth: the day and month, never the year; an age only in what is coming up. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { OccasionView } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
@@ -17,7 +17,7 @@ const get = async (cookie: string, url: string) => {
 };
 
 describe('dates of birth on a wall display', () => {
-  it('shows a display the day and month of a birthday, with no birth year and no age', async () => {
+  it('shows a display the day and month of a birthday with no birth year, and the age in what is coming up', async () => {
     const sam = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'child', birthday: '2018-12-20' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const wall = (await t.pairDisplay('Hall')).cookie;
@@ -33,6 +33,10 @@ describe('dates of birth on a wall display', () => {
       expect(full).toMatchObject({ date: '2018-12-20', yearKnown: true, years: 8 });
       expect(full.yearsLabel).toBeTruthy();
     }
+    // What is coming up says how old they will be, on the wall as for a grown-up.
+    const agenda = async (cookie: string) => ((await get(cookie, '/api/agenda?from=2026-12-07&to=2026-12-31')).body as { id: string; detail: string | null }[]).find((i) => i.id === `occasion:${birthday.id}:2026`)!;
+    expect((await agenda(wall)).detail).toBe('Turning 8');
+    expect((await agenda(jo.cookie)).detail).toBe('Turning 8');
     // One occasion, asked for by id, follows the same rule.
     expect(((await get(wall, `/api/occasions/${birthday.id}`)).body as OccasionView).date).toBe('2000-12-20');
   });

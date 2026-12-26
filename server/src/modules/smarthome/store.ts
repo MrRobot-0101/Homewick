@@ -372,7 +372,8 @@ export function createStore(db: Database.Database) {
     things: (): Thing[] => loadThings().list,
     thing: (id: ID): Thing | null => loadThings().byId.get(id) ?? null,
     thingByEntity: (entityId: string): Thing | null => loadThings().byEntity.get(entityId) ?? null,
-    addThing(input: { entityId: string; kind: SmartThingKind; name: string; icon: string; roomId: ID | null; included: boolean; memberId?: ID | null }): Thing {
+    /** Does not read the table back: a first look at a large house adds thousands, one after another. */
+    addThing(input: { entityId: string; kind: SmartThingKind; name: string; icon: string; roomId: ID | null; included: boolean; memberId?: ID | null }): void {
       const id = newId();
       q.insertThing.run({
         id,
@@ -387,7 +388,6 @@ export function createStore(db: Database.Database) {
         created_at: nowIso(),
       });
       thingCache = null;
-      return loadThings().byId.get(id)!;
     },
     updateThing(id: ID, patch: Partial<Pick<Thing, 'name' | 'originalName' | 'icon' | 'roomId' | 'included' | 'renamed' | 'roomChosen' | 'memberId' | 'present' | 'lamp'>>): void {
       const cols: Record<string, string | number | null> = {};

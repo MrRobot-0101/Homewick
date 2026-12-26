@@ -18,7 +18,7 @@ import { confirmPending } from './confirm.js';
 import type { FastifyRequest } from 'fastify';
 import type { HomewickModule } from '../../core/types.js';
 import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
-import { BRIEFING_AREAS, generateBriefing } from './briefing.js';
+import { BRIEFING_AREAS, discoverLineKey, generateBriefing } from './briefing.js';
 import { handleChat } from './chat.js';
 import { runTick } from './jobs.js';
 import { simulatedClientFactory } from './demo.js';
@@ -169,8 +169,9 @@ const mod: HomewickModule = {
       const { scope } = parse(scopeSchema, req.query ?? {});
       const memberId = req.auth?.memberId ?? null;
       if (!state.ember.config().enabled) return null;
+      // A person needs Ember for either briefing. A wall display has no member.
+      if (memberId && !emberAllowedFor(app, state.ember, memberId)) return null;
       if (scope !== 'household' && memberId) {
-        if (!emberAllowedFor(app, state.ember, memberId)) return null;
         const mine = store.latestBriefing(memberId);
         return mine ? stripLocalDate(mine) : null;
       }
@@ -182,8 +183,13 @@ const mod: HomewickModule = {
       const latest = store.latestBriefing(null);
       // A display that may not see the chores or lists in the briefing never gets the shared one: its own is made without them.
       const areas = req.auth?.role === 'display' ? (req.homewickDisplay?.config.areas ?? null) : null;
-      const displayAreas = areas && BRIEFING_AREAS.every((area) => areas.includes(area)) ? null : areas;
-      if (!displayAreas && latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) return stripLocalDate(latest);
+      let displayAreas = areas && BRIEFING_AREAS.every((area) => areas.includes(area)) ? null : areas;
+      // Nor does one that may not show Discover get a shared briefing with a line from it.
+      const noDiscover = areas !== null && !areas.includes('discover');
+      if (!displayAreas && latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) {
+        if (!noDiscover || !state.ember.cacheGet(discoverLineKey(latest.id), now.toISOString())) return stripLocalDate(latest);
+      }
+      if (noDiscover) displayAreas = areas;
       return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false, ...(displayAreas ? { displayAreas } : {}) });
     });
 
@@ -199,7 +205,8 @@ const mod: HomewickModule = {
         memberId: body.scope === 'household' ? null : memberId,
         now: state.now(),
         // "Only local AI" holds for the household briefing too: the model is only asked when this person allows cloud models.
-        allowAi: !access.localOnly && !state.ember.personal(memberId).localOnly,
+        // Nor is it asked for someone with no AI messages a day.
+        allowAi: !access.localOnly && !state.ember.personal(memberId).localOnly && (access.dailyMessages ?? state.ember.config().limits.memberDailyMessages) > 0,
       });
     });
 

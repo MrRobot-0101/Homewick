@@ -29,6 +29,26 @@ const toLocalInput = (iso: string | null) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/** What is sent from the draft's stated percentage and "Use from" day. */
+export function unshownFields(
+  initial: Pick<OfferDraft, 'standardPrice' | 'discountedPrice' | 'percentSaved'>,
+  d: Pick<OfferDraft, 'free' | 'bookFrom' | 'bookUntil'>,
+): Pick<OfferInput, 'percentSaved' | 'bookFrom'> {
+  // A percentage read from two prices is worked out again from what is in the form, so only a stated one is sent.
+  const fromPrices = initial.standardPrice !== null && initial.discountedPrice !== null;
+  return {
+    percentSaved: d.free || fromPrices ? null : initial.percentSaved,
+    // The first day of a "valid from … to" range, dropped if "Use by" has since been moved before it.
+    bookFrom: d.bookFrom && (!d.bookUntil || d.bookFrom <= d.bookUntil) ? d.bookFrom : null,
+  };
+}
+
+/** The line shown once an offer is saved. It says so when the link was shortened because it held the code. */
+export function savedMessage(sentUrl: string | undefined, savedUrl: string, confirmed: boolean): string {
+  const saved = confirmed ? 'Offer saved' : 'Offer saved as “Needs checking”';
+  return sentUrl && savedUrl !== sentUrl ? `${saved}. The link was shortened because it held the code.` : saved;
+}
+
 /** The confirm-before-save form: everything read from an email or page is shown and editable. */
 function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved: () => void; onBack?: () => void }) {
   const actions = useOfferActions();
@@ -51,6 +71,7 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!d.title.trim()) return toast('Give the offer a title', 'error');
+    if (d.bookFrom && d.bookUntil && d.bookFrom > d.bookUntil) return toast('“Use from” is after “Use by”', 'error');
     const input: OfferInput = {
       title: d.title.trim(),
       description: d.description,
@@ -59,6 +80,7 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
       kinds: d.kinds,
       standardPrice: num(std),
       discountedPrice: d.free ? 0 : num(now),
+      ...unshownFields(initial, d),
       pricePer: d.pricePer,
       groupSize: d.pricePer === 'group' ? d.groupSize : null,
       free: d.free,
@@ -77,8 +99,8 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
       confirmed,
     };
     actions.create.mutate(input, {
-      onSuccess: () => {
-        toast(confirmed ? 'Offer saved' : 'Offer saved as “Needs checking”', 'success');
+      onSuccess: (offer) => {
+        toast(savedMessage(input.url, offer.url, confirmed), 'success');
         onSaved();
       },
     });
@@ -150,6 +172,9 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
       <div className="ofr-form__row">
         <Field label="Offer ends">
           <TextInput type="date" value={d.expiresOn ?? ''} onChange={(e) => set({ expiresOn: e.target.value || null })} />
+        </Field>
+        <Field label="Use from">
+          <TextInput type="date" value={d.bookFrom ?? ''} onChange={(e) => set({ bookFrom: e.target.value || null })} />
         </Field>
         <Field label="Use by">
           <TextInput type="date" value={d.bookUntil ?? ''} onChange={(e) => set({ bookUntil: e.target.value || null })} />

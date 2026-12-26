@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3';
 /**
  * Secret tokens for Discover's ICS feeds (`discover_feed_tokens`). One household token for the shared feeds
  * (Local Events, per-category, and the offers area's feeds), and one per member for their personalised feed.
- * Revoking marks the token dead at once and a new one is issued on request. Compared in constant time.
+ * Tokens are made only on request (`rotate`). Revoking marks the token dead at once. Compared in constant time.
  */
 
 const newToken = (): string => crypto.randomBytes(24).toString('base64url');
@@ -29,18 +29,7 @@ export class FeedTokens {
     return r ? { token: r.token, kind: r.kind, memberId: r.member_id, createdAt: r.created_at } : null;
   }
 
-  /**
-   * The household token: made the first time it is asked for. Null once an admin has turned the household links off
-   * (every household token revoked and none live); `rotate('household', null, true)` turns them back on.
-   */
-  household(): FeedTokenRow | null {
-    const live = this.active('household', null);
-    if (live) return live;
-    const ever = this.db.prepare(`SELECT 1 FROM discover_feed_tokens WHERE kind = 'household' AND member_id IS NULL LIMIT 1`).get();
-    return ever ? null : this.issue('household', null);
-  }
-
-  /** The live household token, if any, without making one. */
+  /** The live household token, if any. */
   liveHousehold(): FeedTokenRow | null {
     return this.active('household', null);
   }

@@ -49,7 +49,7 @@ import { addDays, byOwner, localDate, notFound, zonedToUtc } from '../../core/ut
 import { buildSegments, CHARGE_EFFICIENCY, costPerMile, efficiencyFromLoss, energyNeeded, planCharge, toSlots, typicalHomeRate, type AgileRate, type Tariff } from './charging.js';
 import { addMonths, daysBetween, monthOf, monthsUntil, round1, round2 } from './dates.js';
 import { allowance, equity, pcpOptions, schedule } from './finance.js';
-import { dateReaching, projectAt, stats as mileageStats, tidy, type Reading } from './mileage.js';
+import { dateReaching, milesAt, projectAt, rate, ROUGH_DAYS, stats as mileageStats, tidy, type Reading } from './mileage.js';
 import { FEED_TTL_MS, feedRetryAfterMs as feedRetryAfter, type FeedAverages } from './fuelprices.js';
 import { BASIS_LABEL, JURISDICTIONS, looksLikeNiRegistration, motRules, VEHICLE_TYPES } from './mot.js';
 import { AGILE_REGIONS, isAgileRegion } from './octopus.js';
@@ -512,6 +512,9 @@ const perYear = (d: Pick<DateRow, 'cost' | 'cost_period' | 'repeat_months'> | un
   return round2((d.cost * 12) / d.repeat_months);
 };
 
+/** The snapshot as kept on the vehicle. `gave` stays on the server; a stored snapshot may have none. */
+export type StoredDvlaSnapshot = DvlaSnapshot & { gave?: { make: string; colour: string; year: number | null } };
+
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore(app: FastifyInstance) {
@@ -594,7 +597,8 @@ export function createStore(app: FastifyInstance) {
       peakStart: s.peakStart,
       peakEnd: s.peakEnd,
       peakRate: s.peakRate,
-      agile: s.mode === 'agile' && cache.region === s.agileRegion ? cache.rates : [],
+      // Live half-hourly prices are EV charging (Plus): on Free the standard rate stands.
+      agile: s.mode === 'agile' && cache.region === s.agileRegion && entitled(app, 'vehicles.evCharging') ? cache.rates : [],
     };
   }
 
@@ -783,13 +787,25 @@ export function createStore(app: FastifyInstance) {
 
   /* ────────────────────────────────── Key dates ───────────────────────────────── */
 
+  /**
+   * The miles a day to assume while the mileage log is still too short to go by: the car's own figure, the finance
+   * allowance, or the UK average. Undefined once the log can be trusted (or has no rate at all).
+   */
+  function usualPerDay(vehicleId: string, readings: Reading[]): number | undefined {
+    const r = rate(readings);
+    if (!r || r.spanDays >= ROUGH_DAYS) return undefined;
+    const own = (q.vehicle.get(vehicleId) as VehicleRow | undefined)?.annual_miles;
+    return (own || financeRow(vehicleId)?.annual_mileage || DEFAULT_ANNUAL_MILES) / 365;
+  }
+
   function toKeyDate(d: DateRow, readings: Reading[], on: IsoDate): VehicleKeyDate {
     const kind = oneOf(KEY_DATE_KINDS, d.kind, 'custom');
     const latest = readings[readings.length - 1];
-    const nowMiles = latest ? (projectAt(readings, on < latest.date ? latest.date : on) ?? latest.miles) : null;
     const dueMiles = d.interval_miles !== null && d.last_done_miles !== null ? d.last_done_miles + d.interval_miles : null;
+    const usual = dueMiles !== null ? usualPerDay(d.vehicle_id, readings) : undefined;
+    const nowMiles = latest ? (projectAt(readings, on < latest.date ? latest.date : on, usual) ?? latest.miles) : null;
     const milesLeft = dueMiles !== null && nowMiles !== null ? Math.round(dueMiles - nowMiles) : null;
-    const dateByMiles = dueMiles !== null ? dateReaching(readings, dueMiles) : null;
+    const dateByMiles = dueMiles !== null ? dateReaching(readings, dueMiles, usual) : null;
     const effectiveDate = d.due_date && dateByMiles ? (d.due_date < dateByMiles ? d.due_date : dateByMiles) : (d.due_date ?? dateByMiles);
     const daysLeft = effectiveDate ? daysBetween(on, effectiveDate) : null;
     return {
@@ -825,6 +841,14 @@ export function createStore(app: FastifyInstance) {
       .sort((a, b) => (a.effectiveDate ?? '9999').localeCompare(b.effectiveDate ?? '9999') || a.title.localeCompare(b.title));
   }
 
+  /** What the odometer probably said on a day: between two readings, or onwards from the last. Null when the log cannot say. */
+  function likelyMiles(vehicleId: string, date: IsoDate): number | null {
+    const readings = readingsOf(vehicleId);
+    const latest = readings[readings.length - 1];
+    const miles = milesAt(readings, date) ?? (latest && date > latest.date ? projectAt(readings, date, usualPerDay(vehicleId, readings)) : null);
+    return miles === null ? null : Math.round(miles);
+  }
+
   /* ─────────────────────────────────── Finance ────────────────────────────────── */
 
   const financeRow = (vehicleId: string): FinanceRow | null => (q.finance.get(vehicleId) as FinanceRow | undefined) ?? null;
@@ -851,7 +875,7 @@ export function createStore(app: FastifyInstance) {
     const finance = toFinance(f);
     const s = schedule(finance, on);
     const latest = readings[readings.length - 1];
-    const projected = latest && s.endDate >= latest.date ? projectAt(readings, s.endDate) : null;
+    const projected = latest && s.endDate >= latest.date ? projectAt(readings, s.endDate, usualPerDay(v.id, readings)) : null;
     const mileage = allowance(finance, s.endDate, on, projected);
     return {
       ...finance,
@@ -1019,8 +1043,8 @@ export function createStore(app: FastifyInstance) {
    */
   function annualMiles(readings: Reading[], finance: FinanceRow | null, on: IsoDate, own: number | null = null): { miles: number; known: boolean; source: 'vehicle' | 'mileage-log' | 'finance' | 'default' } {
     if (own && own > 0) return { miles: own, known: true, source: 'vehicle' };
-    const projected = mileageStats(readings, on).projectedAnnual;
-    if (projected) return { miles: projected, known: true, source: 'mileage-log' };
+    const log = mileageStats(readings, on);
+    if (log.projectedAnnual && !log.rough) return { miles: log.projectedAnnual, known: true, source: 'mileage-log' };
     if (finance?.annual_mileage) return { miles: finance.annual_mileage, known: true, source: 'finance' };
     return { miles: DEFAULT_ANNUAL_MILES, known: false, source: 'default' };
   }
@@ -1084,11 +1108,14 @@ export function createStore(app: FastifyInstance) {
     return liquid(fuelPrice('petrol', setup).pence);
   }
 
+  /** The car's own miles per gallon, or a typical figure for its fuel where there is one. */
+  const mpgOr = (fuel: string, mpg: number | null): number | null => (mpg && mpg > 0 ? mpg : (DEFAULT_MPG[fuel] ?? null));
+
   /** A rough yearly fuel bill for a car that does not plug in, from its mileage and miles per gallon (its own, or a typical figure). */
   function fuelPerYear(v: VehicleRow, readings: Reading[], finance: FinanceRow | null, on: IsoDate, setup: StoredSetup = storedSetup()): number | null {
     const typical = DEFAULT_MPG[v.fuel];
     if (!typical) return null;
-    return energyPerYear(v.fuel, annualMiles(readings, finance, on, v.annual_miles).miles, null, v.mpg && v.mpg > 0 ? v.mpg : typical, null, setup);
+    return energyPerYear(v.fuel, annualMiles(readings, finance, on, v.annual_miles).miles, null, mpgOr(v.fuel, v.mpg), null, setup);
   }
 
   const total = (...parts: (number | null)[]): number => round2(parts.reduce<number>((sum, p) => sum + (p ?? 0), 0));
@@ -1100,7 +1127,7 @@ export function createStore(app: FastifyInstance) {
     const current: VehicleRunningCosts = {
       annualMiles: miles,
       financePerYear: finance && finance.paymentsRemaining > 0 ? round2(finance.monthlyPayment * 12) : 0,
-      energyPerYear: energyPerYear(v.fuel, miles, v.miles_per_kwh, v.mpg, homeRate, setup, efficiencyOf(v, setup)),
+      energyPerYear: energyPerYear(v.fuel, miles, v.miles_per_kwh, mpgOr(v.fuel, v.mpg), homeRate, setup, efficiencyOf(v, setup)),
       taxPerYear: perYear(dates.find((d) => d.kind === 'tax' && d.cost !== null)),
       insurancePerYear: perYear(dates.find((d) => d.kind === 'insurance' && d.cost !== null)),
       totalPerYear: 0,
@@ -1126,7 +1153,7 @@ export function createStore(app: FastifyInstance) {
     const running: VehicleRunningCosts = {
       annualMiles: current.annualMiles,
       financePerYear: c.monthly_finance === null ? null : round2(c.monthly_finance * 12),
-      energyPerYear: energyPerYear(fuel, current.annualMiles, c.miles_per_kwh, c.mpg, homeRate, setup),
+      energyPerYear: energyPerYear(fuel, current.annualMiles, c.miles_per_kwh, mpgOr(fuel, c.mpg), homeRate, setup),
       taxPerYear: c.tax_per_year,
       insurancePerYear: c.insurance_per_year,
       totalPerYear: 0,
@@ -1320,7 +1347,9 @@ export function createStore(app: FastifyInstance) {
 
   /* ────────────────────────────────── DVLA ────────────────────────────────── */
 
-  const snapshotOf = (found: Extract<DvlaLookup, { ok: true }>): DvlaSnapshot => ({
+  const snapshotOf = (found: Extract<DvlaLookup, { ok: true }>): StoredDvlaSnapshot => ({
+    // What may be filled into the car's details, so that it can be taken out again if the registration was wrong.
+    gave: { make: found.make, colour: found.colour, year: found.year },
     taxStatus: found.taxStatus,
     taxDueDate: found.taxDueDate,
     motStatus: found.motStatus,
@@ -1345,6 +1374,7 @@ export function createStore(app: FastifyInstance) {
     rows,
     row,
     readingsOf,
+    likelyMiles,
     recordsOf,
     logsOf,
     keyDatesOf,

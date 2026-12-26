@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, CircleMinus, ExternalLink } from 'lucide-react';
 import type { ProviderInfo, ProviderLicenceStatus, ProvidersOverview, ProviderState } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { LoadingBlock, Switch, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
@@ -72,7 +72,7 @@ export function ProvidersPanel() {
   });
 
   if (q.isLoading) return <LoadingBlock label="Checking data providers…" />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const { deployment, commercial } = q.data;
   // Fetched centrally by Homewick Cloud: nothing for a Cloud household to see or switch, so left out of the list.
   const fromCloud = q.data.providers.filter((p) => p.state === 'provided-by-cloud');

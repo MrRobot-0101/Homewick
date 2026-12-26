@@ -8,7 +8,7 @@ import { buildApp } from '../app.js';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { storedCode } from './auth.js';
 import { hereKey, PIN_RULES_HERE, PinLimits, pinLimitMigrations } from './pin-limits.js';
-import { clientKey } from './trust.js';
+import { clientKey, trimLimits } from './trust.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -128,6 +128,23 @@ describe('wrong PINs in a household', () => {
     expect((await login(t.admin.id, TEST_PIN, t.deviceCookie)).statusCode).toBe(200);
   });
 
+  it('one device, however long it keeps trying, never pauses a parent everywhere; three do', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const tablet = await t.newDevice();
+    // Three runs of five on the tablet, waiting out its own pauses.
+    for (const wait of [0, MINUTE + 1000, 2 * MINUTE + 1000]) {
+      vi.setSystemTime(Date.now() + wait);
+      for (let i = 0; i < 5; i++) await login(t.admin.id, '111111', tablet.cookie);
+    }
+    expect((await login(t.admin.id, TEST_PIN, t.deviceCookie)).statusCode).toBe(200);
+    // Wrong PINs from three devices pause the person on every device.
+    vi.setSystemTime(Date.now() + DAY + HOUR);
+    for (const device of [await t.newDevice(), await t.newDevice(), await t.newDevice()]) {
+      for (let i = 0; i < 5; i++) await login(t.admin.id, '111111', device.cookie);
+    }
+    expect((await login(t.admin.id, TEST_PIN, t.deviceCookie)).statusCode).toBe(429);
+  }, SLOW);
+
   it('a device that tries many people is paused for everyone on it; another device is not', async () => {
     const people = [];
     for (const name of ['Ann', 'Ben', 'Cal', 'Dee']) people.push((await t.addMember({ name, role: 'adult' })).member);
@@ -223,6 +240,51 @@ describe('asking to join from a new device', () => {
     for (let i = 0; i < 40; i++) expect((await ask({ via: 'sign-in', name: 'Nobody', pin: '111111' }, `198.51.100.${i + 1}`)).statusCode).toBe(401);
     expect((await ask({ via: 'sign-in', name: t.admin.name, pin: TEST_PIN }, '203.0.113.50')).statusCode).toBe(200);
   }, SLOW);
+
+  it('wrong PINs while a person is paused do not make the pause longer', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const wrongPin = (ip: string) => ask({ via: 'sign-in', name: t.admin.name, pin: '739104' }, ip);
+      for (let i = 0; i < 5; i++) expect((await wrongPin('198.51.100.1')).statusCode).toBe(401);
+      for (let i = 0; i < 5; i++) expect((await wrongPin('198.51.100.2')).statusCode).toBe(401);
+      vi.setSystemTime(Date.now() + 16 * MINUTE);
+      expect((await ask({ via: 'sign-in', name: t.admin.name, pin: TEST_PIN }, '203.0.113.50')).statusCode).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, SLOW);
+
+  it('the right PIN can ask ten times an hour for one person, from wherever', async () => {
+    const mine = (ip: string) => ask({ via: 'sign-in', name: t.admin.name, pin: TEST_PIN }, ip);
+    for (let i = 0; i < 10; i++) expect((await mine(`198.51.100.${i + 1}`)).statusCode, `ask ${i + 1}`).toBe(200);
+    const more = await mine('203.0.113.50');
+    expect(more.statusCode).toBe(429);
+    expect(more.json().message).toContain(`for ${t.admin.name} in the last hour`);
+  }, SLOW);
+
+  it('the right PIN can ask ten times an hour from one network, whoever it is for', async () => {
+    await t.addMember({ name: 'Sam', role: 'adult' });
+    const from = (name: string) => ask({ via: 'sign-in', name, pin: TEST_PIN }, '198.51.100.9');
+    for (let i = 0; i < 10; i++) expect((await from(i % 2 ? 'Sam' : t.admin.name)).statusCode, `ask ${i + 1}`).toBe(200);
+    const more = await from('Sam');
+    expect(more.statusCode).toBe(429);
+    expect(more.json().error).toBe('too_many_devices');
+  }, SLOW);
+
+  it('waiting codes from elsewhere leave places for the home network', async () => {
+    const add = t.app.db.prepare("INSERT INTO devices (id, kind, name, user_agent, status, request_hash, requested_via, requested_at, expires_at) VALUES (?, 'member', '', '', 'pending', ?, 'code', ?, ?)");
+    for (let i = 0; i < 200; i++) add.run(`code-${i}`, `ch-${i}`, new Date().toISOString(), new Date(Date.now() + HOUR).toISOString());
+    expect((await ask({ via: 'code' }, '203.0.113.9')).statusCode).toBe(429);
+    for (let i = 0; i < 20; i++) expect((await ask({ via: 'code' }, `192.168.1.${i + 10}`)).statusCode, `home ${i + 1}`).toBe(200);
+    expect((await ask({ via: 'code' }, '192.168.1.99')).statusCode).toBe(429);
+  });
+
+  it('a full list of limits keeps the household’s and each person’s counts, and drops the oldest of the rest', () => {
+    const limits = new Map<string, number>([['all', 1], ['code:all', 1], ['member:m1', 1], ['pin-req:member:m1', 1]]);
+    for (let i = 0; i < 20; i++) limits.set(`ip:198.51.100.${i}`, 1);
+    trimLimits(limits, 6);
+    expect([...limits.keys()]).toEqual(['all', 'code:all', 'member:m1', 'pin-req:member:m1', 'ip:198.51.100.18', 'ip:198.51.100.19']);
+  });
 
   it('a reset link is not used up when the request to trust the device cannot be made', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });

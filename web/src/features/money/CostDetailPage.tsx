@@ -233,7 +233,7 @@ export function CostDetailPage() {
   const del = async () => {
     if (!c.sourceId) return;
     if (!(await confirmDialog({ title: `Delete ${c.label}?`, body: 'It leaves the budget and forecast. This does not cancel it with the company.', confirmLabel: 'Delete', danger: true }))) return;
-    removePayment.mutate(c.sourceId, { onSuccess: () => toast('Deleted'), onError: toastError });
+    removePayment.mutate(c.sourceId);
     navigate('/money/costs', { replace: true });
   };
   const dropChange = async (change: MoneyPriceChange) => {

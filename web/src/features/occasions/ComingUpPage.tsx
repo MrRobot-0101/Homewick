@@ -9,6 +9,7 @@ import { useOccasions, useSaveOccasion } from './api';
 import { countdown, countdownParts, longDate, mediumDate, useOccasionTitle, onlyAboutMe, pounds } from './format';
 import { OccasionEditor, type OccasionEditorTarget } from './OccasionEditor';
 import { IconTile, LoadError, Pill, Tabs } from './parts';
+import { readFailed } from '../../lib/api';
 
 /** One line about the presents, in words the viewer is allowed to hear. */
 export function giftLine(gifts: OccasionGiftProgress | null, ownBirthday: boolean): string | null {
@@ -127,7 +128,7 @@ export function ComingUpPage() {
       <Tabs />
       {query.isPending ? (
         <LoadingBlock label="Looking at the calendar…" />
-      ) : query.isError ? (
+      ) : readFailed(query) ? (
         <LoadError what="your occasions" onRetry={() => void query.refetch()} />
       ) : !next ? (
         <EmptyState

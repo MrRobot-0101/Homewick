@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CalendarPlus, Copy, IdCard, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { Membership, MembershipPreset, MembershipType, OfferPrefs } from '@homewick/shared';
+import { CalendarPlus, Copy, IdCard, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { DiscoverFeedsInfo, Membership, MembershipPreset, MembershipType, OfferPrefs } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useEntitled } from '../../../lib/licence';
-import { useMembers } from '../../../lib/hooks';
+import { useMembers, useSettings } from '../../../lib/hooks';
 import { Button, Field, IconButton, LoadingBlock, MemberPicker, Modal, Select, Switch, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
 import { SettingsSection } from '../../settings/SettingsSection';
 import { Panel, QueryError, ReadOnlyNote, SectionStack } from '../../settings/home/parts';
 import { useDiscoverFeeds, useMembershipActions, useMemberships, useOfferPrefs, useOfferActions, usePriceChecks } from './data';
 import { formatMoney } from './format';
+import { toIso } from '../format';
+import { useFeedActions } from '../local/data';
+import { isRefusal } from '../../../lib/api';
 import './offers.css';
 
 const TYPE_LABELS: Record<MembershipType, string> = {
@@ -33,6 +36,42 @@ interface FormState {
 const fromPreset = (p: MembershipPreset): FormState => ({ id: null, name: p.name, type: p.type, provider: p.provider, presetKey: p.key, holderIds: [], expiresOn: '', notes: '' });
 const fromMembership = (m: Membership): FormState => ({ id: m.id, name: m.name, type: m.type, provider: m.provider, presetKey: m.presetKey, holderIds: m.holderIds, expiresOn: m.expiresOn ?? '', notes: m.notes });
 const blank = (): FormState => ({ id: null, name: '', type: 'other', provider: '', presetKey: null, holderIds: [], expiresOn: '', notes: '' });
+
+/** The offer calendar addresses (admins). With no household links there are none yet, so they can be made here. */
+export function OfferFeeds({ info, making, onMake, onCopy }: { info: DiscoverFeedsInfo; making: boolean; onMake: () => void; onCopy: (url: string) => void }) {
+  const offers = info.extra.filter((f) => f.key.startsWith('offers-'));
+  if (!info.householdOff && offers.length === 0) return null;
+  return (
+    <Panel>
+      <div className="mbr-feeds">
+        {info.householdOff ? (
+          <>
+            <p className="muted ofr-small">
+              <CalendarPlus size={14} aria-hidden="true" /> There are no calendar addresses for offers until household links are made.
+            </p>
+            <Button size="sm" variant="secondary" icon={<Link2 size={16} />} loading={making} onClick={onMake}>
+              Make new household links
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="muted ofr-small">
+              <CalendarPlus size={14} aria-hidden="true" /> Keep these addresses private.
+            </p>
+            {offers.map((f) => (
+              <div key={f.key} className="mbr-feed">
+                <span>{f.label}</span>
+                <Button size="sm" variant="secondary" icon={<Copy size={16} />} onClick={() => onCopy(f.url)}>
+                  Copy address
+                </Button>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
 
 function MembershipForm({ initial, onClose }: { initial: FormState; onClose: () => void }) {
   const actions = useMembershipActions();
@@ -88,24 +127,30 @@ function MembershipForm({ initial, onClose }: { initial: FormState; onClose: () 
 
 function OfferPrefsPanel({ prefs, editable }: { prefs: OfferPrefs; editable: boolean }) {
   const actions = useMembershipActions();
-  const [travel, setTravel] = useState(String(prefs.travelKm));
+  // Stored in kilometres; shown and typed in the household's own units.
+  const imperial = useSettings()?.units === 'imperial';
+  const unit = imperial ? 'miles' : 'km';
+  const perUnit = imperial ? 1.609 : 1;
+  const shown = String(Math.round(prefs.travelKm / perUnit));
+  const [travel, setTravel] = useState(shown);
   const [pct, setPct] = useState(String(prefs.exceptionalPercent));
-  useEffect(() => setTravel(String(prefs.travelKm)), [prefs.travelKm]);
+  useEffect(() => setTravel(shown), [shown]);
   useEffect(() => setPct(String(prefs.exceptionalPercent)), [prefs.exceptionalPercent]);
   const save = () => {
-    const t = Number(travel);
+    // An untouched box keeps the stored figure, so that rounding to miles never changes it.
+    const t = travel === shown ? prefs.travelKm : Math.round(Number(travel) * perUnit);
     const p = Number(pct);
-    if (!(t >= 0 && t <= 1000) || !(p >= 0 && p <= 100)) return toast('Use a distance up to 1000 km and a percentage up to 100', 'error');
+    if (!(t >= 0 && t <= 1000) || !(p >= 0 && p <= 100)) return toast(`Use a distance up to ${Math.floor(1000 / perUnit)} ${unit} and a percentage up to 100`, 'error');
     if (t === prefs.travelKm && p === prefs.exceptionalPercent) return;
     actions.prefs.mutate({ travelKm: t, exceptionalPercent: p }, { onSuccess: () => toast('Saved', 'success') });
   };
   return (
     <Panel>
       <div className="ofr-form__row">
-        <Field label="Travel up to (km)">
+        <Field label={`Travel up to (${unit})`}>
           <span className="mbr-number">
             <TextInput inputMode="numeric" value={travel} disabled={!editable} onChange={(e) => setTravel(e.target.value.replace(/\D/g, ''))} onBlur={save} />
-            <span className="muted">km</span>
+            <span className="muted">{unit}</span>
           </span>
         </Field>
         <Field label="Exceptional means at least">
@@ -139,14 +184,15 @@ export function MembershipsSection() {
   const feeds = useDiscoverFeeds(isAdmin && localIntegrations);
   const actions = useMembershipActions();
   const offerActions = useOfferActions();
+  const feedActions = useFeedActions();
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
   const names = new Map(members.map((m) => [m.id, m.name]));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toIso(new Date());
 
   if (info.isPending || prefs.isPending) return <LoadingBlock label="Loading memberships…" />;
-  if (info.isError) return <QueryError error={info.error} onRetry={() => info.refetch()} what="memberships" />;
-  if (prefs.isError || !prefs.data) return <QueryError error={prefs.error} onRetry={() => prefs.refetch()} what="offer settings" />;
+  if (!info.data || isRefusal(info.error)) return <QueryError error={info.error} onRetry={() => info.refetch()} what="memberships" />;
+  if (!prefs.data || isRefusal(prefs.error)) return <QueryError error={prefs.error} onRetry={() => prefs.refetch()} what="offer settings" />;
   const list = info.data.memberships;
   const presets = info.data.presets.filter((p) => !list.some((m) => m.presetKey === p.key));
 
@@ -235,24 +281,13 @@ export function MembershipsSection() {
             />
           ))}
         </Panel>
-        {isAdmin && feeds.data && feeds.data.extra.some((f) => f.key.startsWith('offers-')) && (
-          <Panel>
-            <div className="mbr-feeds">
-              <p className="muted ofr-small">
-                <CalendarPlus size={14} aria-hidden="true" /> Keep these addresses private.
-              </p>
-              {feeds.data.extra
-                .filter((f) => f.key.startsWith('offers-'))
-                .map((f) => (
-                  <div key={f.key} className="mbr-feed">
-                    <span>{f.label}</span>
-                    <Button size="sm" variant="secondary" icon={<Copy size={16} />} onClick={() => copy(f.url)}>
-                      Copy address
-                    </Button>
-                  </div>
-                ))}
-            </div>
-          </Panel>
+        {isAdmin && feeds.data && (
+          <OfferFeeds
+            info={feeds.data}
+            making={feedActions.rotateHousehold.isPending}
+            onMake={() => feedActions.rotateHousehold.mutate(undefined, { onSuccess: () => void feeds.refetch() })}
+            onCopy={copy}
+          />
         )}
       </SettingsSection>
 

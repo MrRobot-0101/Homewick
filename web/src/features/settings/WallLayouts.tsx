@@ -26,7 +26,7 @@ import {
   type PanelSizes,
   type WidgetSize,
 } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { PlusBadge, PlusNotice, useFeature } from '../../lib/licence';
 import { SWITCHABLE_AREAS, useModuleEnabled } from '../../shell/areas';
@@ -151,9 +151,9 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
             <li>
               <LoadingBlock />
             </li>
-          ) : layouts.isError ? (
+          ) : readFailed(layouts) ? (
             <li>
-              <ErrorNote message={layouts.error.message} onRetry={() => layouts.refetch()} />
+              <ErrorNote message={layouts.error?.message} onRetry={() => layouts.refetch()} />
             </li>
           ) : (
             layouts.data?.map((l) => (

@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Landmark, MapPin, Pencil, RefreshCw } from 'lucide-react';
 import type { Bin, CouncilConnectionPlus, CouncilDisconnectResult, CouncilHosting, CouncilStatusPlus } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import { api, isRefusal } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, Modal, Switch, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
@@ -98,7 +98,7 @@ export function CouncilBinsCard({ bins, onAddByHand }: { bins: Bin[]; onAddByHan
         <Panel>
           <LoadingBlock label="Checking…" />
         </Panel>
-      ) : statusQ.isError || !status ? (
+      ) : !status || isRefusal(statusQ.error) ? (
         <QueryError error={statusQ.error} onRetry={() => statusQ.refetch()} what="the council set-up" />
       ) : connection ? (
         <Connected

@@ -97,6 +97,11 @@ export const eventMigrations: Migration[] = [
       CREATE INDEX discover_feed_tokens_member ON discover_feed_tokens (kind, member_id);
     `,
   },
+  {
+    // Asks for one pass over the events already stored (ingest.ts, splitPerformances), which removes the row.
+    id: 'discover-014-separate-performances',
+    sql: `INSERT OR IGNORE INTO discover_prefs (scope, value) VALUES ('performances-split', '"pending"');`,
+  },
 ];
 
 export interface EventRow {

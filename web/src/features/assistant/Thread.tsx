@@ -95,18 +95,30 @@ function TypingDots() {
 }
 
 /** A proposed action. Nothing happens until the person taps Confirm; Ember can never confirm for them. */
-function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onConfirm: () => void; onCancel: () => void }) {
+function ConfirmCardView({ card, onConfirm, onCancel, onCheck }: { card: ConfirmCard; onConfirm: () => void; onCancel: () => void; onCheck: () => void }) {
   const open = card.state === 'waiting' || card.state === 'working';
   return (
     <li className="ember-msg ember-msg--ember">
       <span className="ember-msg__avatar" aria-hidden />
       <div className={`ember-confirm ember-confirm--${card.state}`} role="group" aria-label="Confirm this action">
         <p className="ember-confirm__head">
-          {card.state === 'done' ? <Check size={16} /> : card.state === 'failed' ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
-          <span>{open ? 'Needs your OK' : card.state === 'done' ? 'Done' : card.state === 'cancelled' ? 'Cancelled' : "Didn't work"}</span>
+          {card.state === 'done' ? <Check size={16} /> : card.state === 'failed' || card.state === 'unknown' ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
+          <span>{open ? 'Needs your OK' : card.state === 'done' ? 'Done' : card.state === 'cancelled' ? 'Cancelled' : card.state === 'unknown' ? 'Please check' : "Didn't work"}</span>
         </p>
         {open && <p className="ember-confirm__summary">{card.pending.summary}</p>}
-        {open ? (
+        {card.message && (
+          <p className="ember-confirm__result" role="status">
+            {card.message}
+          </p>
+        )}
+        {card.state === 'unknown' && card.canCheck && (
+          <div className="ember-confirm__buttons">
+            <Button size="sm" onClick={onCheck}>
+              Check again
+            </Button>
+          </div>
+        )}
+        {open && (
           <div className="ember-confirm__buttons">
             <Button size="sm" variant="primary" icon={<Check size={15} />} loading={card.state === 'working'} onClick={onConfirm}>
               Confirm
@@ -115,12 +127,6 @@ function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onC
               Cancel
             </Button>
           </div>
-        ) : (
-          card.message && (
-            <p className="ember-confirm__result" role="status">
-              {card.message}
-            </p>
-          )
         )}
       </div>
     </li>
@@ -131,6 +137,7 @@ interface ThreadProps {
   cards?: ConfirmCard[];
   onConfirm?: (id: string) => void;
   onCancel?: (id: string) => void;
+  onCheck?: (id: string) => void;
   messages: ChatMessage[];
   draft: ChatDraft | null;
   phase: ChatPhase;
@@ -139,7 +146,7 @@ interface ThreadProps {
 }
 
 /** The conversation: your bubbles on the right, Ember's on the left, the live reply at the bottom. */
-export function Thread({ messages, draft, phase, failure, onRetry, cards = [], onConfirm, onCancel }: ThreadProps) {
+export function Thread({ messages, draft, phase, failure, onRetry, cards = [], onConfirm, onCancel, onCheck }: ThreadProps) {
   return (
     <div role="log" aria-label="Conversation with Ember" aria-busy={phase !== 'idle'}>
       <ol className="ember-thread">
@@ -203,7 +210,7 @@ export function Thread({ messages, draft, phase, failure, onRetry, cards = [], o
         )}
 
         {cards.map((c) => (
-          <ConfirmCardView key={c.pending.id} card={c} onConfirm={() => onConfirm?.(c.pending.id)} onCancel={() => onCancel?.(c.pending.id)} />
+          <ConfirmCardView key={c.pending.id} card={c} onConfirm={() => onConfirm?.(c.pending.id)} onCancel={() => onCancel?.(c.pending.id)} onCheck={() => onCheck?.(c.pending.id)} />
         ))}
 
         {failure && (

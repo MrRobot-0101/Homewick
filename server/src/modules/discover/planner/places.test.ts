@@ -22,3 +22,19 @@ describe('Data Thistle catalogue events', () => {
     expect(p.evidenceUrl).toBe('https://www.datathistle.com/details/1');
   });
 });
+
+describe('catalogue items that cannot be read', () => {
+  const at = new Date('2026-12-15T12:00:00Z');
+  const read = (more: object) => fromRegionalItem({ ...dataThistleEvent, ...more } as RegionalItem, null, at);
+
+  it('leaves out an event whose times cannot be read, and words that are not words', () => {
+    for (const bad of [{ start: 'next week' }, { start: undefined }, { start: 20261220 }, { end: 'late' }, { end: 5 }, { status: 7 }, { provider: 3 }]) expect(read(bad), JSON.stringify(bad)).toBeNull();
+    expect(read({ end: '2026-12-20T16:00:00+00:00' })!.event!.end).toBe('2026-12-20T16:00:00+00:00');
+  });
+
+  it('keeps the item without a town or a check time that is not text', () => {
+    const p = read({ location: { ...dataThistleEvent.location, town: 42 }, lastCheckedAt: 12 })!;
+    expect(p.town).toBeNull();
+    expect(p.lastCheckedAt).toBeNull();
+  });
+});

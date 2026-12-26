@@ -43,7 +43,7 @@ import { hash, normaliseKey, truncate } from '../text.js';
 import type { SourceRunner } from '../sources/runner.js';
 import { classifyOffer, percentSaved } from './classify.js';
 import { draftFromEmail } from './email.js';
-import { contentHash, createOffersIngest, expireOffers } from './ingest.js';
+import { contentHash, createOffersIngest, expireOffers, lastUsefulDay } from './ingest.js';
 import { draftFromPage, linkPolicy, unreadLink } from './link.js';
 import { placeIn } from './places.js';
 import { presetByKey, publicPresets } from './presets.js';
@@ -83,6 +83,8 @@ const offerInput = z.object({
   kinds: z.array(z.enum(OFFER_KINDS)).max(14).optional(),
   standardPrice: money,
   discountedPrice: money,
+  /** The provider's own "25% off", for when no two prices give one. */
+  percentSaved: z.number().min(0).max(100).nullable().optional(),
   pricePer: z.enum(['person', 'group']).nullable().optional(),
   groupSize: z.number().int().min(2).max(20).nullable().optional(),
   priceText: z.string().max(120).nullable().optional(),
@@ -150,16 +152,45 @@ function httpUrlOrEmpty(url: string | undefined): string {
   return u;
 }
 
-/** Take a code out of every free-text field (and a link's query string) before it is stored. */
-export function scrubCode<T extends { title?: string; description?: string; restrictions?: string; url?: string; priceText?: string | null }>(input: T, code: string): T {
-  const re = new RegExp(code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  const clean = (s: string | undefined) => (typeof s === 'string' ? s.replace(re, '[code kept in Homewick]') : s);
-  const out = { ...input, title: clean(input.title), description: clean(input.description), restrictions: clean(input.restrictions) };
-  if (typeof input.priceText === 'string') out.priceText = clean(input.priceText) ?? null;
-  re.lastIndex = 0;
-  if (typeof input.url === 'string' && re.test(input.url)) out.url = input.url.split('?')[0]!.split('#')[0]!;
-  re.lastIndex = 0;
-  return out as T;
+/**
+ * A link whose path or query holds the code is cut back, as far as the site if need be. The site's own name is no
+ * secret: a code that is a word in it ("LEGOLAND") leaves the link as it was.
+ */
+function linkWithout(url: string, holds: (s: string) => boolean): string {
+  const afterSite = (s: string) => s.replace(/^https?:\/\/[^/?#@]*(?=[/?#]|$)/i, '');
+  if (!holds(afterSite(url))) return url;
+  const bare = url.split('?')[0]!.split('#')[0]!;
+  if (!holds(afterSite(bare))) return bare;
+  try {
+    return `${new URL(bare).origin}/`;
+  } catch {
+    return '';
+  }
+}
+
+/** Take a code out of every text field and the link before an offer is stored. */
+export function scrubCode<T extends { title?: string; description?: string; restrictions?: string; url?: string; priceText?: string | null; provider?: string; venue?: string; town?: string }>(input: T, code: string): T {
+  const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const clean = (s: string) => s.replace(new RegExp(escaped, 'gi'), '[code kept in Homewick]');
+  // A link may spell the code with %-escapes.
+  const holds = (s: string) => {
+    let plain = s;
+    try {
+      plain = decodeURIComponent(s);
+    } catch {
+      /* not escaped text */
+    }
+    return new RegExp(escaped, 'i').test(`${s}\n${plain}`);
+  };
+  const out = { ...input };
+  // A code with no figure in it is often just the name of the place or who runs it: those names are left alone.
+  const names = /\d/.test(code) ? (['provider', 'venue', 'town'] as const) : [];
+  for (const key of ['title', 'description', 'restrictions', 'priceText', ...names] as const) {
+    const value = out[key];
+    if (typeof value === 'string') (out as Record<string, unknown>)[key] = clean(value);
+  }
+  if (typeof out.url === 'string') out.url = linkWithout(out.url, holds);
+  return out;
 }
 
 export interface OffersHandle {
@@ -265,7 +296,9 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   app.services.trash?.handler('discover.membership', {
     module: MODULE,
     restore(snapshot) {
-      store.saveMembership(snapshot as ReturnType<OffersStore['memberships']>[number], null);
+      const m = snapshot as ReturnType<OffersStore['memberships']>[number];
+      // Someone who has left the family since holds nothing.
+      store.saveMembership({ ...m, holderIds: validHolders(m.holderIds) }, null);
       publish();
     },
   });
@@ -316,9 +349,19 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     const to = q.to && isRealDay(q.to) ? q.to : addDays(from, 60);
     if (to < from || to > addDays(from, 400)) throw badRequest('from and to must be dates, at most about a year apart');
     const asked = (q.layers ?? '').split(',').filter(Boolean);
-    const layers = asked.length
+    let layers = asked.length
       ? { memberEvents: asked.includes('member-events'), expiries: asked.includes('expiries'), ballots: asked.includes('ballots'), releases: asked.includes('releases') }
       : undefined;
+    // A wall display gets only the layers the household switched on for the family calendar.
+    if (viewerOf(req).role === 'display') {
+      const on = store.prefs().layers;
+      layers = {
+        memberEvents: on.memberEvents && (layers?.memberEvents ?? true),
+        expiries: on.expiries && (layers?.expiries ?? true),
+        ballots: on.ballots && (layers?.ballots ?? true),
+        releases: on.releases && (layers?.releases ?? true),
+      };
+    }
     return calendarItems(ctx(), from, to, layers);
   });
 
@@ -402,18 +445,19 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   /** Build a stored row from what a person typed or confirmed. */
   function rowFromInput(input: z.infer<typeof offerInput>, prev: OfferRow | null, memberId: ID | null): OfferRow {
     const at = nowIso();
-    // A member-only code never rides along in the title, description, terms or link (they reach feeds and search).
+    // A member-only code never rides along in the text or link (they reach feeds, search and the wall display),
+    // whether that was typed now or stored before the code was added.
     const code = input.code ?? (prev ? store.codeFor(prev.id) : null);
-    const body = code ? scrubCode(input, code) : input;
-    const merged = { ...(prev ?? {}), ...body } as z.infer<typeof offerInput> & Partial<OfferRow>;
+    const whole = { ...(prev ?? {}), ...input } as z.infer<typeof offerInput> & Partial<OfferRow>;
+    const merged = code ? scrubCode(whole, code) : whole;
     const title = truncate(merged.title ?? '', 200);
     const text = `${title}. ${merged.description ?? ''}`;
     const free = merged.free ?? merged.discountedPrice === 0;
     const pct = percentSaved(merged.standardPrice ?? null, merged.discountedPrice ?? null);
-    const kinds = body.kinds ?? (prev ? prev.kinds : classifyOffer(text, { free, hasDiscount: pct !== null }));
+    const kinds = input.kinds ?? (prev ? prev.kinds : classifyOffer(text, { free, price: merged.discountedPrice, hasDiscount: pct !== null }));
     const place = merged.town ? placeIn(merged.town) : placeIn(`${title} ${merged.venue ?? ''}`);
     const membershipKey = merged.membershipKey ?? null;
-    const origin = prev?.origin ?? body.origin ?? 'manual';
+    const origin = prev?.origin ?? input.origin ?? 'manual';
     const id = prev?.id ?? newId();
     const row: OfferRow = {
       id,
@@ -434,7 +478,8 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
       standardPrice: merged.standardPrice ?? null,
       discountedPrice: free && merged.discountedPrice == null ? 0 : (merged.discountedPrice ?? null),
       currency: prev?.currency ?? 'GBP',
-      percentSaved: pct ?? prev?.percentSaved ?? null,
+      // Worked out from the two prices when they give one; else the figure the offer states.
+      percentSaved: pct ?? (input.percentSaved === undefined ? (prev?.percentSaved ?? null) : input.percentSaved === null ? null : Math.round(input.percentSaved) || null),
       pricePer: merged.pricePer ?? null,
       groupSize: merged.groupSize ?? null,
       priceText: merged.priceText ?? null,
@@ -448,9 +493,9 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
       releaseAt: merged.releaseAt ? new Date(merged.releaseAt).toISOString() : null,
       membershipKey,
       restrictions: truncate(merged.restrictions ?? '', 2000),
-      verification: body.confirmed ? 'verified' : (prev?.verification ?? 'needs-checking'),
-      lastVerifiedAt: body.confirmed ? at : (prev?.lastVerifiedAt ?? null),
-      verifiedBy: body.confirmed ? memberId : (prev?.verifiedBy ?? null),
+      verification: input.confirmed ? 'verified' : (prev?.verification ?? 'needs-checking'),
+      lastVerifiedAt: input.confirmed ? at : (prev?.lastVerifiedAt ?? null),
+      verifiedBy: input.confirmed ? memberId : (prev?.verifiedBy ?? null),
       status: prev?.status ?? 'active',
       contentHash: '',
       sequence: prev?.sequence ?? 0,
@@ -463,7 +508,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     if (row.membershipKey && row.eventStart && !row.kinds.includes('member-event') && !row.kinds.includes('ballot')) row.kinds = [...row.kinds, 'member-event'];
     if (row.ballotClosesOn && !row.kinds.includes('ballot')) row.kinds = [...row.kinds, 'ballot'];
     if (row.releaseAt && !row.kinds.includes('ticket-release')) row.kinds = [...row.kinds, 'ticket-release'];
-    if (row.status === 'expired' && (!row.expiresOn || row.expiresOn >= today())) row.status = 'active';
+    if (row.status === 'expired' && (lastUsefulDay(row) ?? today()) >= today()) row.status = 'active';
     row.contentHash = contentHash(row);
     if (prev && prev.contentHash !== row.contentHash) row.sequence = prev.sequence + 1;
     return row;
@@ -534,7 +579,11 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   app.services.trash?.handler('discover.offer', {
     module: MODULE,
     restore(snapshot) {
-      store.upsertOffer(snapshot as OfferRow);
+      const row = snapshot as OfferRow;
+      // Whoever added or checked it may have left the family since: the offer comes back without their name.
+      const members = new Set(app.listMembers().map((m) => m.id));
+      const still = (id: ID | null) => (id && members.has(id) ? id : null);
+      store.upsertOffer({ ...row, createdBy: still(row.createdBy), verifiedBy: still(row.verifiedBy) });
       publish();
     },
   });

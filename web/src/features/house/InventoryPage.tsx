@@ -10,6 +10,7 @@ import { Button, Chip, EmptyState, IconButton, LoadingBlock, Modal, Select, Text
 import { houseApi, useAct, useHouseSettings, useInventory } from './api';
 import { ITEM_CATEGORIES, categoryMeta, fromNumber, inDays, iso, money, orNull, pounds, shortMonth, toNumber } from './format';
 import { DateField, FieldRow, HousePage, IconTile, LoadError, MoneyField, MoreDetails, NotesField, Pill, SelectField, SheetFooter, TextField, useFields } from './parts';
+import { isRefusal } from '../../lib/api';
 
 function WarrantyPill({ item }: { item: HouseItem }) {
   if (item.warrantyStatus === 'none' || item.warrantyDaysLeft === null) return null;
@@ -176,7 +177,7 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
     if (!name) return;
     if (rooms.some((r) => r.toLowerCase() === name.toLowerCase())) return toast('That room is already on the list');
     setAdding('');
-    void run(() => houseApi.patchSettings({ rooms: [...rooms, name] }));
+    void run(() => houseApi.addRoom(name));
   };
   const rename = async (e: FormEvent) => {
     e.preventDefault();
@@ -188,7 +189,7 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
   const remove = async (room: string) => {
     const count = inUse.get(room) ?? 0;
     if (count && !(await confirmDialog({ title: `Take ${room} off the list?`, body: `${count} ${count === 1 ? 'thing keeps' : 'things keep'} the room name until moved.`, confirmLabel: 'Remove' }))) return;
-    void run(() => houseApi.patchSettings({ rooms: rooms.filter((r) => r !== room) }));
+    void run(() => houseApi.removeRoom(room));
   };
 
   return (
@@ -356,7 +357,7 @@ export function InventoryPage() {
     >
       {query.isPending ? (
         <LoadingBlock label="Loading the inventory…" />
-      ) : query.isError || !data ? (
+      ) : !data || isRefusal(query.error) ? (
         <LoadError what="the inventory" error={query.error} onRetry={() => void query.refetch()} />
       ) : empty ? (
         <EmptyState

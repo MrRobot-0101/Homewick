@@ -140,6 +140,13 @@ describe('the passport report on a trip', () => {
     expect((await addDoc({ ...base, label: 'Passport 5551234567' })).status).toBe(400);
     // Ordinary notes (with a short number or a date) are fine.
     expect((await addDoc({ ...base, notes: 'In the blue folder, drawer 2 (renewed 2024)' })).status).toBe(200);
+    for (const notes of ['Renewed 12-03-2024', 'Valid 2024-03-12 to 2034-03-11', 'Sent off 1-3-2024']) {
+      expect((await addDoc({ ...base, notes })).status, notes).toBe(200);
+    }
+    // A number with a date beside it, or one that only looks a little like a date, is still left out.
+    for (const notes of ['No. 555123456, renewed 12-03-2024', '55 51 23 45 67', '5551-23-4567', '12-34-567890']) {
+      expect((await addDoc({ ...base, notes })).status, notes).toBe(400);
+    }
     const stored = JSON.stringify(t.app.db.prepare('SELECT * FROM trips_documents').all());
     expect(stored).not.toMatch(/123456789|5551234567/);
   });

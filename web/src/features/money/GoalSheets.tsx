@@ -20,10 +20,11 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
   const [date, setDate] = useState('');
   const [monthly, setMonthly] = useState('');
   const [starting, setStarting] = useState('');
-  const [errors, setErrors] = useState<{ name?: string; amount?: string; date?: string; monthly?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; amount?: string; date?: string; monthly?: string; starting?: string }>({});
 
+  const open = Boolean(target);
   useEffect(() => {
-    if (!target) return;
+    if (!open) return;
     setName(editing?.name ?? '');
     setEmoji(editing?.emoji ?? '🏖️');
     setAmount(editing ? String(editing.target) : '');
@@ -31,7 +32,9 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
     setMonthly(editing?.monthlyContribution ? String(editing.monthlyContribution) : '');
     setStarting('');
     setErrors({});
-  }, [target, editing]);
+    // Filled when it opens (or for another goal), never again while someone is typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -43,6 +46,7 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
     if (value === null || Number.isNaN(value) || value <= 0) problems.amount = 'Type how much you want to save';
     if (date && (!isDate(date) || (!editing && date < todayIso()))) problems.date = 'Choose a date in the future, or leave it empty';
     if (perMonth !== null && (Number.isNaN(perMonth) || perMonth < 0)) problems.monthly = 'Type an amount, or leave it empty';
+    if (!editing && already !== null && (Number.isNaN(already) || already < 0)) problems.starting = 'Type an amount, or leave it empty';
     setErrors(problems);
     if (Object.keys(problems).length) return;
     save.mutate(
@@ -54,7 +58,7 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
           target: value!,
           targetDate: date || null,
           monthlyContribution: perMonth || null,
-          ...(!editing && already && !Number.isNaN(already) && already > 0 ? { startingAmount: already } : {}),
+          ...(!editing && already ? { startingAmount: already } : {}),
         },
       },
       {
@@ -111,7 +115,7 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
             <AmountInput value={monthly} onChange={setMonthly} placeholder="0" />
           </Field>
           {!editing && (
-            <Field label="Already saved" hint="Optional">
+            <Field label="Already saved" hint="Optional" error={errors.starting}>
               <AmountInput value={starting} onChange={setStarting} placeholder="0" />
             </Field>
           )}
@@ -140,7 +144,9 @@ export function ContributionSheet({ goal, onClose, onReached }: { goal: SavingsG
     setNote('');
     setWho(me ? [me.id] : []);
     setError(null);
-  }, [goal, me]);
+    // Filled for each goal opened, not again when its figures are fetched afresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goal?.id, me?.id]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

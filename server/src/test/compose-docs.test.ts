@@ -38,6 +38,20 @@ describe('compose.yaml and the install guides agree', () => {
     expect(read('docs/INSTALL.md')).toMatch(/remove the `ports:` section from the `homewick`\s+service/);
   });
 
+  it('keeps feed addresses, invite codes and query values out of the log Caddy writes', () => {
+    const caddy = read('deploy/Caddyfile.example');
+    const rule = /^\t+request>uri regexp `\(\?i\)(.+)` "\$\{1\}\[removed\]"$/m.exec(caddy);
+    expect(rule, 'no filter for request>uri').not.toBeNull();
+    const logged = (uri: string) => uri.replace(new RegExp(rule![1]!, 'i'), '$1[removed]');
+    expect(logged('/ical/made-up-key.ics')).toBe('/ical/[removed]');
+    expect(logged('/ICAL/discover/made-up-key/all.ics')).toBe('/ICAL/[removed]');
+    expect(logged('/api/auth/invites/made-up-code/accept')).toBe('/api/auth/invites/[removed]');
+    expect(logged('/join?code=made-up-code')).toBe('/join?[removed]');
+    expect(logged('/api/events')).toBe('/api/events');
+    // The page a request came from can hold the same codes.
+    expect(caddy).toMatch(/^\t+request>headers>Referer delete$/m);
+  });
+
   it('does not point at a docker-compose.yml that does not exist', () => {
     for (const rel of guides) expect(read(rel), rel).not.toMatch(/docker-compose\.yml/);
   });

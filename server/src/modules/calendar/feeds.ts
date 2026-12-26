@@ -6,10 +6,11 @@ import type { CalendarExportInfo, CalendarFeed, ID } from '@homewick/shared';
 import { whoDid } from '../../core/platform/names.js';
 import { badRequest, httpError, newId, notFound, nowIso, originOf, parse } from '../../core/util.js';
 import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
-import { fetchCalendarText, normaliseFeedUrl } from './net.js';
+import { MAX_FEED_BYTES, fetchCalendarText, normaliseFeedUrl } from './net.js';
 import { TooMuchRepeating, rehearseRepeat, withRepeatBudget } from './recurrence.js';
-import { startFloatOf } from './occurrences.js';
+import { floatOf, fromFloatOf, startFloatOf } from './occurrences.js';
 import type { EventRecord, Store } from './store.js';
+import { DAY } from './time.js';
 
 const HOUR = 3_600_000;
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
@@ -17,6 +18,19 @@ const TOKEN_KEY = 'ical_token';
 /** A subscribed calendar with more repeating events than can be worked through is not tried again for this long. */
 const RETRY_AFTER_MS = 24 * HOUR;
 const waitKey = (id: ID): string => `feed-wait:${id}`;
+/** A child's "Check now" reads a calendar again only this long after it was last tried. */
+const CHILD_SYNC_EVERY_MS = 5 * 60_000;
+/** Most files one child can import in an hour. */
+const CHILD_IMPORTS_PER_HOUR = 10;
+
+/** What a file said about an event when it was last imported, to tell the family's own changes from the file's. */
+interface ImportedAs {
+  start: string;
+  rrule: string | null;
+  exdates: string[];
+  reminders: number[];
+}
+const importKey = (id: ID): string => `import-was:${id}`;
 
 const feedInput = z.object({
   name: z.string().trim().min(1).max(80),
@@ -59,6 +73,28 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
    */
   function usableRules(drafts: IcsEvent[], household: string): Map<IcsEvent, string | null> {
     return withRepeatBudget(() => new Map(drafts.map((d) => [d, usableRule(d, household)])));
+  }
+
+  /**
+   * A file read again over an event this repeat of it came from: the dates the family took out or changed stay out,
+   * the reminders they set stay theirs, and a repeat they ended early stays ended.
+   */
+  function keepFamilyChanges(next: EventRecord, before: EventRecord, household: string): void {
+    const text = store.meta(importKey(before.id));
+    const was = text ? (JSON.parse(text) as ImportedAs) : null;
+    // With nothing on record of the last import, what is there now is taken to be the family's.
+    if (!was || JSON.stringify(before.reminders) !== JSON.stringify(was.reminders)) next.reminders = before.reminders;
+    if (!next.rrule) return;
+    if (was && before.rrule && was.rrule === next.rrule && was.start === next.start && before.start === next.start) next.rrule = before.rrule;
+    const changed = store.detached(before.id).map((d) => d.seriesStart!);
+    const takenOut = before.exdates.filter((x) => !was?.exdates.includes(x));
+    // The same days, at the time the file now gives.
+    const timeOfDay = ((startFloatOf(next, household) % DAY) + DAY) % DAY;
+    const kept = [...takenOut, ...changed].map((x) => {
+      const float = floatOf({ allDay: !x.includes('T'), tz: before.tz }, x, household);
+      return fromFloatOf(next, float - (((float % DAY) + DAY) % DAY) + timeOfDay, household);
+    });
+    next.exdates = [...new Set([...next.exdates, ...kept])].sort();
   }
 
   /* ──────────────────────────────── Sync ────────────────────────────── */
@@ -121,6 +157,8 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   }
 
   const inFlight = new Map<ID, Promise<CalendarFeed | null>>();
+  /** When each feed was last tried, whether or not it could be read. */
+  const triedAt = new Map<ID, number>();
   /** Is this calendar being left alone for now (see RETRY_AFTER_MS)? A grown-up can still ask for it. */
   const waiting = (id: ID): boolean => Number(store.meta(waitKey(id)) ?? 0) > Date.now();
 
@@ -129,21 +167,29 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const running = inFlight.get(id);
     if (running) return running;
     const run = (async (): Promise<CalendarFeed | null> => {
-      const feed = store.feed(id);
-      if (!feed) return null;
       let eventsChanged = false;
-      try {
-        const body = await fetchCalendarText(feed.url);
-        const drafts = parseIcs(body, tz());
-        const current = store.feed(id); // it may have been edited or removed while we were fetching
-        if (!current) return null;
-        if (current.url !== feed.url) return current;
-        eventsChanged = writeFeedEvents(current, drafts);
-        store.clearMeta(waitKey(id));
-      } catch (err) {
-        if (err instanceof TooMuchRepeating && store.feed(id)?.url === feed.url) store.setMeta(waitKey(id), String(Date.now() + RETRY_AFTER_MS));
-        const message = err instanceof Error && err.message ? err.message : 'The calendar could not be loaded';
-        if (store.feed(id)) store.feedFailed(id, message.slice(0, 300));
+      // Round again when the address was changed while the old one was being read.
+      for (;;) {
+        const feed = store.feed(id);
+        if (!feed) return null;
+        triedAt.set(id, Date.now());
+        try {
+          const body = await fetchCalendarText(feed.url);
+          const drafts = parseIcs(body, tz());
+          const current = store.feed(id); // it may have been edited or removed while we were fetching
+          if (!current) return null;
+          if (current.url !== feed.url) continue;
+          eventsChanged = writeFeedEvents(current, drafts);
+          store.clearMeta(waitKey(id));
+        } catch (err) {
+          const current = store.feed(id);
+          if (!current) return null;
+          if (current.url !== feed.url) continue;
+          if (err instanceof TooMuchRepeating) store.setMeta(waitKey(id), String(Date.now() + RETRY_AFTER_MS));
+          const message = err instanceof Error && err.message ? err.message : 'The calendar could not be loaded';
+          store.feedFailed(id, message.slice(0, 300));
+        }
+        break;
       }
       app.bus.publish('feeds');
       if (eventsChanged) app.bus.publish('events');
@@ -227,7 +273,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const known = store.feed(req.params.id);
     if (!known) throw notFound('No such subscribed calendar');
     const adult = req.auth!.role === 'admin' || req.auth!.role === 'adult';
-    if (!adult && waiting(known.id)) return feedFor(req, known);
+    if (!adult && (waiting(known.id) || Date.now() - (triedAt.get(known.id) ?? 0) < CHILD_SYNC_EVERY_MS)) return feedFor(req, known);
     const feed = await syncFeed(req.params.id);
     if (!feed) throw notFound('No such subscribed calendar');
     return feedFor(req, feed);
@@ -235,11 +281,14 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
 
   /* ─────────────────────────────── Import ───────────────────────────── */
 
-  async function uploadedIcs(req: FastifyRequest): Promise<string> {
+  /** When each child's last imports were. */
+  const childImports = new Map<ID, number[]>();
+
+  async function uploadedIcs(req: FastifyRequest, maxBytes: number): Promise<string> {
     if (!req.isMultipart()) throw badRequest('Upload the calendar as a file (multipart field "file")');
     let named: Buffer | null = null;
     let first: Buffer | null = null;
-    for await (const part of req.parts({ limits: { fileSize: MAX_IMPORT_BYTES, files: 3 } })) {
+    for await (const part of req.parts({ limits: { fileSize: maxBytes, files: 3 } })) {
       if (part.type !== 'file') continue;
       // Always drain the stream, even for a part we will not use.
       const buffer = await part.toBuffer();
@@ -252,15 +301,23 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     return new TextDecoder('utf-8').decode(found);
   }
 
-  app.post('/api/calendar/import', async (req): Promise<{ imported: number; added: number; updated: number }> => {
+  app.post('/api/calendar/import', async (req): Promise<{ imported: number; added: number; updated: number; changed?: number }> => {
+    // A child's file may be no larger than a subscribed calendar.
+    const child = req.auth!.role === 'child';
+    const tooLarge = () => httpError(413, 'too_large', child ? 'That calendar file is too large. Ask a grown-up to import it.' : 'That calendar file is too large to import');
     let source: string;
     try {
-      source = await uploadedIcs(req);
+      source = await uploadedIcs(req, child ? MAX_FEED_BYTES : MAX_IMPORT_BYTES);
     } catch (err) {
-      if ((err as { code?: string } | null)?.code === 'FST_REQ_FILE_TOO_LARGE') {
-        throw httpError(413, 'too_large', 'That calendar file is too large to import');
-      }
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'FST_REQ_FILE_TOO_LARGE' || code === 'too_large') throw tooLarge();
       throw err;
+    }
+    if (child) {
+      const now = Date.now();
+      const recent = (childImports.get(req.auth!.memberId!) ?? []).filter((t) => now - t < HOUR);
+      if (recent.length >= CHILD_IMPORTS_PER_HOUR) throw httpError(429, 'too_many', 'That’s a lot of imports. Try again in an hour, or ask a grown-up.');
+      childImports.set(req.auth!.memberId!, [...recent, now]);
     }
     let drafts: IcsEvent[];
     try {
@@ -275,6 +332,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const adult = req.auth!.role === 'admin' || req.auth!.role === 'adult';
     let imported = 0;
     let added = 0;
+    let changed = 0;
     let rules: Map<IcsEvent, string | null>;
     try {
       rules = usableRules(drafts, household);
@@ -327,9 +385,13 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
           seriesId: before?.seriesId ?? null,
           seriesStart: before?.seriesStart ?? null,
         };
+        const asRead: ImportedAs = { start: next.start, rrule: next.rrule, exdates: next.exdates, reminders: next.reminders };
+        if (before) keepFamilyChanges(next, before, household);
         store.saveEvent(next, household);
+        store.setMeta(importKey(next.id), JSON.stringify(asRead));
         imported += 1;
         if (!before) added += 1;
+        else if (fingerprint(before) !== fingerprint(next) || JSON.stringify(before.reminders) !== JSON.stringify(next.reminders)) changed += 1;
       }
     });
     if (imported > 0) {
@@ -340,24 +402,14 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
         app.log.warn({ err }, 'could not write to the activity log');
       }
     }
-    // `updated` = events this file had already brought in (refreshed, not duplicated).
-    return { imported, added, updated: imported - added };
+    // `updated` = events this file had already brought in (refreshed, not duplicated); `changed` = those that now differ.
+    return { imported, added, updated: imported - added, ...(changed ? { changed } : {}) };
   });
 
   /* ─────────────────────────────── Export ───────────────────────────── */
 
   /** 24 random bytes (192 bits), base64url: far beyond guessing, and short enough for a calendar app. */
   const newToken = (): string => crypto.randomBytes(24).toString('base64url');
-
-  /** The feed's token: made the first time anyone asks, '' while an admin has turned the feed off (null = never made). */
-  function exportToken(): string {
-    let token = store.meta(TOKEN_KEY);
-    if (token === null) {
-      token = newToken();
-      store.setMeta(TOKEN_KEY, token);
-    }
-    return token;
-  }
 
   function exportInfo(req: FastifyRequest, token: string): CalendarExportInfo {
     if (!token) return { icsUrl: null, webcalUrl: null };
@@ -374,17 +426,19 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     }
   };
 
+  // The feed's token is '' while an admin has turned the feed off, and absent until one first makes an address.
   // The address is a lasting key to the whole calendar that works without signing in, so only admins see it: not
   // children, not other grown-ups, never a wall display (often in a shared room). Every plan: it is not a Plus feature.
-  app.get('/api/calendar/export', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => exportInfo(req, exportToken()));
+  app.get('/api/calendar/export', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => exportInfo(req, store.meta(TOKEN_KEY) ?? ''));
 
-  // A new address (the old one stops working at once), or turning the feed back on: an admin, with their PIN.
+  // The first address, a new one (the old one stops working at once), or turning the feed back on: an admin, with their PIN.
   app.post('/api/calendar/export/rotate', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => {
     const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
     const parent = app.homewickAuth.confirmParent(req, body.parentPin);
+    const had = store.meta(TOKEN_KEY);
     const token = newToken();
     store.setMeta(TOKEN_KEY, token);
-    recordFeed(req, 'calendar-feed-rotated', `${parent.name} made a new calendar feed address; the old one stopped working`);
+    recordFeed(req, 'calendar-feed-rotated', `${parent.name} made a new calendar feed address${had ? '; the old one stopped working' : ''}`);
     // Anyone showing the link should refetch it.
     app.bus.publish('feeds');
     return exportInfo(req, token);

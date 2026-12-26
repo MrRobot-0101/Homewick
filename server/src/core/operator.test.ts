@@ -175,6 +175,26 @@ function cli(dataDir: string, args: string[], env: Record<string, string> = {}) 
 }
 
 describe('src/cli.ts', () => {
+  it('shows names as text on the terminal, whatever characters were typed into them', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-cli-test-'));
+    made.push(dataDir);
+    const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'homewick.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { householdName: 'Test Family', member: { name: 'Alex', pin: TEST_PIN } } });
+    const cookie = cookieFrom(setup);
+    const added = await app.inject({ method: 'POST', url: '/api/members', headers: { cookie }, payload: { name: 'Sam\u001b[2J\nAlex', role: 'adult', pin: '582913', parentPin: TEST_PIN } });
+    expect(added.statusCode).toBe(200);
+    await app.close();
+
+    const shown = 'Sam?[2J?Alex';
+    const members = cli(dataDir, ['members']);
+    expect(members.out).toContain(`${shown}  (adult, has a PIN)`);
+    const several = cli(dataDir, ['reset-pin', 'a']);
+    expect(several.err).toContain(`  ${shown}`);
+    const reset = cli(dataDir, ['reset-pin', 'Sam'], { PUBLIC_URL: ORIGIN });
+    expect(reset.out).toContain(`link for ${shown}.`);
+    expect(members.out + several.err + reset.out).not.toContain('\u001b');
+  }, 120_000);
+
   it('speaks JSON for whoever hosts the household', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-cli-test-'));
     made.push(dataDir);

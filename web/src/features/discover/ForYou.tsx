@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { CalendarDays, CalendarPlus, Lightbulb, Sparkles, ThumbsDown, Users } from 'lucide-react';
 import type { IsoDate, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { Button, Card, Chip, EmptyState, LoadingBlock, toastError } from '../../ui';
 import { showActionToast } from './actionToast';
 import { CoverImage, type CoverTint } from './CoverImage';
@@ -141,7 +141,7 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
 
       {suggestions.isPending ? (
         <LoadingBlock label="Gathering ideas…" />
-      ) : suggestions.isError ? (
+      ) : !suggestions.data || isRefusal(suggestions.error) ? (
         <QueryError title="Couldn't fetch ideas" error={suggestions.error} onRetry={() => suggestions.refetch()} retrying={suggestions.isFetching} />
       ) : visible.length === 0 ? (
         <EmptyState

@@ -39,17 +39,32 @@ export function occurrenceAt(e: EventRecord, float: number, householdTz: string)
 const sameStart = (allDay: boolean, a: string, b: string): boolean => (allDay ? a === b : Date.parse(a) === Date.parse(b));
 
 /**
+ * Where one date of a series sits on the floating clock. When the clocks go forward a repeat's time may not exist:
+ * that date is shown an hour later, and is still the date the rule names.
+ */
+export function ruleFloatOf(e: EventRecord, value: string, householdTz: string): number {
+  const float = floatOf(e, value, householdTz);
+  if (e.allDay || !e.rrule) return float;
+  const startFloat = startFloatOf(e, householdTz);
+  // Only a time of day other than the series' own can be a skipped one (checked first: it is quick).
+  if ((float - startFloat) % DAY === 0 || isOccurrence(e.rrule, startFloat, float, e.countBound)) return float;
+  const zone = zoneOf(e, householdTz);
+  return expand(e.rrule, startFloat, float - DAY, float, undefined, e.countBound).find((f) => fromFloat(zone, f) === Date.parse(value)) ?? float;
+}
+
+/**
  * Find the live occurrence of a series that starts at `occurrenceStart`
  * (null when the series has none there or it has been excluded).
  */
 export function findOccurrence(e: EventRecord, occurrenceStart: string, householdTz: string): { start: string; end: string; float: number } | null {
   if (!e.rrule) return null;
-  const float = floatOf(e, occurrenceStart, householdTz);
+  const float = ruleFloatOf(e, occurrenceStart, householdTz);
   if (!isOccurrence(e.rrule, startFloatOf(e, householdTz), float, e.countBound)) return null;
   const occ = occurrenceAt(e, float, householdTz);
   if (!sameStart(e.allDay, occ.start, occurrenceStart)) return null;
   if (e.exdates.some((x) => sameStart(e.allDay, x, occ.start))) return null;
-  return { ...occ, float };
+  // An end in the skipped hour must not come out before its start.
+  return { start: occ.start, end: !e.allDay && Date.parse(occ.end) < Date.parse(occ.start) ? occ.start : occ.end, float };
 }
 
 function occurrence(e: CalendarEvent, start: string, end: string, isRecurring: boolean): EventOccurrence {
@@ -159,8 +174,8 @@ function ageLine(name: string, age: number): string {
   return ''; // an implausible age means the year on record is a placeholder
 }
 
-/** Birthday occurrences (one per year) falling inside the range. */
-export function birthdayOccurrences(members: Member[], categoryId: ID | null, range: Range): EventOccurrence[] {
+/** Birthday occurrences (one per year) falling inside the range; with `anyYear`, years before the birth too. */
+export function birthdayOccurrences(members: Member[], categoryId: ID | null, range: Range, anyYear = false): EventOccurrence[] {
   const out: EventOccurrence[] = [];
   const firstYear = Number(range.firstDay.slice(0, 4));
   const lastYear = Number(range.lastDay.slice(0, 4));
@@ -168,7 +183,7 @@ export function birthdayOccurrences(members: Member[], categoryId: ID | null, ra
     const base = birthdayEvent(member, categoryId);
     if (!base) continue;
     const bornIn = Number(base.start.slice(0, 4));
-    for (let year = Math.max(firstYear, bornIn); year <= lastYear; year++) {
+    for (let year = anyYear ? firstYear : Math.max(firstYear, bornIn); year <= lastYear; year++) {
       const day = birthdayIn(year, base.start);
       if (day < range.firstDay || day > range.lastDay) continue;
       out.push(occurrence({ ...base, description: ageLine(member.name, year - bornIn) }, day, day, true));

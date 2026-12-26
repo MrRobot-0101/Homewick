@@ -330,11 +330,11 @@ describe('council bins: the list of councils', () => {
 describe('council bins: running the helper', () => {
   it('builds the command as plain arguments, never a shell line', async () => {
     await setUp({ webdriver: 'http://selenium:4444' });
-    const marker = path.join(standInDir, 'pwned');
-    const hostile = `-x; rm -rf / $(touch ${marker}) \`id\` && ls | "q" 'q'`;
-    expect(hostile.length).toBeLessThan(100);
+    const marker = path.join(standInDir, 'marker');
+    const oddNumber = `-x; rm -rf / $(touch ${marker}) \`id\` && ls | "q" 'q'`;
+    expect(oddNumber.length).toBeLessThan(100);
 
-    expect((await check({ councilId: 'BuryCouncil', postcode: 'bl90sw', houseNumber: hostile })).body.ok).toBe(true);
+    expect((await check({ councilId: 'BuryCouncil', postcode: 'bl90sw', houseNumber: oddNumber })).body.ok).toBe(true);
     advance(5_000);
     expect((await check({ councilId: 'AberdeenCityCouncil', uprn: ' 000123456789 ', postcode: 'ignored', houseNumber: 'ignored', url: 'https://ignored.example' })).body.ok).toBe(true);
     advance(5_000);
@@ -346,8 +346,8 @@ describe('council bins: running the helper', () => {
 
     const argv = lookups().map((c) => c.args);
     expect(argv).toEqual([
-      // postcode tidied; the hostile house number is one inert value after "--number="
-      ['-m', 'uk_bin_collection.uk_bin_collection.collect_data', 'BuryCouncil', 'https://www.bury.gov.uk/waste-and-recycling/bin-collection-days-and-alerts', '--postcode=BL9 0SW', `--number=${hostile}`, '--skip_get_url'],
+      // postcode tidied; the odd house number is one value after "--number="
+      ['-m', 'uk_bin_collection.uk_bin_collection.collect_data', 'BuryCouncil', 'https://www.bury.gov.uk/waste-and-recycling/bin-collection-days-and-alerts', '--postcode=BL9 0SW', `--number=${oddNumber}`, '--skip_get_url'],
       // only the boxes the council uses are passed on
       ['-m', 'uk_bin_collection.uk_bin_collection.collect_data', 'AberdeenCityCouncil', 'https://www.aberdeencity.gov.uk', '--uprn=000123456789', '--skip_get_url'],
       // the browser helper goes only to councils that need one, and a look-alike value stays a value
@@ -751,6 +751,22 @@ describe('council bins: connecting', () => {
     expect(refused.body).toEqual({ error: 'council_address', message: "Aberdeen City couldn't find that address. Check the details and try again. Nothing has been saved." });
     expect((await status()).connection).toBeNull();
     expect(await allBins()).toEqual([]);
+  });
+
+  it('asks the council for one save at a time, and only so often for saves and "Fetch now"', async () => {
+    await setUp({ helper: { run: { stdout: USUAL, delayMs: 300 } } });
+    const both = await Promise.all([save({ ...ABERDEEN, createMissing: true }), save({ ...ABERDEEN, uprn: '1', createMissing: true })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(lookups()).toHaveLength(1);
+    setScenario({ run: { stdout: USUAL } });
+    for (let i = 2; i <= 5; i++) expect((await save({ ...ABERDEEN, uprn: String(i), createMissing: true })).status).toBe(200);
+    expect((await save({ ...ABERDEEN, uprn: '6', createMissing: true })).status).toBe(429);
+    for (let i = 0; i < 5; i++) expect((await t.api('POST', '/api/bins/council/refresh')).status).toBe(200);
+    expect((await t.api('POST', '/api/bins/council/refresh')).status).toBe(429);
+    expect(lookups()).toHaveLength(10);
+    // The nightly fetch is not one of the presses.
+    at('2026-12-07T03:31:00.000Z');
+    expect(await tick()).toBe('refreshed');
   });
 
   it('proposes the family’s own bins by what they are, and does what the family decides', async () => {
@@ -1897,6 +1913,17 @@ describe('council bins: finding the council from a postcode', () => {
     expect(mock).not.toHaveBeenCalled();
   });
 
+  it('asks the postcode service a few times a minute at most', async () => {
+    await setUp();
+    const mock = stub(() => answer('E07000128', 'Wyre'));
+    for (let i = 0; i < 10; i++) expect((await identify('AA1 1AA')).status).toBe(200);
+    const more = await identify('AA1 1AA');
+    expect([more.status, more.body.error]).toEqual([429, 'slow_down']);
+    expect(mock).toHaveBeenCalledTimes(10);
+    advance(MINUTE + 1);
+    expect((await identify('AA1 1AA')).status).toBe(200);
+  });
+
   it('is for adults on Plus only, and writes nothing about the household', async () => {
     await setUp();
     const mock = stub(() => answer('E07000128', 'Wyre'));
@@ -1989,6 +2016,24 @@ describe('council bins: Wyre’s own address list', () => {
       const res = await search();
       expect([what, res.status, res.body.error]).toEqual([what, 502, 'council_changed']);
     }
+  });
+
+  it('stops reading a reply that is far too long', async () => {
+    await setUp();
+    let pulled = 0;
+    stub(
+      () =>
+        new Response(
+          new ReadableStream({
+            pull(c) {
+              if (++pulled > 100) c.close();
+              else c.enqueue(new TextEncoder().encode('x'.repeat(100_000)));
+            },
+          }),
+        ),
+    );
+    expect((await search()).body.error).toBe('council_changed');
+    expect(pulled).toBeLessThan(30); // about 1.2 MB of the 10 on offer
   });
 
   it('says what went wrong for an HTTP error and a timeout, with no retry', async () => {

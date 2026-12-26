@@ -7,7 +7,7 @@
 import { isPrivateKind, MODES } from './modes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Challenge, ChallengeInput, ChallengeTemplate, ID, IsoDate, PlanOption, PlanRequest } from '@homewick/shared';
-import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso } from '../../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, localDate, newId, notFound, nowIso } from '../../../core/util.js';
 
 export const TEMPLATES: Record<Exclude<ChallengeTemplate, 'custom'>, { title: string; target: number; rule: string; scope: 'household' | 'personal'; days: number | null }> = {
   'twelve-dates': { title: '12 dates this year', target: 12, rule: 'Date nights and outings for two grown-ups, marked "We went".', scope: 'household', days: 365 },
@@ -16,6 +16,10 @@ export const TEMPLATES: Record<Exclude<ChallengeTemplate, 'custom'>, { title: st
   'seasonal-adventures': { title: 'An adventure every season', target: 4, rule: 'One outing in each season, marked "We went".', scope: 'household', days: 365 },
   milestones: { title: 'Our milestone list', target: 5, rule: 'Tick off each milestone yourselves.', scope: 'household', days: null },
 };
+
+/** Far more than a family uses; they keep the list quick to read. */
+const MOST_TICKS = 300;
+const MOST_CHALLENGES = 100;
 
 interface Row {
   id: ID; template: ChallengeTemplate; title: string; scope: 'household' | 'personal'; owner_id: ID; target: number; start_date: string; end_date: string | null; dismissed: number; completed_at: string | null; created_at: string;
@@ -36,6 +40,9 @@ export function challengeService(app: FastifyInstance) {
     update: db.prepare('UPDATE planner_challenges SET title = @title, target = @target, end_date = @end_date, dismissed = @dismissed, completed_at = @completed_at WHERE id = @id'),
     remove: db.prepare('DELETE FROM planner_challenges WHERE id = ?'),
     entries: db.prepare('SELECT * FROM planner_challenge_entries WHERE challenge_id = ? ORDER BY date'),
+    ticks: db.prepare("SELECT COUNT(*) AS n FROM planner_challenge_entries WHERE challenge_id = ? AND source = 'manual'"),
+    owned: db.prepare('SELECT COUNT(*) AS n FROM planner_challenges WHERE owner_id = ?'),
+    planStops: db.prepare('SELECT confirmed_option, body FROM planner_plans WHERE id = ?'),
     addEntry: db.prepare('INSERT OR IGNORE INTO planner_challenge_entries (id, challenge_id, title, date, source, plan_id, town, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
     removeEntry: db.prepare('DELETE FROM planner_challenge_entries WHERE id = ? AND challenge_id = ?'),
     removeOutingEntry: db.prepare("DELETE FROM planner_challenge_entries WHERE challenge_id = ? AND plan_id = ? AND source = 'outing'"),
@@ -63,7 +70,7 @@ export function challengeService(app: FastifyInstance) {
         if (!Array.isArray(ids) || !Array.isArray(modes)) return 'An outing';
         if (r.scope === 'household' && isPrivateKind(modes)) return 'An outing';
         const restricted = modes.some((mode) => MODES.find((m) => m.mode === mode)?.adultsOnly !== false);
-        return audience.every((m) => m.id === e.owner_id || (ids.includes(m.id) && !(restricted && m.role === 'child'))) ? e.title : 'An outing';
+        return audience.every((m) => (m.id === e.owner_id || ids.includes(m.id)) && !(restricted && m.role === 'child')) ? e.title : 'An outing';
       } catch {
         return 'An outing';
       }
@@ -99,6 +106,7 @@ export function challengeService(app: FastifyInstance) {
       end_date: input.endDate !== undefined ? input.endDate : t?.days ? addDays(start, t.days - 1) : null, dismissed: 0, completed_at: null, created_at: nowIso(),
     };
     if (!r.title) throw badRequest('title: give it a name');
+    if ((q.owned.get(member) as { n: number }).n >= MOST_CHALLENGES) throw httpError(409, 'too_many', 'You have as many challenges as there is room for. Remove one first.');
     q.insert.run(r);
     app.bus.publish('discover');
     return present(r, member, role);
@@ -126,6 +134,7 @@ export function challengeService(app: FastifyInstance) {
     if (!canChange(r, member, role) && !(r.scope === 'household')) throw forbidden('Not yours to tick');
     const date = entry.date ?? localDate(tz());
     if (date > localDate(tz())) throw badRequest('date: that has not happened yet');
+    if ((q.ticks.get(r.id) as { n: number }).n >= MOST_TICKS) throw httpError(409, 'too_many', 'This challenge has no room for more ticks.');
     q.addEntry.run(newId(), r.id, entry.title.trim().slice(0, 120) || 'Done', date, 'manual', null, null, nowIso());
     return settle(r, member, role);
   }
@@ -146,6 +155,18 @@ export function challengeService(app: FastifyInstance) {
   }
 
   /**
+   * The town of a counted outing. An entry holds it only when everyone who sees the challenge can see the plan, so
+   * otherwise it is read from the plan itself, and nothing more is kept.
+   */
+  function townOf(e: { town: string | null; plan_id: string | null }): string | null {
+    if (e.town || !e.plan_id) return e.town;
+    const plan = q.planStops.get(e.plan_id) as { confirmed_option: string | null; body: string } | undefined;
+    if (!plan) return null;
+    const option = (plan.confirmed_option ? JSON.parse(plan.confirmed_option) : (JSON.parse(plan.body) as { options: PlanOption[] }).options[0]) as PlanOption | undefined;
+    return option?.stops.find((s) => s.kind === 'activity')?.town ?? null;
+  }
+
+  /**
    * Bring every matching challenge in line with how people said the outing went. Called after each "We went" or
    * "We didn't go", so changing your mind, or two people marking the same trip, leaves one entry (or none) per plan:
    * the outing counts while anyone it counts for said "We went", and stops counting when nobody does.
@@ -156,7 +177,7 @@ export function challengeService(app: FastifyInstance) {
    */
   function countOuting(plan: { id: ID; request: PlanRequest; date: IsoDate; ownerId: ID; sharedWith: ID[]; private: boolean; adultsOnly: boolean }, option: PlanOption, outcomes: { memberId: ID; went: boolean }[], adults: number, children: number) {
     const members = app.listMembers();
-    const sees = (m: { id: ID; role: string }) => m.id === plan.ownerId || (plan.sharedWith.includes(m.id) && !(m.role === 'child' && plan.adultsOnly));
+    const sees = (m: { id: ID; role: string }) => (m.id === plan.ownerId || plan.sharedWith.includes(m.id)) && !(m.role === 'child' && plan.adultsOnly);
     for (const r of q.all.all() as Row[]) {
       if (r.dismissed || plan.date < r.start_date || (r.end_date && plan.date > r.end_date)) continue;
       const went = outcomes.some((o) => o.went && (r.scope === 'household' ? canSee(r, o.memberId, members.find((m) => m.id === o.memberId)?.role) : o.memberId === r.owner_id));
@@ -177,7 +198,7 @@ export function challengeService(app: FastifyInstance) {
       let counts = false;
       switch (r.template) {
         case 'twelve-dates': counts = plan.request.modes.includes('date-night') || (adults === 2 && children === 0); break;
-        case 'explore-your-county': counts = !!town && !existing.some((e) => e.town === town); break;
+        case 'explore-your-county': counts = !!town && !existing.some((e) => townOf(e) === town); break;
         case 'ten-free-outings': counts = entryLines.length > 0 && entryCost === 0; break;
         case 'seasonal-adventures': counts = !existing.some((e) => season(e.date) === season(plan.date)); break;
         case 'custom': counts = true; break;

@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { format } from 'date-fns';
 import { CircleAlert, MoreVertical, Paperclip, Plus, RotateCw, X } from 'lucide-react';
 import type { Attachment, ID } from '@homewick/shared';
-import { ApiRequestError } from '../../lib/api';
+import { ApiRequestError, readFailed } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, IconButton, SectionTitle, Spinner, toast } from '../../ui';
 import { useAttachmentCount, useAttachments } from './api';
@@ -157,7 +157,7 @@ function Loaded({
   const files = q.data ?? [];
   const preview = files.find((a) => a.id === previewId && isImage(a)) ?? null;
   const details = files.find((a) => a.id === detailsId) ?? null;
-  const canAdd = !readOnly && !q.isError;
+  const canAdd = !readOnly && !readFailed(q);
   const offersCamera = /image/i.test(accept);
 
   const closeAdd = () => {
@@ -229,11 +229,11 @@ function Loaded({
         <Spinner size={16} /> Loading files…
       </p>
     );
-  } else if (q.isError) {
+  } else if (readFailed(q)) {
     const refused = q.error instanceof ApiRequestError && q.error.status === 403;
     body = (
       <p className="attachments__note">
-        {refused ? q.error.message : "The files couldn't be loaded."}
+        {refused ? q.error?.message : "The files couldn't be loaded."}
         {!refused && (
           <button type="button" className="attachments__retry" onClick={() => void q.refetch()}>
             Try again

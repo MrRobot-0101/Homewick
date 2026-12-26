@@ -125,6 +125,9 @@ export const useMovingFamily = () =>
 export const houseApi = {
   patchSettings: (patch: HouseSettingsInput) => api.patch<HouseSettings>(`${B}/settings`, patch),
   renameRoom: (from: string, to: string) => api.post<HouseSettings>(`${B}/rooms/rename`, { from, to }),
+  // One room at a time, so two changes made before the list is back on screen both stick.
+  addRoom: (name: string) => api.post<HouseSettings>(`${B}/rooms`, { name }),
+  removeRoom: (name: string) => api.post<HouseSettings>(`${B}/rooms/remove`, { name }),
   tickChecklist: (id: string, done: boolean) => api.patch<HouseChecklistItem>(`${B}/checklist/${e(id)}`, { done }),
   addChecklist: (title: string) => api.post<HouseChecklistItem>(`${B}/checklist`, { title }),
   removeChecklist: (id: string) => api.delete(`${B}/checklist/${e(id)}`),

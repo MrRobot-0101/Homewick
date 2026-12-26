@@ -89,7 +89,8 @@ export const defaultClientFactory: LlmClientFactory = (apiKey, endpoint) => {
       ? // Nothing from the environment (ANTHROPIC_BASE_URL, ANTHROPIC_LOG…) changes where this goes or what it logs.
         // No retries here: the gateway may charge for each one. providers/cloud.ts decides when asking again is safe.
         new Anthropic({ apiKey, baseURL: endpoint.baseURL, fetch: endpoint.fetch as never, defaultHeaders: endpoint.headers, logLevel: 'off', maxRetries: 0 })
-      : new Anthropic({ apiKey });
+      : // No retries of the SDK's own: each one could be charged, and ProviderService decides (providers/index.ts).
+        new Anthropic({ apiKey, maxRetries: 0 });
     client = {
       stream(request, options) {
         const stream = sdk.beta.messages.stream(request, options);
@@ -172,7 +173,7 @@ export const isAbort = (err: unknown, signal?: AbortSignal): boolean =>
 /** A sentence a family member can act on, for any failure talking to the model. */
 export function friendlyModelError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return "I couldn't sign in to the AI service — the Anthropic API key looks wrong or has been switched off. An admin can check it in Settings → Integrations.";
+    return "I couldn't sign in to the AI service — the Anthropic API key looks wrong or has been switched off. An admin can check it in Settings → Ember AI.";
   }
   if (err instanceof Anthropic.RateLimitError) {
     return 'The AI service is busy right now (or the account has hit its limit). Give it a minute and try again.';
@@ -212,7 +213,7 @@ export async function trackHealth<T>(app: FastifyInstance, call: Promise<T>, sig
     if (!isAbort(err, signal)) {
       const status = err instanceof Anthropic.APIError ? (err.status ?? null) : null;
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-        report('error', false, 'The Anthropic API key was turned down. Check it in Settings → Integrations.', { httpStatus: status });
+        report('error', false, 'The Anthropic API key was turned down. Check it in Settings → Ember AI.', { httpStatus: status });
       } else if (err instanceof Anthropic.RateLimitError) {
         report('warning', false, 'The Anthropic account is busy or has hit its limit.', { httpStatus: status });
       } else if (err instanceof Anthropic.NotFoundError) {

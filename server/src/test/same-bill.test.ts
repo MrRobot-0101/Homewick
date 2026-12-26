@@ -65,6 +65,55 @@ describe('the same bill in two areas', () => {
     expect((await t.api<RenewalView>('GET', `/api/renewals/${home.id}`)).body.renewalDate).toBe(due);
   });
 
+  it('a renewal for one car leaves the other car’s date alone when that is the only one in Vehicles', async () => {
+    t = await createTestApp({ edition: 'plus' });
+    const a = await car('Octavia');
+    await car('Niro');
+    const niroDue = day(20);
+    const octaviaDue = day(37);
+    const insA = (await t.api<VehicleKeyDate>('POST', `/api/vehicles/${a.id}/dates`, { kind: 'insurance', dueDate: octaviaDue, cost: 400 })).body;
+    const niro = (await t.api<RenewalView>('POST', '/api/renewals', { kind: 'car-insurance', title: 'Niro insurance', renewalDate: niroDue, repeatMonths: 12, price: 300 })).body;
+    await t.api('POST', `/api/renewals/${niro.id}/renewed`, { price: 320 });
+    const kept = (await t.api<VehicleDetail>('GET', `/api/vehicles/${a.id}`)).body.keyDates.find((d) => d.id === insA.id);
+    expect(kept).toMatchObject({ dueDate: octaviaDue, cost: 400 });
+  });
+
+  it('a car’s date stays put when another renewal is nearer to it', async () => {
+    t = await createTestApp({ edition: 'plus' });
+    const a = await car('Octavia');
+    const due = day(20);
+    const carDue = day(37);
+    const ins = (await t.api<VehicleKeyDate>('POST', `/api/vehicles/${a.id}/dates`, { kind: 'insurance', dueDate: carDue, cost: 400 })).body;
+    const first = (await t.api<RenewalView>('POST', '/api/renewals', { kind: 'car-insurance', title: 'Van insurance', renewalDate: due, repeatMonths: 12, price: 300 })).body;
+    await t.api('POST', '/api/renewals', { kind: 'car-insurance', title: 'Car insurance', renewalDate: carDue, repeatMonths: 12, price: 400 });
+    await t.api('POST', `/api/renewals/${first.id}/renewed`, {});
+    const kept = (await t.api<VehicleDetail>('GET', `/api/vehicles/${a.id}`)).body.keyDates.find((d) => d.id === ins.id);
+    expect(kept).toMatchObject({ dueDate: carDue });
+  });
+
+  it('a date done in Vehicles leaves the other car’s renewal alone', async () => {
+    t = await createTestApp({ edition: 'plus' });
+    const a = await car('Octavia');
+    await car('Niro');
+    const due = day(20);
+    const mot = (await t.api<VehicleKeyDate>('POST', `/api/vehicles/${a.id}/dates`, { kind: 'mot', dueDate: due, cost: 55 })).body;
+    const niroDue = day(30);
+    const niro = (await t.api<RenewalView>('POST', '/api/renewals', { kind: 'mot', title: 'MOT — the Niro', renewalDate: niroDue, repeatMonths: 12, price: 50 })).body;
+    expect((await t.api('POST', `/api/vehicles/${a.id}/dates/${mot.id}/done`, { cost: 60 })).status).toBe(200);
+    expect((await t.api<RenewalView>('GET', `/api/renewals/${niro.id}`)).body).toMatchObject({ renewalDate: niroDue, price: 50 });
+  });
+
+  it('one car: a renewal a few days out from the car’s date still moves it on', async () => {
+    t = await createTestApp({ edition: 'plus' });
+    const a = await car('Octavia');
+    const due = day(20);
+    const ins = (await t.api<VehicleKeyDate>('POST', `/api/vehicles/${a.id}/dates`, { kind: 'insurance', dueDate: day(24), cost: 400 })).body;
+    const renewal = (await t.api<RenewalView>('POST', '/api/renewals', { kind: 'car-insurance', title: 'Car insurance', renewalDate: due, repeatMonths: 12, price: 400 })).body;
+    await t.api('POST', `/api/renewals/${renewal.id}/renewed`, {});
+    const moved = (await t.api<VehicleDetail>('GET', `/api/vehicles/${a.id}`)).body.keyDates.find((d) => d.id === ins.id);
+    expect(moved).toMatchObject({ dueDate: nextYear(due) });
+  });
+
   it('the boiler service done in Our home moves the Renewals copy on, and the other way round', async () => {
     t = await createTestApp({ edition: 'plus' });
     const due = day(17);

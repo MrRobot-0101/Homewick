@@ -10,6 +10,7 @@ import { DvlaCard } from './DvlaCard';
 import { dateLabel, describe, FINANCE_LABEL, kindInfo, money, plugsIn, rate, statusTone } from './format';
 import { BatteryMeter, LoadError, Plate } from './parts';
 import { VehicleEditor } from './VehicleEditor';
+import { readFailed } from '../../lib/api';
 
 function VehicleCard({ v }: { v: VehicleSummary }) {
   const about = describe(v);
@@ -114,7 +115,7 @@ export function ListPage() {
     >
       {query.isPending ? (
         <LoadingBlock />
-      ) : query.isError ? (
+      ) : readFailed(query) ? (
         <LoadError what="your vehicles" error={query.error} onRetry={() => void query.refetch()} />
       ) : all.length === 0 ? (
         <EmptyState
@@ -154,7 +155,7 @@ export function ListPage() {
         </>
       )}
 
-      {!query.isPending && !query.isError && (
+      {!query.isPending && !readFailed(query) && (
         <section className="veh-section">
           <SectionTitle>Set-up</SectionTitle>
           <DvlaCard />

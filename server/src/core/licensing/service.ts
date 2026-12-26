@@ -284,7 +284,9 @@ export function createEntitlements(
         // A stored licence that no longer verifies (say, its key was withdrawn): it gives nothing and is kept.
       }
     }
+    // Never on Homewick Cloud, where a household's edition comes from its Cloud licence alone.
     const transitionOpen =
+      cloud === null &&
       stateValue('existing_household_at') !== null &&
       qualifiesForTransition(stateValue('first_member_at'), cutoff) &&
       (transitionEnds === null || Date.parse(transitionEnds) / 1000 > now);
@@ -336,6 +338,8 @@ export function createEntitlements(
   let current = evaluate();
   let evaluatedAt = wallClock();
   const inGrace = (s: EntitlementState, now: number) => s.licence?.claims.edition === 'cloud' && trialNow(now) >= s.licence.claims.exp;
+  /** Whether that last working-out already saw the grace period. */
+  let sawGrace = inGrace(current, evaluatedAt);
   const signature = (s: EntitlementState) =>
     `${s.edition}|${s.licence?.claims.jti ?? ''}|${s.lapsed?.problem ?? ''}|${s.transition ? 1 : 0}|${inGrace(s, wallClock()) ? 1 : 0}`;
 
@@ -392,18 +396,25 @@ export function createEntitlements(
     syncCloudFile();
     current = evaluate();
     evaluatedAt = wallClock();
+    sawGrace = inGrace(current, evaluatedAt);
     writeCloudStatus();
     const changed = before !== signature(current);
     if (changed) for (const l of listeners) l();
     return changed;
   }
 
-  /** Worked out again when it may have changed: a trial reaching its end, or after half a minute. */
+  /**
+   * Worked out again when it may have changed: a licence reaching its end (for Cloud, the start of the grace period
+   * and then the end of it), or after half a minute.
+   */
   function fresh(): EntitlementState {
     const now = wallClock();
     const l = current.licence;
-    const trialOver = (l?.claims.edition === 'trial' || l?.claims.edition === 'cloud') && trialNow(now) >= l.claims.exp;
-    if (trialOver || now - evaluatedAt >= 30 || now < evaluatedAt) refresh();
+    const over =
+      (l?.claims.edition === 'trial' && trialNow(now) >= l.claims.exp) ||
+      (l?.claims.edition === 'cloud' && trialNow(now) >= l.claims.exp + CLOUD_GRACE_SECONDS);
+    const graceBegan = !sawGrace && inGrace(current, now);
+    if (over || graceBegan || now - evaluatedAt >= 30 || now < evaluatedAt) refresh();
     return current;
   }
 

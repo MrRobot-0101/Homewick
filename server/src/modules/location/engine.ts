@@ -176,6 +176,15 @@ export const REMINDER_COOLDOWN_MS = 6 * 60 * 60_000;
 export const LEAVE_MAX_GAP_MS = 2 * 60 * 60_000;
 const GEOCODE_HIT_TTL_MS = 90 * 24 * 60 * 60_000;
 const GEOCODE_MISS_TTL_MS = 3 * 60 * 60_000;
+/** Only the town was found: looked up again sooner than a venue that was pinned down. */
+const GEOCODE_VAGUE_TTL_MS = 24 * 60 * 60_000;
+/** A look-up that could not be completed (no internet, a slow or busy service) is tried again after this. */
+const GEOCODE_RETRY_MS = 5 * 60_000;
+const GEOCODE_CACHE_MAX = 2000;
+/** The most new places the minute job looks up in one go; the rest wait for a later minute. */
+export const LOOKUPS_PER_RUN = 5;
+/** The search answered: a match, no match, or text it never searches. Anything else is no answer at all. */
+const ANSWERED = new Set(['ok', 'no-match', 'invalid']);
 const LEAVE_SENT_KEEP_MS = 2 * 24 * 60 * 60_000;
 
 export const KIND_ICON: Record<PlaceKind, string> = { home: '🏠', school: '🏫', work: '💼', shop: '🛒', other: '📍' };
@@ -363,6 +372,8 @@ export function createLocationEngine(app: FastifyInstance) {
     deleteReminder: db.prepare('DELETE FROM place_reminders WHERE id = ?'),
 
     geocode: db.prepare('SELECT * FROM location_geocode_cache WHERE query = ?'),
+    pruneGeocode: db.prepare('DELETE FROM location_geocode_cache WHERE fetched_at < CASE WHEN found = 0 THEN ? WHEN precise = 0 THEN ? ELSE ? END'),
+    capGeocode: db.prepare('DELETE FROM location_geocode_cache WHERE query NOT IN (SELECT query FROM location_geocode_cache ORDER BY fetched_at DESC LIMIT ?)'),
     putGeocode: db.prepare(
       `INSERT INTO location_geocode_cache (query, found, name, latitude, longitude, precise, fetched_at) VALUES (@query, @found, @name, @latitude, @longitude, @precise, @fetched_at)
        ON CONFLICT(query) DO UPDATE SET found = excluded.found, name = excluded.name, latitude = excluded.latitude, longitude = excluded.longitude, precise = excluded.precise, fetched_at = excluded.fetched_at`,
@@ -944,7 +955,8 @@ export function createLocationEngine(app: FastifyInstance) {
     return {
       memberId: row.member_id,
       placeId: at?.id ?? null,
-      label: describeWhereabouts(row, at, places, app.settings.get().units),
+      // Someone who only gets the place is not told how far from it either.
+      label: describeWhereabouts(row, at, places, app.settings.get().units, withCoordinates),
       latitude: withCoordinates ? row.latitude : null,
       longitude: withCoordinates ? row.longitude : null,
       recordedAt: row.recorded_at,
@@ -1041,12 +1053,24 @@ export function createLocationEngine(app: FastifyInstance) {
 
   /* ─────────────────────────────── Travel ─────────────────────────────── */
 
+  /** Look-ups that got no full answer, held for a few minutes only so that they are soon tried again. */
+  const unsettled = new Map<string, { until: number; found: ResolvedDestination | null }>();
+
+  /** Forget place look-ups that are out of date, and never keep more than a few thousand. */
+  function pruneLookups(now = new Date()): void {
+    const before = (ttl: number) => new Date(now.getTime() - ttl).toISOString();
+    q.pruneGeocode.run(before(GEOCODE_MISS_TTL_MS), before(GEOCODE_VAGUE_TTL_MS), before(GEOCODE_HIT_TTL_MS));
+    q.capGeocode.run(GEOCODE_CACHE_MAX);
+    for (const [key, held] of unsettled) if (held.until <= now.getTime()) unsettled.delete(key);
+  }
+
   /**
    * Turn an event's free-text location into coordinates: a saved place whose
    * name matches, else the geocoder (answers — including "no idea" — are
-   * cached in our own table so the minute job does not keep asking).
+   * cached in our own table so the minute job does not keep asking). No
+   * answer at all is not kept. `budget` limits how many new places are looked up.
    */
-  async function resolveDestination(text: string, now = new Date()): Promise<ResolvedDestination | null> {
+  async function resolveDestination(text: string, now = new Date(), budget?: { left: number }): Promise<ResolvedDestination | null> {
     const key = normaliseText(text);
     if (!key) return null;
 
@@ -1054,23 +1078,37 @@ export function createLocationEngine(app: FastifyInstance) {
     if (place) return { name: place.name, latitude: place.latitude, longitude: place.longitude, placeId: place.id, radiusM: place.radiusM, precise: true };
 
     const cached = q.geocode.get(key) as GeocodeRow | undefined;
-    if (cached && now.getTime() - Date.parse(cached.fetched_at) <= (cached.found ? GEOCODE_HIT_TTL_MS : GEOCODE_MISS_TTL_MS)) {
+    const ttl = !cached?.found ? GEOCODE_MISS_TTL_MS : cached.precise ? GEOCODE_HIT_TTL_MS : GEOCODE_VAGUE_TTL_MS;
+    if (cached && now.getTime() - Date.parse(cached.fetched_at) <= ttl) {
       return cached.found && cached.latitude !== null && cached.longitude !== null
         ? { name: cached.name ?? text, latitude: cached.latitude, longitude: cached.longitude, placeId: null, radiusM: null, precise: Boolean(cached.precise) }
         : null;
     }
 
+    const held = unsettled.get(key);
+    if (held && now.getTime() < held.until) return held.found;
+
     const geocode = app.services.geocode;
     if (!geocode) return null; // not cached: the geocoder may simply not be up yet
+    if (budget) {
+      if (budget.left <= 0) return null; // not cached: looked up on a later run
+      budget.left -= 1;
+    }
 
     const settings = app.settings.get();
     const home = settings.latitude !== null && settings.longitude !== null ? { latitude: settings.latitude, longitude: settings.longitude } : null;
     let found: ResolvedDestination | null = null;
+    let unanswered = false;
     for (const candidate of geocodeCandidates(text)) {
       let results: Awaited<ReturnType<typeof geocode.search>> = [];
       try {
-        results = (await geocode.search(candidate.query)) ?? [];
+        if (geocode.lookup) {
+          const outcome = await geocode.lookup(candidate.query);
+          results = outcome.results;
+          if (!ANSWERED.has(outcome.status)) unanswered = true;
+        } else results = (await geocode.search(candidate.query)) ?? [];
       } catch (err) {
+        unanswered = true;
         app.log.warn({ err }, 'geocoding failed');
       }
       const usable = results.filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
@@ -1081,6 +1119,12 @@ export function createLocationEngine(app: FastifyInstance) {
       break;
     }
 
+    // A better match may still be there: use what was found for now, and ask again soon.
+    if (unanswered) {
+      unsettled.set(key, { until: now.getTime() + GEOCODE_RETRY_MS, found });
+      return found;
+    }
+    unsettled.delete(key);
     q.putGeocode.run({
       query: key,
       found: found ? 1 : 0,
@@ -1198,9 +1242,12 @@ export function createLocationEngine(app: FastifyInstance) {
     if (!occurrences.length) return [];
 
     const destinations = new Map<string, ResolvedDestination | null>();
-    for (const occ of occurrences) {
+    const budget = { left: LOOKUPS_PER_RUN };
+    // The family's own events first, then the soonest, so a busy subscribed calendar cannot keep them waiting.
+    const inTurn = [...occurrences].sort((a, b) => Number(a.source !== 'local') - Number(b.source !== 'local') || Date.parse(a.occurrenceStart) - Date.parse(b.occurrenceStart));
+    for (const occ of inTurn) {
       const key = destinationKey(occ.location);
-      if (!destinations.has(key)) destinations.set(key, await resolveDestination(occ.location, now));
+      if (!destinations.has(key)) destinations.set(key, await resolveDestination(occ.location, now, budget));
     }
 
     const alreadySent = new Set((q.leaveSent.all() as { key: string }[]).map((r) => r.key));
@@ -1226,6 +1273,7 @@ export function createLocationEngine(app: FastifyInstance) {
     getSettings,
     setSettings,
     prune,
+    pruneLookups,
     forgetMember,
     recordFix,
     family,

@@ -3,7 +3,7 @@ import { Clock, Dices, Shuffle, X } from 'lucide-react';
 import type { ID, IsoDate, MealSlot, PlanProposal, ProposedMeal } from '@homewick/shared';
 import { Button, IconButton, LoadingBlock, Modal, Switch, toast, toastError } from '../../ui';
 import { proposePlan, useApplyPlan } from './api';
-import { dayName, mealEmoji, minutesText, roughPounds, SLOT_LABEL, weekLabel } from './format';
+import { dayName, mealEmoji, minutesText, roughPounds, SLOT_LABEL, weekLabel, withoutMeal } from './format';
 import { CheckLabel, LABEL_CAVEAT, Warnings } from './parts';
 
 const keyOf = (m: { date: IsoDate; slot: MealSlot }) => `${m.date}|${m.slot}`;
@@ -55,16 +55,18 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
 
   const reroll = async (meal: ProposedMeal) => {
     const key = keyOf(meal);
-    const ask = (away: ID[]) =>
+    const staying = withoutMeal(meals, meal);
+    const propose = (day: ProposedMeal, keep: ProposedMeal[], away: ID[]) =>
       proposePlan({
         weekStart,
-        slots: [meal.slot],
+        slots: [day.slot],
         replace,
         seed: seed.current,
-        only: [{ date: meal.date, slot: meal.slot }],
-        keep: meals.filter((m) => keyOf(m) !== key).map(({ date, slot, recipeId, title, servings, leftoverOf }) => ({ date, slot, recipeId, title, servings, leftoverOf })),
+        only: [{ date: day.date, slot: day.slot }],
+        keep: keep.map(({ date, slot, recipeId, title, servings, leftoverOf }) => ({ date, slot, recipeId, title, servings, leftoverOf })),
         excludeRecipeIds: away,
       });
+    const ask = (away: ID[]) => propose(meal, staying, away);
     const current = meal.recipeId ? [meal.recipeId] : [];
     let away = [...(rejected.current.get(key) ?? []), ...current];
     setBusy(key);
@@ -78,8 +80,17 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
       }
       rejected.current.set(key, away);
       const fresh = next.meals[0];
-      if (!fresh) toast(`Nothing else in your recipes suits ${dayName(meal.date)} without repeating a meal`, 'info');
-      else setMeals((list) => list.map((m) => (keyOf(m) === key ? fresh : m)));
+      if (!fresh) {
+        toast(`Nothing else in your recipes suits ${dayName(meal.date)} without repeating a meal`, 'info');
+        return;
+      }
+      const chosen = [fresh];
+      // Its leftovers night has nothing to be leftovers of now: suggest something for that day too.
+      for (const left of meals.filter((m) => meal.recipeId && m.leftoverOf === meal.recipeId)) {
+        const other = await propose(left, [...staying, ...chosen], current);
+        if (other.meals[0]) chosen.push(other.meals[0]);
+      }
+      setMeals([...staying, ...chosen].sort((a, b) => a.date.localeCompare(b.date) || slots.indexOf(a.slot) - slots.indexOf(b.slot)));
     } catch (err) {
       toastError(err);
     } finally {
@@ -176,7 +187,7 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
                   <IconButton label={`Suggest something else for ${dayName(m.date)}`} variant="solid" disabled={busy !== null} onClick={() => reroll(m)}>
                     <Dices size={20} />
                   </IconButton>
-                  <IconButton label={`Leave ${dayName(m.date)} out`} disabled={busy !== null} onClick={() => setMeals((current) => current.filter((x) => keyOf(x) !== keyOf(m)))}>
+                  <IconButton label={`Leave ${dayName(m.date)} out`} disabled={busy !== null} onClick={() => setMeals((current) => withoutMeal(current, m))}>
                     <X size={18} />
                   </IconButton>
                 </div>

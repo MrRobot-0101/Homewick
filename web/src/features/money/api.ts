@@ -36,6 +36,7 @@ import type {
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { pathId } from '../../lib/apiPath';
+import { toast, toastError } from '../../ui';
 
 /*
  * Every key starts with the 'money' topic so realtime invalidation reaches it. Money's figures all
@@ -57,6 +58,12 @@ function useGet<T>(key: readonly unknown[], path: string, enabled = true) {
 function useChange<I, O>(fn: (input: I) => Promise<O>, alsoRenewals = false) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSettled: () => refresh(qc, alsoRenewals) });
+}
+
+/** A delete whose page is left at once: the message is said here, as the page's own callbacks are dropped with it. */
+function useRemove<I>(fn: (input: I) => Promise<unknown>, alsoRenewals = false) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => toast('Deleted'), onError: toastError, onSettled: () => refresh(qc, alsoRenewals) });
 }
 
 /* ───────── Reading ───────── */
@@ -109,7 +116,7 @@ export const useSavePayment = () =>
       id ? api.patch<RegularPayment>(`/api/money/payments/${enc(id)}`, input) : api.post<RegularPayment>('/api/money/payments', input),
     true,
   );
-export const useDeletePayment = () => useChange((id: ID) => api.delete(`/api/money/payments/${enc(id)}`), true);
+export const useDeletePayment = () => useRemove((id: ID) => api.delete(`/api/money/payments/${enc(id)}`), true);
 
 export const useSavePrefs = () => useChange(({ ref, input }: { ref: string; input: MoneyCommitmentPrefsInput }) => api.put<MoneyCommitment>(`/api/money/commitments/prefs${qs({ ref })}`, input));
 export const useUndoMerge = () => useChange((id: string) => api.post<MoneyMergeEntry>(`/api/money/merges/${enc(id)}/undo`));
@@ -129,7 +136,7 @@ export const useSaveGoal = () =>
   useChange(({ id, input }: { id?: ID; input: SavingsGoalInput | Partial<SavingsGoalInput> }) =>
     id ? api.patch<SavingsGoalDetail>(`/api/money/goals/${enc(id)}`, input) : api.post<SavingsGoalDetail>('/api/money/goals', input),
   );
-export const useDeleteGoal = () => useChange((id: ID) => api.delete(`/api/money/goals/${enc(id)}`));
+export const useDeleteGoal = () => useRemove((id: ID) => api.delete(`/api/money/goals/${enc(id)}`));
 export const useAddContribution = () =>
   useChange(({ goalId, input }: { goalId: ID; input: SavingsGoalContributionInput }) => api.post<SavingsGoalDetail>(`/api/money/goals/${enc(goalId)}/contributions`, input));
 export const useDeleteContribution = () =>

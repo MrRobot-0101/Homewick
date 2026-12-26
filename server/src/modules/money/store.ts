@@ -215,6 +215,57 @@ export const moneyMigrations: Migration[] = [
       CREATE INDEX money_merge_log_by_ref ON money_merge_log (ref, at);
     `,
   },
+  {
+    // The first pay day of pay that has not begun yet (nothing comes in before it).
+    id: 'money-004-income-starts',
+    sql: 'ALTER TABLE money_incomes ADD COLUMN starts_on TEXT;',
+  },
+  {
+    // A present budget's own line is named after its budget ("…:m-<member id>", "…:o"). Links and choices stored under
+    // numbered names ("…:m0", "…:o1") move to these. The numbers run over the budgets as stored: the grown-ups' own
+    // by member id, then the overall one. Needs the Occasions tables, which come first.
+    id: 'money-005-present-budget-names',
+    sql: `
+      CREATE TEMP TABLE money_budget_names AS
+        WITH own AS (
+          SELECT b.occasion_id || ':' || b.year AS line, b.recipient_id AS member_id,
+                 ROW_NUMBER() OVER (PARTITION BY b.occasion_id, b.year ORDER BY b.recipient_id) - 1 AS n
+          FROM occasions_budgets b JOIN members m ON m.id = b.recipient_id
+          WHERE b.recipient_type = 'member' AND m.role <> 'child'
+        )
+        SELECT 'budget:' || line || ':m' || n AS was, 'budget:' || line || ':m-' || member_id AS name FROM own
+        UNION ALL
+        SELECT 'budget:' || b.occasion_id || ':' || b.year || ':o' || (SELECT COUNT(*) FROM own WHERE own.line = b.occasion_id || ':' || b.year),
+               'budget:' || b.occasion_id || ':' || b.year || ':o'
+        FROM occasions_budgets b WHERE b.recipient_type = 'overall';
+
+      UPDATE money_payments SET linked_id = (SELECT name FROM money_budget_names WHERE was = linked_id)
+        WHERE linked_module = 'occasions' AND linked_id IN (SELECT was FROM money_budget_names);
+      UPDATE OR IGNORE money_cost_prefs SET ref = (SELECT 'occasions:' || name FROM money_budget_names WHERE 'occasions:' || was = ref)
+        WHERE ref IN (SELECT 'occasions:' || was FROM money_budget_names);
+      UPDATE money_cost_prefs SET same_as = (SELECT 'occasions:' || name FROM money_budget_names WHERE 'occasions:' || was = same_as)
+        WHERE same_as IN (SELECT 'occasions:' || was FROM money_budget_names);
+      UPDATE money_merge_log SET ref = (SELECT 'occasions:' || name FROM money_budget_names WHERE 'occasions:' || was = ref)
+        WHERE ref IN (SELECT 'occasions:' || was FROM money_budget_names);
+      UPDATE money_merge_log SET other_ref = (SELECT 'occasions:' || name FROM money_budget_names WHERE 'occasions:' || was = other_ref)
+        WHERE other_ref IN (SELECT 'occasions:' || was FROM money_budget_names);
+      UPDATE money_merge_log SET before_same_as = (SELECT 'occasions:' || name FROM money_budget_names WHERE 'occasions:' || was = before_same_as)
+        WHERE before_same_as IN (SELECT 'occasions:' || was FROM money_budget_names);
+
+      DROP TABLE money_budget_names;
+    `,
+  },
+  {
+    // The day a first date was given, which "not started yet" is judged from. For rows already there, the
+    // day they were last saved (pay has only the day it was added).
+    id: 'money-006-start-noted',
+    sql: `
+      ALTER TABLE money_payments ADD COLUMN start_noted TEXT;
+      ALTER TABLE money_incomes ADD COLUMN start_noted TEXT;
+      UPDATE money_payments SET start_noted = substr(updated_at, 1, 10) WHERE starts_on IS NOT NULL;
+      UPDATE money_incomes SET start_noted = substr(created_at, 1, 10) WHERE starts_on IS NOT NULL;
+    `,
+  },
 ];
 
 /* ───────────────────────────────── Row shapes ──────────────────────────────── */
@@ -240,6 +291,8 @@ export interface IncomeRow {
   notes: string;
   archived: number;
   created_at: string;
+  starts_on: string | null;
+  start_noted: string | null;
 }
 export interface PaymentRow {
   id: string;
@@ -266,6 +319,7 @@ export interface PaymentRow {
   created_at: string;
   updated_at: string;
   starts_on: string | null;
+  start_noted: string | null;
 }
 export interface PriceChangeRow {
   id: string;

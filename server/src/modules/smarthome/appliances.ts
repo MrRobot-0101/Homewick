@@ -29,6 +29,8 @@ export interface CycleState {
   phase: CyclePhase;
   /** When the current phase's clock started (ms): the candidate start, or the moment power dropped. */
   since: number;
+  /** While 'starting' or 'pausing': when the power was last known (ms). */
+  seenAt?: number;
   /** Start of the current/last cycle (ms). */
   startedAt: number | null;
   /** End of the last cycle (ms); cleared when a new one is under way, the door opens, or it gets old. */
@@ -37,6 +39,9 @@ export interface CycleState {
   cycleId: string | null;
   nudged: boolean;
 }
+
+/** With no reading for this long (plug offline, a restart), nobody knows what the machine did meanwhile. */
+export const READING_GAP_MS = 90_000;
 
 export type CycleEvent = { type: 'started' | 'finished' | 'nudge'; cycleId: string; at: number };
 
@@ -145,8 +150,20 @@ export function tickCycle(state: CycleState, cfg: CycleTiming, now: number): Cyc
   return events;
 }
 
+/** Note that the power is known now; only a start or a pause being timed needs to remember it. */
+export function seenPower(state: CycleState, now: number): void {
+  if (state.phase === 'starting' || state.phase === 'pausing') state.seenAt = now;
+  else delete state.seenAt;
+}
+
 /** A new power reading (watts). Mutates `state`; returns what it caused. */
 export function observePower(state: CycleState, cfg: CycleTiming, watts: number, now: number): CycleEvent[] {
+  // After a gap the new level is looked at first: busy again means the pause was not the end, and
+  // quiet again means the start was not one.
+  if (state.seenAt !== undefined && now - state.seenAt > READING_GAP_MS) {
+    if (state.phase === 'pausing' && watts >= cfg.stopWatts) state.phase = 'running';
+    else if (state.phase === 'starting' && watts < cfg.startWatts) state.phase = state.finishedAt !== null ? 'finished' : 'idle';
+  }
   // Time has passed at the previous level; settle that first.
   const events = tickCycle(state, cfg, now);
   switch (state.phase) {
@@ -172,6 +189,7 @@ export function observePower(state: CycleState, cfg: CycleTiming, watts: number,
   }
   // A zero-minute hold completes on the reading itself.
   events.push(...tickCycle(state, cfg, now));
+  seenPower(state, now);
   return events;
 }
 

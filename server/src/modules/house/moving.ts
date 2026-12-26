@@ -718,6 +718,20 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     if (dates.offerDate && dates.exchangeDate && dates.exchangeDate < dates.offerDate) throw badRequest('exchangeDate: exchange cannot be before the offer was accepted');
   };
 
+  /**
+   * Change moving day, from either place it can be changed. Quote comparisons for this move were dated by moving
+   * day, so they follow it, and planned spending in Money goes with them. A date someone set by hand is left alone.
+   * Call inside a transaction. True when a comparison moved.
+   */
+  function setMovingDay(row: MoveRow, next: IsoDate | null): boolean {
+    if (next === row.moving_day) return false;
+    updateRow(db, 'house_moves', row.id, { moving_day: next });
+    return db.prepare('UPDATE house_projects SET target_date = ? WHERE move_id = ? AND target_date IS ?').run(next, row.id, row.moving_day).changes > 0;
+  }
+
+  const logMovingDay = (req: FastifyRequest, row: MoveRow, next: IsoDate | null) =>
+    logActivity(ctx, req, { action: 'updated', recordType: 'house.move', recordId: row.id, summary: 'changed moving day', changes: [{ field: 'Moving day', from: row.moving_day, to: next }], url: '/house/moving' });
+
   function insertPlan(moveId: string, kind: MoveKind): void {
     const at = nowIso();
     planFor(kind).forEach((t, i) => {
@@ -788,25 +802,22 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
       movingDay: patch.movingDay === undefined ? row.moving_day : patch.movingDay,
     };
     checkDates(next);
-    const cols: Record<string, string | number | null> = { offer_date: next.offerDate, exchange_date: next.exchangeDate, moving_day: next.movingDay };
+    const cols: Record<string, string | number | null> = { offer_date: next.offerDate, exchange_date: next.exchangeDate };
     if (patch.newAddress !== undefined) cols.new_address = patch.newAddress;
     if (patch.notes !== undefined) cols.notes = patch.notes;
     if (patch.shareWithFamily !== undefined) cols.share_with_family = patch.shareWithFamily ? 1 : 0;
     if (patch.active !== undefined) cols.status = patch.active ? 'active' : 'paused';
-    db.transaction(() => {
+    const spendingMoved = db.transaction(() => {
       updateRow(db, 'house_moves', row.id, cols);
-      // Quote comparisons for this move were dated by moving day: they follow it when it moves (planned spending
-      // in Money goes with them). A date someone set by hand is left alone.
-      if (next.movingDay !== row.moving_day) {
-        db.prepare('UPDATE house_projects SET target_date = ? WHERE move_id = ? AND target_date IS ?').run(next.movingDay, row.id, row.moving_day);
-      }
+      return setMovingDay(row, next.movingDay);
     })();
     if (patch.active !== undefined && (row.status === 'active') !== patch.active) {
       logActivity(ctx, req, { action: 'updated', recordType: 'house.move', recordId: row.id, summary: patch.active ? 'switched moving house mode back on' : 'switched moving house mode off for now', url: '/house/moving' });
-    } else if (patch.movingDay !== undefined && patch.movingDay !== row.moving_day) {
-      logActivity(ctx, req, { action: 'updated', recordType: 'house.move', recordId: row.id, summary: 'changed moving day', changes: [{ field: 'Moving day', from: row.moving_day, to: patch.movingDay }], url: '/house/moving' });
+    } else if (next.movingDay !== row.moving_day) {
+      logMovingDay(req, row, next.movingDay);
     }
     changed();
+    if (spendingMoved) ctx.costsChanged();
     return one(row.id);
   });
 
@@ -891,7 +902,7 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     return one(row.id);
   });
 
-  function patchStep(moveId: string, stepId: string, patch: z.infer<typeof stepPatch>): MoveView {
+  function patchStep(req: FastifyRequest, moveId: string, stepId: string, patch: z.infer<typeof stepPatch>): MoveView {
     const row = openRow(moveId);
     const step = q.step.get(stepId, row.id) as StepRow | undefined;
     if (!step) throw notFound('No such step');
@@ -900,14 +911,19 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     if (patch.notes !== undefined) cols.notes = patch.notes;
     if (patch.family !== undefined) cols.family = patch.family ? 1 : 0;
     if (patch.remindDaysBefore !== undefined) cols.remind_days = JSON.stringify(tidyReminders(patch.remindDaysBefore));
-    db.transaction(() => {
+    let movingDay = row.moving_day;
+    const spendingMoved = db.transaction(() => {
+      let moved = false;
       if (patch.dueDate !== undefined) {
         // The exchange and moving-day steps are the move's own dates: moving them moves the plan.
         const anchorField = step.step_key === 'moving-day' ? 'moving_day' : step.step_key === 'exchange' ? 'exchange_date' : null;
         if (anchorField && step.custom === 0) {
           const next = { offerDate: row.offer_date, exchangeDate: row.exchange_date, movingDay: row.moving_day, [anchorField === 'moving_day' ? 'movingDay' : 'exchangeDate']: patch.dueDate };
           checkDates(next);
-          updateRow(db, 'house_moves', row.id, { [anchorField]: patch.dueDate });
+          if (anchorField === 'moving_day') {
+            movingDay = patch.dueDate;
+            moved = setMovingDay(row, patch.dueDate);
+          } else updateRow(db, 'house_moves', row.id, { exchange_date: patch.dueDate });
         } else if (patch.dueDate === null && step.custom === 0) {
           cols.date_fixed = 0;
           cols.due_date = null;
@@ -921,12 +937,15 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
         else cols.done_at = patch.done ? nowIso() : null;
       }
       updateRow(db, 'house_move_steps', step.id, cols);
+      return moved;
     })();
+    if (movingDay !== row.moving_day) logMovingDay(req, row, movingDay);
     changed();
+    if (spendingMoved) ctx.costsChanged();
     return one(row.id);
   }
 
-  app.patch('/api/house/moving/:id/steps/:stepId', ADULT, async (req): Promise<MoveView> => patchStep(idParam(req), idParam(req, 'stepId'), parse(stepPatch, req.body)));
+  app.patch('/api/house/moving/:id/steps/:stepId', ADULT, async (req): Promise<MoveView> => patchStep(req, idParam(req), idParam(req, 'stepId'), parse(stepPatch, req.body)));
 
   /** A step that is not done, is due within a month, and still has the date the reminder was about. */
   const tapStep = (item: AgendaItem): StepRow | null => {
@@ -946,7 +965,7 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
       const step = tapStep(item);
       if (!step) throw notFound('That is no longer waiting');
       // The same code as ticking it in the app. Ticking twice leaves it ticked, and a date that has since moved is not this one.
-      return patchStep(step.move_id, step.id, { done: true });
+      return patchStep(req, step.move_id, step.id, { done: true });
     },
   };
 

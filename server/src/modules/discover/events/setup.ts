@@ -24,6 +24,11 @@ export function localEventsOf(app: FastifyInstance): LocalEvents | undefined {
 export function setupLocalEvents(app: FastifyInstance): LocalEvents {
   const service = createEventService(app);
   const ingest = createEventIngest({ store: service.store, timezone: service.tz });
+  try {
+    ingest.splitPerformances();
+  } catch (err) {
+    app.log.warn({ err }, 'could not separate the performances stored as one event');
+  }
   const routes = registerEventRoutes(app, service);
   const api: LocalEvents = {
     service,
@@ -32,6 +37,7 @@ export function setupLocalEvents(app: FastifyInstance): LocalEvents {
     attach(runner) {
       // A collection can be thousands of listings: taken in batches, so the server goes on answering meanwhile.
       runner.setIngest('events', (items, meta) => ingest.ingestInBatches(items as SourcedEvent[], meta), (sourceId) => service.store.countStoredForSource(sourceId, service.today()));
+      runner.setRemover('events', (sourceId, keep) => ingest.removeListings(sourceId, keep));
       runner.afterRuns((outcomes) => {
         // Expired clean-up: events that finished before yesterday go (with their listings and marks).
         const removed = ingest.cleanUp(service.today());

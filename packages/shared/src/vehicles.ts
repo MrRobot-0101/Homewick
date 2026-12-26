@@ -309,6 +309,8 @@ export interface VehicleKeyDate {
   effectiveDate: IsoDate | null;
   daysLeft: number | null;
   status: 'overdue' | 'due-soon' | 'ok' | 'unknown';
+  /** Only in the answer to "done": the mileage did not fit the mileage log, so it was not added there. */
+  readingNotLogged?: boolean;
 }
 
 export type VehicleKeyDateInput = Partial<
@@ -316,6 +318,8 @@ export type VehicleKeyDateInput = Partial<
 > & { kind: VehicleKeyDateKind };
 
 export interface VehicleKeyDateDoneInput {
+  /** The person has been asked "is this right?" about the mileage (422 `check_reading`) and said yes. */
+  confirmed?: boolean;
   /**
    * The due date shown when "done" was tapped. When it no longer matches (someone else marked it
    * done first) the server answers 409 `already_done` and changes nothing. Leave out to skip the check.
@@ -345,8 +349,14 @@ export interface VehicleServiceEntry {
   work: string;
   cost: number | null;
   createdAt: IsoDateTime;
+  /** Only in the answer to a save: the mileage did not fit the mileage log, so it was not added there. */
+  readingNotLogged?: boolean;
 }
-export type VehicleServiceInput = Partial<Pick<VehicleServiceEntry, 'miles' | 'garage' | 'work' | 'cost'>> & { date: IsoDate };
+export type VehicleServiceInput = Partial<Pick<VehicleServiceEntry, 'miles' | 'garage' | 'work' | 'cost'>> & {
+  date: IsoDate;
+  /** The person has been asked "is this right?" about the mileage (409 `check_reading`) and said yes. */
+  confirmed?: boolean;
+};
 
 /* ────────────────────────────────── Mileage ────────────────────────────────── */
 
@@ -809,4 +819,6 @@ export interface VehicleDetail extends Omit<VehicleSummary, 'finance' | 'mileage
   /** What was actually spent in the last 12 months, from the logs. */
   spending: VehicleActualSpending;
   mot: VehicleMotInfo;
+  /** Only in the reply to a DVLA check: what was cleared, in words, because the new registration is another car. */
+  dvlaCleared?: string;
 }

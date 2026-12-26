@@ -16,8 +16,9 @@ function useSummary<T>(key: readonly [string, string], path: string, options: { 
   return useQuery({ queryKey: key, queryFn: () => api.get<T>(path), retry: false, staleTime: MIN, refetchInterval: options.refetchMs, enabled: options.enabled ?? true }).data;
 }
 
-export const useMealsToday = (enabled = true) => useSummary<MealsToday>(['meals', 'today'], '/api/meals/today', { enabled });
-export const useNextTrip = () => useSummary<TripNextView>(['trips', 'next'], '/api/trips/next');
+/** "Tonight" and the countdown move with the calendar, which nothing announces: asked again every few minutes. */
+export const useMealsToday = (enabled = true) => useSummary<MealsToday>(['meals', 'today'], '/api/meals/today', { enabled, refetchMs: 5 * MIN });
+export const useNextTrip = () => useSummary<TripNextView>(['trips', 'next'], '/api/trips/next', { refetchMs: 5 * MIN });
 export const useMoneySummary = () => useSummary<MoneySummary>(['money', 'summary'], '/api/money/summary');
 export const useHouseSummary = () => useSummary<HouseSummary>(['house', 'summary'], '/api/house/summary');
 /** Battery levels move on their own, so this one is asked again every few minutes. */

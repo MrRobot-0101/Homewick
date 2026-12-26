@@ -8,6 +8,9 @@ import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+/** Home Assistant's commands are tiny: a connection sending anything near this is dropped. */
+const MAX_MESSAGE_BYTES = 64 * 1024;
+const MAX_FRAGMENTS = 100;
 
 export interface WsConnection {
   send(text: string): void;
@@ -49,6 +52,7 @@ export function acceptWebSocket(req: http.IncomingMessage, socket: Duplex): WsCo
 
   let buffer = Buffer.alloc(0);
   let fragments: Buffer[] = [];
+  let fragmentBytes = 0;
   let open = true;
 
   const conn: WsConnection = {
@@ -86,6 +90,13 @@ export function acceptWebSocket(req: http.IncomingMessage, socket: Duplex): WsCo
         len = Number(buffer.readBigUInt64BE(2));
         offset = 10;
       }
+      // Refused from the declared length, before any of it is held.
+      if (len + fragmentBytes > MAX_MESSAGE_BYTES || fragments.length >= MAX_FRAGMENTS) {
+        buffer = Buffer.alloc(0);
+        fragments = [];
+        conn.destroy();
+        return;
+      }
       const maskAt = offset;
       if (masked) offset += 4;
       if (buffer.length < offset + len) return;
@@ -103,9 +114,11 @@ export function acceptWebSocket(req: http.IncomingMessage, socket: Duplex): WsCo
       }
       if (opcode === 0x1 || opcode === 0x0) {
         fragments.push(payload);
+        fragmentBytes += payload.length;
         if (fin) {
           const text = Buffer.concat(fragments).toString('utf8');
           fragments = [];
+          fragmentBytes = 0;
           conn.onText?.(text);
         }
       }

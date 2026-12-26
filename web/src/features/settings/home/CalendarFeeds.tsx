@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { CalendarFeed, CalendarFeedInput, Category, ID } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import { api, readFailed } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useCategories } from '../../../lib/hooks';
 import { AvatarStack, Button, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Select, TextInput, confirmDialog, toast, toastError } from '../../../ui';
@@ -118,7 +118,7 @@ export function CalendarFeeds() {
         <Panel>
           <LoadingBlock label="Loading calendars…" />
         </Panel>
-      ) : q.isError ? (
+      ) : readFailed(q) ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} what="subscribed calendars" />
       ) : feeds.length === 0 ? (
         <Panel>

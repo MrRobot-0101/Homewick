@@ -55,6 +55,7 @@ import type { Migration } from '../../../core/types.js';
 import { addDays, badRequest, httpError, localDate, notFound, parse, zonedToUtc } from '../../../core/util.js';
 import type { BinsInternals } from '../bins.js';
 import { queryString, reportHealth, safeTimezone } from '../common.js';
+import { createRateLimiter } from '../geocode.js';
 import { builtinCouncils } from './builtin/index.js';
 import { createHelper, type Helper } from './helper.js';
 import { identifyCouncil } from './identify.js';
@@ -119,6 +120,9 @@ export const NIGHTLY_WINDOW_MS = 3 * HOUR;
 export const ALERT_AFTER_FAILED_DAYS = 3;
 /** Pause between two checks, or two address searches, from the set-up screen. */
 export const CHECK_COOLDOWN_MS = 3_000;
+export const IDENTIFY_PER_MINUTE = 10;
+export const REFRESH_PER_MINUTE = 5;
+export const SAVE_PER_MINUTE = 5;
 /** A successful check is reused by a save that follows within this long, so the council is not asked twice. */
 const CHECK_REUSE_MS = 10 * MINUTE;
 
@@ -437,17 +441,31 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
 
   /** The set-up screen's buttons: one request at a time, with a short pause between two of the same kind. */
   const interactive = { busy: false, last: { check: 0, addresses: 0 } };
-  async function guarded<T>(kind: 'check' | 'addresses', fn: () => Promise<T>): Promise<T> {
+  async function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
     if (interactive.busy) throw httpError(429, 'busy', 'Homewick is still asking the council. Give it a moment.');
-    if (state.now().getTime() - interactive.last[kind] < CHECK_COOLDOWN_MS) throw httpError(429, 'slow_down', 'Give it a few seconds, then try again.');
     interactive.busy = true;
     try {
       return await fn();
     } finally {
       interactive.busy = false;
-      interactive.last[kind] = state.now().getTime();
     }
   }
+  async function guarded<T>(kind: 'check' | 'addresses', fn: () => Promise<T>): Promise<T> {
+    if (!interactive.busy && state.now().getTime() - interactive.last[kind] < CHECK_COOLDOWN_MS) throw httpError(429, 'slow_down', 'Give it a few seconds, then try again.');
+    return oneAtATime(async () => {
+      try {
+        return await fn();
+      } finally {
+        interactive.last[kind] = state.now().getTime();
+      }
+    });
+  }
+
+  /** Room for a few presses in a row, not for a stream of them: each one goes out to a council or the postcode service. */
+  const allowIdentify = createRateLimiter(IDENTIFY_PER_MINUTE, MINUTE);
+  const allowRefresh = createRateLimiter(REFRESH_PER_MINUTE, MINUTE);
+  const allowSave = createRateLimiter(SAVE_PER_MINUTE, MINUTE);
+  const slowDown = () => httpError(429, 'slow_down', 'Give it a minute, then try again.');
 
   /** The last successful check, so that Save straight after Check does not ask the council again. */
   let lastCheck: { key: string; collections: CouncilCollection[]; at: number; memberId: ID | null } | null = null;
@@ -709,6 +727,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     const input = parse(identifySchema, req.body);
     const postcode = normalisePostcode(oneLine(input.postcode));
     if (!postcode) throw badRequest("postcode: that doesn't look like a UK postcode");
+    if (!allowIdentify(req.ip)) throw slowDown();
     const names = new Map([...(await councils()).values()].map((c) => [c.info.id, c.info.name]));
     return identifyCouncil(postcode, { fetch: state.fetch, permits: (id) => app.providers.permits(id), userAgent: () => app.providers.userAgent(), names });
   });
@@ -747,13 +766,16 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
       collections = collectionsOf(before);
       fresh = false;
     } else {
-      try {
-        if (c.info.provider === 'helper' && !(await probe()).available) throw missingHelper();
-        collections = await lookup(c, details);
-      } catch (err) {
-        const f = failure(err, c.info.name);
-        throw httpError(502, `council_${f.reason}`, `${f.message} Nothing has been saved.`);
-      }
+      collections = await oneAtATime(async () => {
+        if (!allowSave('household')) throw slowDown();
+        try {
+          if (c.info.provider === 'helper' && !(await probe()).available) throw missingHelper();
+          return await lookup(c, details);
+        } catch (err) {
+          const f = failure(err, c.info.name);
+          throw httpError(502, `council_${f.reason}`, `${f.message} Nothing has been saved.`);
+        }
+      });
     }
     const day = today();
     collections = collections.filter((x) => x.date >= day);
@@ -829,6 +851,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
 
   app.post('/api/bins/council/refresh', { config: { adult: true } }, async (req): Promise<CouncilStatusPlus> => {
     if (!row()) throw notFound('Bin days are not connected to a council');
+    if (!allowRefresh('household')) throw slowDown();
     await refresh();
     return status(req.auth!.role);
   });

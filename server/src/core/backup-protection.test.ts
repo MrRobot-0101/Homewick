@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, TEST_PIN } from '../test/helpers.js';
 import { backupControl, scanBackups, verifyBackup } from './backup.js';
-import { DamagedFile, decryptFile, encryptFile, newProtection, PROTECTION_KEY, readProtectedHeader, readProtection, saveProtection, unlock } from './backup-protection.js';
+import { DamagedFile, decryptFile, decryptTo, encryptFile, newProtection, PROTECTION_KEY, readProtectedHeader, readProtection, saveProtection, unlock } from './backup-protection.js';
 import { restoreFiles, RestoreRefused } from './restore-files.js';
 import { VERSION_KEY } from './upgrade.js';
 
@@ -162,6 +162,29 @@ describe('encrypted files', () => {
     const { bytes, grew } = JSON.parse(r.stdout) as { bytes: number; grew: number };
     expect(bytes).toBe(96 * 1024 * 1024);
     expect(grew).toBeLessThan(64 * 1024 * 1024);
+  });
+});
+
+describe('the permissions of a decrypted file', () => {
+  it('are those of the encrypted one, within the umask, and always let its owner write it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-mode-'));
+    const before = process.umask(0o027);
+    try {
+      const k = { id: 'mode', key: crypto.randomBytes(32) };
+      const [plain, sealed] = [path.join(dir, 'plain'), path.join(dir, 'sealed')];
+      fs.writeFileSync(plain, 'the database');
+      await encryptFile(k, plain, sealed, 'homewick.db');
+      // A share or a USB disk may say anyone can read and write every file.
+      for (const [given, wanted] of [[0o777, 0o640], [0o400, 0o600]] as const) {
+        fs.chmodSync(sealed, given);
+        const out = path.join(dir, `out-${given}`);
+        await decryptTo(k, sealed, out, 'homewick.db', true);
+        expect(fs.statSync(out).mode & 0o777, given.toString(8)).toBe(wanted);
+      }
+    } finally {
+      process.umask(before);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -495,6 +518,20 @@ describe('restoring a protected backup', () => {
 
     await change((ctl) => ctl.unprotect());
     expect((await restore(path.join(h.backupDir, name))).warnings).toEqual([EARLIER_PASSPHRASE]);
+  });
+
+  it('says so when the backup brings a different key under the id of the one in use', async () => {
+    const h = await household();
+    await h.ctl.protect(PASSPHRASE);
+    await stop(h.app);
+    const copy = path.join(tmp(), 'copy');
+    fs.cpSync(h.dataDir, copy, { recursive: true });
+    const db = new Database(path.join(copy, 'homewick.db'));
+    const mine = readProtection(db)!;
+    saveProtection(db, { ...mine, key: Buffer.alloc(mine.key.length, 7) });
+    db.close();
+    const done = await restoreFiles({ source: copy, dataDir: h.dataDir });
+    expect(done.warnings).toEqual([EARLIER_PASSPHRASE]);
   });
 
   it('from the command line, reads the passphrase from what is piped in and never repeats it', async () => {

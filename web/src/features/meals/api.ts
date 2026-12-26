@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   ApplyPlanInput,
   ApplyPlanResult,
@@ -60,7 +60,25 @@ function useMealsMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResul
 /* ───────── Settings & preferences ───────── */
 
 export const useMealSettings = () => useQuery({ queryKey: ['meals', 'settings'], queryFn: () => api.get<MealSettings>('/api/meals/settings') });
-export const useSaveMealSettings = () => useMealsMutation((patch: Partial<MealSettings>) => api.put<MealSettings>('/api/meals/settings', patch));
+/**
+ * Saving how the family plans, one change after another. Each change shows at once, so the next one is made from
+ * it: two switches pressed quickly are both kept.
+ */
+export function mealSettingsSave(qc: QueryClient) {
+  const mutationKey = ['meals', 'save-settings'];
+  return {
+    mutationKey,
+    scope: { id: 'meal-settings' },
+    mutationFn: (patch: Partial<MealSettings>) => api.put<MealSettings>('/api/meals/settings', patch),
+    onMutate: async (patch: Partial<MealSettings>) => {
+      await qc.cancelQueries({ queryKey: ['meals', 'settings'] });
+      qc.setQueryData<MealSettings>(['meals', 'settings'], (old) => old && { ...old, ...patch });
+    },
+    // Read it all again after the last one only: an earlier answer would not have the later changes in it.
+    onSettled: () => (qc.isMutating({ mutationKey }) > 1 ? undefined : qc.invalidateQueries({ queryKey: ALL })),
+  };
+}
+export const useSaveMealSettings = () => useMutation(mealSettingsSave(useQueryClient()));
 
 export const useFoodPrefs = (enabled = true) => useQuery({ queryKey: ['meals', 'preferences'], queryFn: () => api.get<MemberFoodPrefs[]>('/api/meals/preferences'), enabled });
 export const useSaveFoodPrefs = () => useMealsMutation(({ memberId, input }: { memberId: ID; input: FoodPrefsInput }) => api.put<MemberFoodPrefs>(`/api/meals/preferences/${enc(memberId)}`, input));

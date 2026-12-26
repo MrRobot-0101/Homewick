@@ -4,7 +4,7 @@ import sharp, { type Metadata } from 'sharp';
 import { zonedToUtc } from '../../core/util.js';
 import { looksLikeImage } from '../attachments/inspect.js';
 import { isJpegData, pngExif, tiffForReader } from '../attachments/location.js';
-import { overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from './limits.js';
+import { heldWhole, overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from './limits.js';
 
 /** Longest edge of the display rendition. */
 export const DISPLAY_MAX = 1920;
@@ -186,18 +186,24 @@ export async function importImage(src: string, dest: { thumb: string; display: s
 
   const thumb = thumbSize(width, height);
   try {
-    const [display] = await Promise.all([
+    const makeDisplay = () =>
       open()
         .rotate()
         .resize({ width: DISPLAY_MAX, height: DISPLAY_MAX, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 84, effort: 4 })
-        .toFile(dest.display),
+        .toFile(dest.display);
+    const makeThumb = () =>
       open()
         .rotate()
         .resize({ width: thumb.width, height: thumb.height, fit: 'fill' })
         .webp({ quality: 78, effort: 4 })
-        .toFile(dest.thumb),
-    ]);
+        .toFile(dest.thumb);
+    // A picture that is held whole while it is opened is opened once at a time, not twice over.
+    let display;
+    if (heldWhole(meta)) {
+      display = await makeDisplay();
+      await makeThumb();
+    } else [display] = await Promise.all([makeDisplay(), makeThumb()]);
     // Trust the pixels we actually decoded over the header if they disagree
     // about which way up the photo is (e.g. HEIF transforms applied by the decoder).
     if (display.width !== display.height && display.width > display.height !== (width > height)) [width, height] = [height, width];

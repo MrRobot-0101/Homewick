@@ -93,6 +93,9 @@ function memoryIO(queue: OutboxEntry[], send: (e: OutboxEntry) => Promise<SendRe
     async save(e) {
       entries = entries.map((x) => (x.id === e.id ? e : x));
     },
+    async add(e) {
+      entries = [...entries, e];
+    },
     async remove(id) {
       entries = entries.filter((x) => x.id !== id);
     },
@@ -121,6 +124,10 @@ describe('what an answer means', () => {
     [fail(403, 'pin_required'), 'signed-out'],
     [fail(409, 'edit_conflict', { conflict }), 'conflict'],
     [fail(404, 'not_found'), 'gone'],
+    [fail(404, 'module_off'), 'gone'],
+    // A 404 that is not Homewick's (a proxy answering while it restarts): without a code, or with words of its own.
+    [fail(404, 'error'), 'retry'],
+    [fail(404, 'Not Found'), 'retry'],
     [fail(400, 'validation'), 'failed'],
     [fail(403, 'display_look_only'), 'failed'],
     // After Plus ends: kept for review (with the server's explanation), never dropped; it can be sent again once Plus is back.
@@ -206,13 +213,91 @@ describe('queueing', () => {
     expect(q[0].label).toBe('Add “Bread” to Shopping');
   });
 
-  it('takes back an item added offline, with its edits, unless it is already being sent', () => {
+  it('takes back an item added offline, with its edits, keeping only one that is already being sent', () => {
     const temp = item({ id: 'tmp-x' });
     const waitingAdd = add(temp);
     const q = [waitingAdd, { ...tick(temp), seq: 2, path: '/api/lists/L/items/tmp-x' }, { ...tick(item()), seq: 3 }];
     const res = cancelTempAdd(q, 'tmp-x')!;
     expect(res.queue).toHaveLength(1);
-    expect(cancelTempAdd([{ ...waitingAdd, state: 'sending' }], 'tmp-x')).toBeNull();
+    const sending = cancelTempAdd([{ ...waitingAdd, state: 'sending' }], 'tmp-x')!;
+    expect(sending.queue).toEqual([expect.objectContaining({ id: waitingAdd.id, takenBack: true, label: 'Take “Milk” off Shopping' })]);
+  });
+
+  it('drops a taken-back add only while the server cannot have it', async () => {
+    const after = async (result: SendResult) => {
+      const io = memoryIO(build(add(item({ id: 'tmp-x' }))), () => result);
+      await replay(io.io);
+      const res = cancelTempAdd(io.entries(), 'tmp-x')!;
+      return res.kept ? 'kept' : res.queue.length ? 'left' : 'dropped';
+    };
+    // No connection, turned away, or a proxy's "not found": it was not saved.
+    expect(await after({ ok: false, status: 0, code: 'offline', message: '', neverLeft: true })).toBe('dropped');
+    expect(await after(fail(401, 'unauthenticated'))).toBe('dropped');
+    expect(await after(fail(404, 'error'))).toBe('dropped');
+    // No answer, or a server in trouble: it may have been saved.
+    expect(await after(fail(0, 'offline'))).toBe('kept');
+    expect(await after(fail(504, 'error'))).toBe('kept');
+    expect(await after(fail(409, 'request_in_progress'))).toBe('kept');
+  });
+});
+
+/* ───────────── Taken back while the server may have it ───────────── */
+
+describe('an item taken back after no clear answer came', () => {
+  const temp = item({ id: 'tmp-gone', text: 'Mlik' });
+  const takenBack = () => cancelTempAdd([{ ...add(temp), attempts: 1, mayHaveArrived: true }], 'tmp-gone')!.queue;
+  const run = async (answer: (e: OutboxEntry) => SendResult) => {
+    const asked: string[] = [];
+    const io = memoryIO(takenBack(), (e) => (asked.push(`${e.method} ${e.path}`), answer(e)));
+    const summary = await replay(io.io);
+    return { asked, summary, ...io };
+  };
+
+  it('is not shown while it waits', () => {
+    const list = { id: 'L', items: [], itemCount: 0, openCount: 0 } as unknown as ListWithItems;
+    expect(overlayList(list, takenBack())).toBe(list);
+    expect(overlayLists([list], takenBack())[0]).toBe(list);
+  });
+
+  it('is sent, then removed again by its real id', async () => {
+    const out = await run((e) => (e.method === 'POST' ? ok({ id: 'real', added: true }) : ok()));
+    expect(out.asked).toEqual(['POST /api/lists/L/items', 'DELETE /api/lists/L/items/real']);
+    expect(out.entries()).toEqual([]);
+  });
+
+  it('keeps the removal, hiding the item, until the server has it', async () => {
+    const out = await run((e) => (e.method === 'POST' ? ok({ id: 'real', added: true }) : fail(0, 'offline')));
+    expect(out.entries().map((e) => [e.method, e.state])).toEqual([['DELETE', 'waiting']]);
+    const real = item({ id: 'real', text: 'Mlik' });
+    const list = { id: 'L', items: [real], itemCount: 1, openCount: 1 } as unknown as ListWithItems;
+    expect(overlayList(list, out.entries())).toMatchObject({ items: [], itemCount: 0, openCount: 0 });
+  });
+
+  it('leaves alone an item that was already on the list and was only topped up', async () => {
+    const out = await run(() => ok({ id: 'there-before' }));
+    expect(out.asked).toEqual(['POST /api/lists/L/items']);
+    expect(out.entries()).toEqual([]);
+  });
+
+  it('says nothing when the add is turned down, or the item has already gone', async () => {
+    const refused = await run(() => fail(400, 'validation'));
+    expect([refused.entries(), refused.problems]).toEqual([[], []]);
+    const gone = await run((e) => (e.method === 'POST' ? ok({ id: 'real', added: true }) : fail(404, 'not_found')));
+    expect([gone.entries(), gone.problems]).toEqual([[], []]);
+  });
+
+  it('is still removed when it is taken back while the add is on its way', async () => {
+    const asked: string[] = [];
+    let entries: () => OutboxEntry[];
+    const io = memoryIO(build(add(temp)), async (e) => {
+      asked.push(e.method);
+      if (e.method === 'POST') await io.io.write(cancelTempAdd(entries(), 'tmp-gone')!.queue);
+      return e.method === 'POST' ? ok({ id: 'real', added: true }) : ok();
+    });
+    entries = io.entries;
+    await replay(io.io);
+    expect(asked).toEqual(['POST', 'DELETE']);
+    expect(io.entries()).toEqual([]);
   });
 });
 
@@ -252,6 +337,13 @@ describe('replaying the queue', () => {
     const summary = await replay(io.io);
     expect(summary).toMatchObject({ dropped: 1, problems: 1 });
     expect(io.entries().map((e) => e.state)).toEqual(['gone']);
+  });
+
+  it('keeps a tick and an add through a "not found" that is not Homewick\'s', async () => {
+    const q = build(tick(item()), add(item({ id: 'tmp-1' })));
+    const io = memoryIO(q, () => fail(404, 'error'));
+    expect(await replay(io.io)).toMatchObject({ sent: 0, dropped: 0, problems: 0, stopped: 'server' });
+    expect(io.entries().map((e) => e.state)).toEqual(['waiting', 'waiting']);
   });
 
   it('points later changes at the real id once an item added offline has been saved', async () => {
@@ -401,6 +493,21 @@ describe('replaying against the server', () => {
     const now = (await items()).filter((i) => i.text === 'Teabags');
     expect(now).toHaveLength(1);
     expect(now[0].done).toBe(true);
+  });
+
+  it('removes an item taken back after its answer was lost, and keeps one the add only topped up', async () => {
+    const path = `/api/lists/${shopping.id}/items`;
+    await t.api('POST', path, { text: 'Eggs', quantity: '6' });
+    for (const [text, tmp] of [['Mlik', 'tmp-new'], ['Eggs', 'tmp-twin']] as const) {
+      const q = build(add(item({ id: tmp, listId: shopping.id, text }), { path }));
+      const io = memoryIO(q, sender(new Set([q[0].id])));
+      await replay(io.io);
+      expect((await items()).map((i) => i.text)).toContain(text);
+      const back = memoryIO(cancelTempAdd(io.entries(), tmp)!.queue, sender());
+      await replay(back.io);
+      expect(back.entries()).toEqual([]);
+    }
+    expect((await items()).map((i) => i.text)).toEqual(['Eggs']);
   });
 
   it('sends a change made after a lost answer as its own request, so it is not lost', async () => {

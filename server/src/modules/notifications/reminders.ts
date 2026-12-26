@@ -97,7 +97,12 @@ function reminderBody(c: BinCollection): string {
   const moved = c.notes?.find((n) => n.kind === 'council_moved');
   const unclear = c.notes?.find((n) => n.kind === 'council_unclear');
   if (moved) return `The council has moved this collection: it is tomorrow, ${longDay(c.date)}. ${moved.text}`;
-  const base = c.moved ? `Collection has moved this time — it is tomorrow, ${longDay(c.date)}.` : `Put them out ready for tomorrow's collection (${weekdayName(c.date)}).`;
+  const usual = `Put them out ready for tomorrow's collection (${weekdayName(c.date)}).`;
+  // Only some of the bins may be on a different day from usual: the reminder names those.
+  const some = c.bins.filter((b) => b.moved).map((b) => b.name);
+  let base = usual;
+  if (some.length && some.length < c.bins.length) base = `${usual} ${joinNames(some)} ${some.length === 1 ? 'has' : 'have'} moved this time.`;
+  else if (c.moved) base = `Collection has moved this time — it is tomorrow, ${longDay(c.date)}.`;
   return unclear ? `${base} ${unclear.text}` : base;
 }
 
@@ -264,6 +269,8 @@ export function computeDue(
   const choreCache = new Map<string, ChoreOccurrence[]>();
   const choreFailed = new Set<string>();
   const choresOn = (day: IsoDate, source: ReminderSource): ChoreOccurrence[] => {
+    // A switched-off area keeps its chores but says nothing about them: not in a reminder, nor in the digest.
+    if (!app.moduleEnabled('chores')) return [];
     let list = choreCache.get(day);
     if (!list) {
       const before = failed.has(source);

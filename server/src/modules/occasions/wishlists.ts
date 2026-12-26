@@ -22,6 +22,11 @@ import { memberViewer, money, toViewer, type Viewer } from './state.js';
 
 /** Recently deleted: a wishlist item. */
 export const WISH_TRASH = 'occasions.wishlist';
+/** The most things one person's wishlist can hold. */
+export const WISHLIST_MAX = 200;
+/** How often the people getting an item are told it has changed: so many times in each stretch of time. */
+const CHANGE_NEWS_MAX = 3;
+const CHANGE_NEWS_MS = 10 * 60_000;
 
 interface WishRow {
   id: string;
@@ -72,6 +77,7 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     insert: db.prepare('INSERT INTO occasions_wishlist (id, member_id, title, link, price, want, notes, created_at) VALUES (@id, @member_id, @title, @link, @price, @want, @notes, @created_at)'),
     update: db.prepare('UPDATE occasions_wishlist SET title = @title, link = @link, price = @price, want = @want, notes = @notes WHERE id = @id'),
     remove: db.prepare('DELETE FROM occasions_wishlist WHERE id = ?'),
+    countFor: db.prepare('SELECT COUNT(*) AS n FROM occasions_wishlist WHERE member_id = ?'),
     claimedFrom: db.prepare('SELECT id FROM occasions_gifts WHERE wishlist_item_id = ?'),
     relink: db.prepare('UPDATE occasions_gifts SET wishlist_item_id = ? WHERE id = ? AND wishlist_item_id IS NULL'),
     ownSay: db.prepare('SELECT 1 FROM occasions_wishlist_own_say WHERE member_id = ?'),
@@ -184,10 +190,22 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     },
   });
 
+  /** When each item's "changed" news began this stretch of time, and how often it has gone out since. */
+  const changeNews = new Map<ID, { from: number; sent: number }>();
+  function mayTellOfChange(itemId: ID): boolean {
+    const now = Date.now();
+    const news = changeNews.get(itemId);
+    if (!news || now - news.from >= CHANGE_NEWS_MS) changeNews.set(itemId, { from: now, sent: 1 });
+    else if (news.sent >= CHANGE_NEWS_MAX) return false;
+    else news.sent += 1;
+    return true;
+  }
+
   function tellClaimers(item: WishRow, actorId: ID, what: 'changed' | 'removed'): void {
     const { ids, url } = claimersOf(item, actorId);
     // Never an empty list: that would mean everyone, the owner included.
     if (!ids.length) return;
+    if (what === 'changed' && !mayTellOfChange(item.id)) return;
     const owner = app.listMembers().find((m) => m.id === item.member_id)?.name ?? 'Someone';
     void app.services.notify
       ?.send({
@@ -202,6 +220,10 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
       })
       .catch((err: unknown) => app.log.warn({ err }, 'occasions: could not tell the people getting a wishlist item'));
   }
+
+  const checkRoom = (memberId: ID): void => {
+    if ((q.countFor.get(memberId) as { n: number }).n >= WISHLIST_MAX) throw badRequest(`That wishlist is full (${WISHLIST_MAX} things). Take something off first.`);
+  };
 
   const getRow = (id: ID): WishRow => {
     const row = q.get.get(id) as WishRow | undefined;
@@ -223,6 +245,7 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     const ownerId = input.memberId ?? viewer.memberId;
     if (!app.listMembers().some((m) => m.id === ownerId)) throw badRequest('memberId: that person is not in this household');
     if (!canEdit(ownerId, viewer)) throw forbidden('You can only add to your own wishlist (grown-ups can add to a child’s)');
+    checkRoom(ownerId);
     const row: WishRow = {
       id: newId(),
       member_id: ownerId,
@@ -314,7 +337,10 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     const item = getRow((req.params as { id: string }).id);
     const mine = gifts.visible(viewer).filter((g) => g.wishlist_item_id === item.id && g.buyer_id === viewer.memberId && g.status !== 'given');
     if (!mine.length) throw notFound('You have not said you are getting this');
-    for (const g of mine) gifts.remove(g, req, viewer.memberId);
+    // As with any present, a child removes only one they added themselves.
+    const removable = viewer.isChild ? mine.filter((g) => g.created_by === viewer.memberId) : mine;
+    if (!removable.length) throw forbidden('A grown-up added this present. Ask them to change it.');
+    for (const g of removable) gifts.remove(g, req, viewer.memberId);
     app.bus.publish('occasions');
     app.bus.publish('agenda');
     return { ok: true };
@@ -332,6 +358,7 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
             if (!app.listMembers().some((m) => m.id === item.member_id)) throw badRequest('Whoever’s wishlist it was is no longer in the family list');
             const viewer = toViewer(by);
             if (!canEdit(item.member_id, viewer)) throw forbidden('That is someone else’s wishlist');
+            checkRoom(item.member_id);
             // Same id: putting it back twice is refused by the database, never doubled.
             q.insert.run(item);
             for (const giftId of Array.isArray(s.claimed) ? s.claimed : []) if (typeof giftId === 'string') q.relink.run(item.id, giftId);

@@ -14,6 +14,22 @@
 #      in /etc/caddy/Caddyfile, change "homewick:4000" to "127.0.0.1:4000" and run
 #        sudo systemctl reload caddy
 
+{
+	# Caddy logs the address of a request it could not pass on (while Homewick restarts, say). Some addresses
+	# hold a private code: a calendar feed, an invite. Those parts, and everything after a "?", are left
+	# out of the log, and so is the page a request came from. If your Caddyfile already has a block like this
+	# one at the top, put the "log" part inside it.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `(?i)(/ical/|/api/auth/invites/|\?).*` "${1}[removed]"
+				request>headers>Referer delete
+			}
+		}
+	}
+}
+
 homewick.example.com {
 	# Compress pages and API answers, but leave the live streams alone so
 	# updates and Ember's replies arrive the moment they are sent. The app's own

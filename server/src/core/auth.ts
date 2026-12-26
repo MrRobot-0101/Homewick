@@ -300,6 +300,19 @@ const memberInput = z.object({
   pin: pinSchema.nullable().optional(),
 });
 
+/**
+ * A name as it reads on screen, for telling two apart: wide or styled forms of a letter, characters that show as
+ * nothing, extra spaces and capitals do not count. Only for comparing: a name is saved as it was typed.
+ */
+const nameKey = (name: string): string =>
+  name
+    .normalize('NFKC')
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\p{Cc}/gu, '')
+    .trim()
+    .toLowerCase();
+
 /* ───────────────────────────── Wrong-PIN limits ───────────────────────────── */
 
 interface Bucket {
@@ -432,6 +445,20 @@ export interface StepUpIdentity {
   viaDisplay: boolean;
 }
 
+/** On a wall display a grown-up whose PIN no longer meets the rules is stopped, as on their own phone. */
+function refuseOwedPin(row: MemberRow): void {
+  if (row.role !== 'child' && row.pin_status !== 'ok') {
+    throw httpError(403, 'pin_update_required', `${row.name} needs a new PIN first. Sign in on your own phone or computer to choose one.`);
+  }
+}
+
+/** How the step-up token sent with this request is kept ('' when there is none). */
+function stepUpKey(req: FastifyRequest): string {
+  const raw = req.headers[STEP_UP_HEADER] ?? req.headers[LEGACY_STEP_UP_HEADER];
+  const token = Array.isArray(raw) ? raw[0] : raw;
+  return token ? sha256(token) : '';
+}
+
 function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boolean): StepUpIdentity {
   const auth = req.auth;
   if (!auth) throw httpError(401, 'unauthenticated', 'Please sign in');
@@ -445,11 +472,9 @@ function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boole
   if (req.homewickDisplay && !req.homewickDisplay.config.allowStepUp) {
     throw httpError(403, 'step_up_off', 'This can’t be done on this display. Use your phone instead.');
   }
-  const raw = req.headers[STEP_UP_HEADER] ?? req.headers[LEGACY_STEP_UP_HEADER];
-  const token = Array.isArray(raw) ? raw[0] : raw;
   const store = app.homewickAuth.stepUps;
-  const key = token ? sha256(token) : '';
-  const entry = key ? store.get(key) : undefined;
+  const key = stepUpKey(req);
+  const entry = req.homewickStepUp ?? (key ? store.get(key) : undefined);
   if (!entry || entry.sessionId !== auth.sessionId || entry.expiresAt < Date.now()) {
     if (entry && entry.expiresAt < Date.now()) store.delete(key);
     throw httpError(403, 'step_up_required', 'Choose who you are and enter your PIN to do this.');
@@ -458,6 +483,7 @@ function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boole
   const row = app.db.prepare('SELECT * FROM members WHERE id = ?').get(entry.memberId) as MemberRow | undefined;
   if (!row || !row.pin_hash) throw httpError(403, 'step_up_required', 'Choose who you are and enter your PIN to do this.');
   if (opts.adult && row.role === 'child') throw forbidden(`Only a grown-up can do that, ${row.name}.`);
+  refuseOwedPin(row);
   return { memberId: row.id, role: row.role, name: row.name, viaDisplay: true };
 }
 
@@ -478,6 +504,19 @@ export function peekStepUp(req: FastifyRequest, opts: { adult?: boolean } = {}):
   } catch {
     return null;
   }
+}
+
+/**
+ * A change on a look-only display: the token is used up here, whether or not the route asks who it is, so one PIN
+ * entry is good for one change. A route that does ask (`requireStepUp`) still gets the person, for this request only.
+ */
+function claimStepUp(req: FastifyRequest): boolean {
+  if (!peekStepUp(req)) return false;
+  const store = req.server.homewickAuth.stepUps;
+  const key = stepUpKey(req);
+  req.homewickStepUp = store.get(key) ?? null;
+  store.delete(key);
+  return true;
 }
 
 /* ───────────────────────────── Routes and guard ───────────────────────────── */
@@ -587,13 +626,19 @@ export function registerAuth(app: FastifyInstance): void {
     return since;
   };
 
+  /** Birthdays show on the calendar, in Occasions and in what is coming up: open screens read them again. */
+  const birthdaysChanged = (): void => {
+    for (const topic of ['events', 'occasions', 'agenda'] as const) app.bus.publish(topic);
+  };
+
   /**
    * Two people cannot go by the same name: a request to trust a new device says who it is for by name, so a
    * name has to mean one person. (A household that already has two people with one name keeps them.)
    */
   function nameIsFree(name: string, exceptId: string | null = null): void {
-    const wanted = name.trim().toLowerCase();
-    const taken = (q.members.all() as MemberRow[]).some((m) => m.id !== exceptId && m.name.trim().toLowerCase() === wanted);
+    const wanted = nameKey(name);
+    if (!wanted) throw badRequest('Please enter a name.');
+    const taken = (q.members.all() as MemberRow[]).some((m) => m.id !== exceptId && nameKey(m.name) === wanted);
     if (taken) throw httpError(409, 'name_taken', 'Someone in the family already has that name. Add an initial or a nickname to tell them apart.');
   }
 
@@ -878,6 +923,8 @@ export function registerAuth(app: FastifyInstance): void {
   app.decorateRequest('auth', null);
   app.decorateRequest('homewickDisplay', null);
   app.decorateRequest('homewickDevice', null);
+  app.decorateRequest('homewickStepUp', null);
+  app.decorateRequest('homewickPinUpdate', false);
   app.addHook('onRequest', async (req, reply) => {
     req.auth = resolve(req, reply);
     const path = req.url.split('?')[0] ?? '';
@@ -910,7 +957,7 @@ export function registerAuth(app: FastifyInstance): void {
         throw httpError(403, 'display_area_off', 'This display isn’t set up to show that');
       }
       // A look-only display still lets someone who has entered their PIN act (the route checks the token).
-      if (d && write && !d.config.allowTicks && path !== '/api/auth/step-up' && path !== '/api/auth/logout' && !peekStepUp(req)) {
+      if (d && write && !d.config.allowTicks && path !== '/api/auth/step-up' && path !== '/api/auth/logout' && !claimStepUp(req)) {
         throw httpError(403, 'display_look_only', 'This display is set to look only');
       }
     }
@@ -918,10 +965,19 @@ export function registerAuth(app: FastifyInstance): void {
     // On an admin's device from before trusted devices that they have not yet confirmed: nothing at all beyond
     // confirming the PIN or signing out (not even the live stream, which says what changed in the household).
     if (pinUpdateOf(req)) {
+      // For a route that is open to everyone but shows grown-ups more.
+      req.homewickPinUpdate = true;
       const kept = unverifiedMigrated(req.homewickDevice);
       const allowedNow = path === '/api/auth/logout' || path === '/api/auth/pin-upgrade' || (path === '/api/stream' && !kept);
       const guarded = write || cfg.admin || cfg.adult || (area && ADULT_AREAS.has(area)) || path.startsWith('/api/security/') || path.startsWith('/api/auth/') || kept;
       if (!allowedNow && guarded) throw httpError(403, 'pin_update_required', 'Please update your PIN first.');
+    }
+    // A grown-up who still owes a PIN (none yet, or one to confirm or replace) reads what a child may: search, the
+    // agenda, files and the like leave out what is for grown-ups only. The settings and live updates are as ever.
+    if (!write && (role === 'admin' || role === 'adult')) {
+      const noPinYet = mustSetPin(req.auth);
+      if (noPinYet && (cfg.admin || cfg.adult || (area && ADULT_AREAS.has(area)))) throw httpError(403, 'pin_required', 'Please set your PIN first.');
+      if ((noPinYet || pinUpdateOf(req)) && path !== '/api/settings' && path !== '/api/stream') req.auth = { ...req.auth, role: 'child' };
     }
   });
 
@@ -998,7 +1054,11 @@ export function registerAuth(app: FastifyInstance): void {
       return;
     }
     const hitHere = pinLimits.fail(here, PIN_RULES_HERE);
-    const hitPerson = pinLimits.fail(person, PIN_RULES_PERSON);
+    // A device counts towards the pause on every device only until its own first pause, so one device alone never
+    // pauses someone everywhere. The demo's sample PINs are on the sign-in page, so they are never paused everywhere.
+    const pauses = pinLimits.level(here);
+    const everywhere = !(app.config.demo && demoPerson(row.name)) && (pauses === 0 || (pauses === 1 && hitHere.ms > 0));
+    const hitPerson = everywhere ? pinLimits.fail(person, PIN_RULES_PERSON) : { ms: 0, blocked: false };
     const hitDevice = pinLimits.fail(device, PIN_RULES_DEVICE);
     activity(req, {
       action: 'pin-failed',
@@ -1152,12 +1212,29 @@ export function registerAuth(app: FastifyInstance): void {
     return ok;
   };
 
+  /** The demo trusts this many new browsers an hour from one network, which leaves room on the list for the others. */
+  const DEMO_BROWSERS_PER_HOUR = 200;
+  const demoBrowsers = new Map<string, number[]>();
+  const demoRoom = (req: FastifyRequest): boolean => {
+    const key = clientKey(String(req.ip ?? ''));
+    const hour = Date.now() - 3_600_000;
+    const recent = (demoBrowsers.get(key) ?? []).filter((t) => t > hour);
+    if (recent.length >= DEMO_BROWSERS_PER_HOUR) return false;
+    if (demoBrowsers.size >= 5_000 && !demoBrowsers.has(key)) demoBrowsers.clear();
+    demoBrowsers.set(key, [...recent, Date.now()]);
+    return true;
+  };
+
   /* ───────────────────────────── Links and requests that no longer stand ───────────────────────────── */
 
   const justPast = () => new Date(Date.now() - 1000).toISOString();
 
-  /** Someone's PIN has changed: reset links for them, and requests to trust a device made before it, stop working. */
+  /**
+   * Someone's PIN has changed: reset links for them, requests to trust a device made before it, and actions they
+   * confirmed on a wall display but have not done yet, stop working.
+   */
   function endForOldPin(memberId: ID): void {
+    for (const [key, entry] of internals.stepUps) if (entry.memberId === memberId) internals.stepUps.delete(key);
     db.prepare(`UPDATE invites SET expires_at = ? WHERE member_id = ? AND kind IN ('reset', 'recovery') AND used_at IS NULL`).run(justPast(), memberId);
     trust.cancelRequestsOf(memberId);
   }
@@ -1185,7 +1262,7 @@ export function registerAuth(app: FastifyInstance): void {
       };
     }
     // The demo household is made up and resets itself: any visitor's browser is trusted at once (`demoAutoTrust`).
-    if (app.config.demo && !req.homewickDevice && demoAutoTrust()) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
+    if (app.config.demo && !req.homewickDevice && demoAutoTrust() && demoRoom(req)) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
     const device = trust.standing(req, reply);
     const here = req.homewickDevice;
     if (!here) return untrustedStatus(true, device);
@@ -1261,15 +1338,21 @@ export function registerAuth(app: FastifyInstance): void {
       const from = clientKey(String(req.ip ?? ''));
       const hour = Date.now() - 3_600_000;
       const recent = (key: string) => (setupMisses.get(key) ?? []).filter((t) => t > hour);
-      if (recent(from).length >= 10 || recent('all').length >= 100) throw httpError(429, 'too_many_requests', 'Too many wrong setup codes. Try again in an hour.');
+      // A long code (made by Homewick, or 16 characters or more) is still taken when it is right, also once
+      // everyone's wrong codes have reached the shared limit.
+      const full = recent('all').length >= 100;
+      const longCode = generatedSetupCode || app.config.setupToken.length >= 16;
+      const tooMany = () => httpError(429, 'too_many_requests', 'Too many wrong setup codes. Try again in an hour.');
+      if (recent(from).length >= 10 || (full && !longCode)) throw tooMany();
       // A code Homewick made itself is read without regard to case, spaces or the dash; one you chose is exact.
       const tidy = (v: string) => (generatedSetupCode ? v.toUpperCase().replace(/[^A-Z0-9]/g, '') : v);
       const given = Buffer.from(tidy(body.setupToken ?? ''));
       const want = Buffer.from(tidy(app.config.setupToken));
       if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
-        for (const key of [from, 'all']) setupMisses.set(key, [...recent(key), Date.now()]);
+        for (const key of full ? [from] : [from, 'all']) setupMisses.set(key, [...recent(key), Date.now()]);
         if (setupMisses.size > 20_000) for (const [k, v] of setupMisses) if (k !== 'all' && !v.some((t) => t > hour)) setupMisses.delete(k);
         if (setupMisses.size > 20_000) setupMisses.clear();
+        if (full) throw tooMany();
         const left = !body.setupToken?.trim();
         if (app.config.cloud) throw httpError(403, 'setup_token', left ? 'Enter the setup code from your welcome email.' : 'That setup code isn’t right. Check your welcome email.');
         throw httpError(403, 'setup_token', left ? 'Enter the setup code. It is in the server’s log, or ask whoever installed Homewick.' : 'That setup code isn’t right. Check the server’s log, or ask whoever installed Homewick.');
@@ -1411,6 +1494,8 @@ export function registerAuth(app: FastifyInstance): void {
     if (!row) throw notFound('No such family member');
     if (!row.pin_hash) throw httpError(403, 'pin_not_set', `${row.name} needs to set a PIN first (on their phone, in Settings → Me).`);
     checkPin(req, row, body.pin, 'confirming an action');
+    // Read again: checking the PIN is when a grown-up's is found to be too weak.
+    refuseOwedPin(memberRow(row.id)!);
     const token = randomToken(24);
     const expiresAt = Date.now() + STEP_UP_MS;
     const store = internals.stepUps;
@@ -1437,7 +1522,9 @@ export function registerAuth(app: FastifyInstance): void {
     // Codes are kept as a hash. One made before that (still good for a few days at most) is found as it was stored.
     const inv = (db.prepare('SELECT * FROM invites WHERE code = ?').get(storedCode(code)) ?? (code.startsWith('sha256:') ? undefined : db.prepare('SELECT * FROM invites WHERE code = ?').get(code))) as InviteRow | undefined;
     if (inv?.used_at) throw httpError(410, 'invite_used', 'This link has already been used. Ask a family admin for a new one.');
-    if (!inv || inv.expires_at < nowIso()) throw httpError(410, 'invite_expired', 'This link has expired. Ask a family admin for a new one.');
+    // A recovery link trusts the device it is opened on, which is only for someone who is still an admin.
+    const lapsed = inv?.kind === 'recovery' && inv.member_id !== null && memberRow(inv.member_id)?.role !== 'admin';
+    if (!inv || inv.expires_at < nowIso() || lapsed) throw httpError(410, 'invite_expired', 'This link has expired. Ask a family admin for a new one.');
     return inv;
   };
 
@@ -1537,6 +1624,7 @@ export function registerAuth(app: FastifyInstance): void {
       return member;
     })();
     app.bus.drop?.(signedOut);
+    if (joinedNew && member.birthday) birthdaysChanged();
     // Before this device asks to be trusted below, so that its own request stands.
     if (newPin) endForOldPin(member.id);
     app.bus.publish('members');
@@ -1780,6 +1868,7 @@ export function registerAuth(app: FastifyInstance): void {
     const member = createMember(input, 'adult');
     activity(req, { action: 'member-added', recordType: 'member', recordId: member.id, summary: `${parent.name} added ${member.name} (${member.role === 'child' ? 'child' : member.role === 'admin' ? 'admin' : 'grown-up'})` });
     app.bus.publish('members');
+    if (member.birthday) birthdaysChanged();
     return member;
   });
 
@@ -1868,6 +1957,8 @@ export function registerAuth(app: FastifyInstance): void {
     if (self && (pinChange === 'set' || pinChange === 'changed')) q.usedAsGrownUp.run(nowIso(), row.id);
     if (roleChange) {
       if (row.role === 'admin') endLinksMadeBy(row.id);
+      // A link made for them was made for the role they had.
+      db.prepare('UPDATE invites SET expires_at = ? WHERE member_id = ? AND used_at IS NULL').run(justPast(), row.id);
       db.prepare('UPDATE sessions SET role = ? WHERE member_id = ?').run(body.role, row.id);
       activity(req, { action: 'role-changed', recordType: 'member', recordId: row.id, summary: `${row.name} is now ${role === 'admin' ? 'an admin' : role === 'adult' ? 'a grown-up' : 'a child'}` });
     }
@@ -1882,7 +1973,6 @@ export function registerAuth(app: FastifyInstance): void {
     // Someone with no PIN who is given more rights comes in again with a new link, or with a PIN set in this same step.
     if (roleChange && !row.pin_hash && RANK[role] > RANK[row.role]) {
       endSessions('member_id = ?', row.id);
-      db.prepare('UPDATE invites SET expires_at = ? WHERE member_id = ? AND used_at IS NULL').run(justPast(), row.id);
       trust.cancelRequestsOf(row.id);
     }
     if (roleChange) {
@@ -1895,6 +1985,8 @@ export function registerAuth(app: FastifyInstance): void {
       }
     }
     app.bus.publish('members');
+    const birthday = body.birthday === undefined ? row.birthday : body.birthday;
+    if (birthday !== row.birthday || (birthday && body.name !== undefined && body.name !== row.name)) birthdaysChanged();
     // An open live connection keeps the role it started with: close it, and the page opens one with the new role.
     if (roleChange) app.bus.drop?.(sessionIds('member_id = ?', row.id));
     return app.getMember(row.id);
@@ -2038,5 +2130,9 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Core auth's own state (step-up tokens). */
     homewickAuth: AuthInternals;
+  }
+  interface FastifyRequest {
+    /** The step-up this request has already used up (a change on a look-only display). */
+    homewickStepUp: StepUpEntry | null;
   }
 }

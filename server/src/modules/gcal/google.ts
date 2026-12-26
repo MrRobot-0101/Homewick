@@ -18,6 +18,11 @@ export const SCOPES = [CALENDAR_SCOPE, 'openid', 'email'];
 
 const TIMEOUT_MS = 20_000;
 const MAX_PAGES = 200;
+/** The most read from one reply: a full page of events is a small part of this. */
+const MAX_REPLY_BYTES = 16 * 1024 * 1024;
+/** The most one listing of a calendar's events may come to, over all its pages. */
+const MAX_LISTING_BYTES = 64 * 1024 * 1024;
+const MAX_LISTING_EVENTS = 10_000;
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -39,6 +44,14 @@ export class GoogleUnreachableError extends Error {
   constructor() {
     super('Google could not be reached');
     this.name = 'GoogleUnreachableError';
+  }
+}
+
+/** A reply, or a calendar's listing, is larger than Homewick takes in. */
+export class TooMuchAtGoogle extends Error {
+  constructor() {
+    super('This calendar holds more than Homewick can read at once, so nothing was changed.');
+    this.name = 'TooMuchAtGoogle';
   }
 }
 
@@ -64,8 +77,39 @@ async function call(fetchFn: FetchFn, url: string, init: RequestInit): Promise<R
   }
 }
 
-async function readJson(res: Response): Promise<unknown> {
-  const text = await res.text().catch(() => '');
+/** How much of a listing may still be read. */
+interface Allowance {
+  bytes: number;
+}
+
+/** The reply's text, read no further than the limit. A reply that breaks off is not taken for an empty one. */
+async function readText(res: Response, allowance?: Allowance): Promise<string> {
+  if (!res.body) return '';
+  const limit = Math.min(MAX_REPLY_BYTES, allowance?.bytes ?? MAX_REPLY_BYTES);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    let part: Awaited<ReturnType<typeof reader.read>>;
+    try {
+      part = await reader.read();
+    } catch {
+      throw new GoogleUnreachableError();
+    }
+    if (part.done) break;
+    size += part.value.byteLength;
+    if (size > limit) {
+      void reader.cancel().catch(() => undefined);
+      throw new TooMuchAtGoogle();
+    }
+    chunks.push(part.value);
+  }
+  if (allowance) allowance.bytes -= size;
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+async function readJson(res: Response, allowance?: Allowance): Promise<unknown> {
+  const text = await readText(res, allowance);
   if (!text) return undefined;
   try {
     return JSON.parse(text) as unknown;
@@ -78,7 +122,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Turn a failed reply into a GoogleApiError (both the OAuth and the Calendar API error shapes). */
 async function failure(res: Response): Promise<GoogleApiError> {
-  const body = (await readJson(res)) as
+  // The status says enough when the words with it cannot be read.
+  const body = (await readJson(res).catch(() => undefined)) as
     | { error?: string | { message?: unknown; errors?: { reason?: unknown }[]; status?: unknown }; error_description?: unknown }
     | undefined;
   const err = body?.error;
@@ -253,7 +298,7 @@ export interface GoogleCalendarEntry {
   deleted?: boolean;
 }
 
-async function api<T>(fetchFn: FetchFn, accessToken: string, method: string, path: string, opts: { query?: Record<string, string>; body?: unknown; ifMatch?: string | null } = {}): Promise<T> {
+async function api<T>(fetchFn: FetchFn, accessToken: string, method: string, path: string, opts: { query?: Record<string, string>; body?: unknown; ifMatch?: string | null; allowance?: Allowance } = {}): Promise<T> {
   const url = `${API_BASE}${path}${opts.query ? `?${new URLSearchParams(opts.query).toString()}` : ''}`;
   const headers: Record<string, string> = { authorization: `Bearer ${accessToken}`, accept: 'application/json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
@@ -261,7 +306,7 @@ async function api<T>(fetchFn: FetchFn, accessToken: string, method: string, pat
   const res = await call(fetchFn, url, { method, headers, ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}) });
   if (!res.ok) throw await failure(res);
   if (res.status === 204) return undefined as T;
-  return (await readJson(res)) as T;
+  return (await readJson(res, opts.allowance)) as T;
 }
 
 const enc = encodeURIComponent;
@@ -309,16 +354,20 @@ export async function listEvents(
   const items: GoogleEvent[] = [];
   let pageToken: string | undefined;
   let nextSyncToken: string | null = null;
+  const allowance: Allowance = { bytes: MAX_LISTING_BYTES };
   for (let page = 0; page < MAX_PAGES; page++) {
     const query = pageToken ? { ...base, pageToken } : base;
-    const body = await api<{ items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string }>(fetchFn, accessToken, 'GET', `/calendars/${enc(calendarId)}/events`, { query });
+    const body = await api<{ items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string }>(fetchFn, accessToken, 'GET', `/calendars/${enc(calendarId)}/events`, { query, allowance });
     for (const item of body?.items ?? []) if (item && typeof item.id === 'string') items.push(item);
+    if (items.length > MAX_LISTING_EVENTS) throw new TooMuchAtGoogle();
     pageToken = body?.nextPageToken;
     if (!pageToken) {
       nextSyncToken = body?.nextSyncToken ?? null;
       break;
     }
   }
+  // A listing counts only when it has been read whole.
+  if (pageToken) throw new TooMuchAtGoogle();
   return { items, nextSyncToken };
 }
 

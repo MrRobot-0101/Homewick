@@ -19,12 +19,13 @@ import type {
   Wishlist,
   WishlistItem,
 } from '@homewick/shared';
+import { runMigrations } from '../../core/db.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { dateInYear, daysBetween, easterSunday, isRealDate, nextYearly, nthWeekday, tidyReminders, yearsOn } from './dates.js';
 import { findFreeSlots, rankIdeas, suggestIdeas } from './datenights.js';
 import { tidyLink } from './gifts.js';
 import { tidyOccasions } from './index.js';
-import { occasionsState } from './state.js';
+import { migrations, occasionsState } from './state.js';
 
 /* ──────────────────────────────── Test plumbing ─────────────────────────────── */
 
@@ -256,6 +257,115 @@ describe('occasions', () => {
     expect((await t.api('GET', `/api/occasions/${made.id}`)).status).toBe(404);
     expect((await t.api<GiftIdea[]>('GET', '/api/occasions/gifts?occasionId=none')).body).toMatchObject([{ id: gift.id, occasionId: null, year: null }]);
     expect((await t.api<CostItem[]>('GET', '/api/costs')).body.filter((c) => c.module === 'occasions')).toEqual([]);
+  });
+
+  it('keeps a one-off’s budget and presents with it when it is put off to another year, or brought back', async () => {
+    const { gran } = await family(t);
+    const made = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Cousin’s wedding', date: '2027-11-14', repeat: 'once', personIds: [gran.id] })).body;
+    const bought = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Vase', price: 40, occasionId: made.id, status: 'bought' })).body;
+    const idea = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Card', occasionId: made.id })).body;
+    await t.api('PUT', `/api/occasions/${made.id}/budget`, { recipient: person(gran.id), amount: 300 });
+
+    for (const date of ['2028-03-20', '2026-12-20', '2027-11-14']) {
+      expect((await t.api('PATCH', `/api/occasions/${made.id}`, { date })).status).toBe(200);
+      const view = (await t.api<OccasionGiftsView>('GET', `/api/occasions/${made.id}/gifts`)).body;
+      expect(view.year, date).toBe(Number(date.slice(0, 4)));
+      expect(view.earlierYears, date).toEqual([]);
+      expect(view.overall, date).toMatchObject({ budget: 300, spent: 40 });
+      expect(view.groups.flatMap((g) => g.gifts.map((x) => x.id)).sort(), date).toEqual([bought.id, idea.id].sort());
+    }
+  });
+
+  it('puts a present left under another year with its one-off’s date when it is saved', async () => {
+    const { gran } = await family(t);
+    const made = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Cousin’s wedding', date: '2027-03-20', repeat: 'once', personIds: [gran.id] })).body;
+    const bought = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Vase', price: 40, occasionId: made.id, status: 'bought' })).body;
+    // As left behind when the date was moved from the year before.
+    t.app.db.prepare('UPDATE occasions_gifts SET year = 2026 WHERE id = ?').run(bought.id);
+    const shown = async () => (await t.api<OccasionGiftsView>('GET', `/api/occasions/${made.id}/gifts`)).body;
+    expect((await shown()).overall).toMatchObject({ spent: 0 });
+    // The sheet sends nothing when nothing was changed on it.
+    expect((await t.api<GiftIdea>('PATCH', `/api/occasions/gifts/${bought.id}`, {})).body.year).toBe(2027);
+    expect((await shown()).overall).toMatchObject({ spent: 40 });
+  });
+
+  it('brings a one-off’s presents and budgets to the year of its date when it starts', async () => {
+    const { gran } = await family(t);
+    const made = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Cousin’s wedding', date: '2027-03-20', repeat: 'once' })).body;
+    const vase = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Vase', price: 40, occasionId: made.id, status: 'bought' })).body;
+    const rug = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Rug', price: 25, occasionId: made.id, status: 'bought' })).body;
+    // As stored when the date was moved from the year before: nothing followed it. The overall budget was set
+    // again afterwards. Gran's was not.
+    const db = t.app.db;
+    db.prepare('UPDATE occasions_gifts SET year = 2026 WHERE id IN (?, ?)').run(vase.id, rug.id);
+    const budget = db.prepare('INSERT INTO occasions_budgets (occasion_id, year, recipient_type, recipient_id, amount) VALUES (?, ?, ?, ?, ?)');
+    budget.run(made.id, 2026, 'overall', '', 300);
+    budget.run(made.id, 2027, 'overall', '', 350);
+    budget.run(made.id, 2026, 'person', gran.id, 120);
+    // Christmas keeps each year's own.
+    budget.run('christmas', 2025, 'overall', '', 200);
+    budget.run('christmas', 2026, 'overall', '', 250);
+    // So does one that used to come round every year.
+    const fair = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Summer fair', date: '2027-06-05', repeat: 'once' })).body;
+    for (const [year, amount] of [[2024, 20], [2025, 30]] as const) budget.run(fair.id, year, 'overall', '', amount);
+    // And one with a single earlier year, whose presents have been given.
+    const party = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Summer party', date: '2027-07-18', repeat: 'once' })).body;
+    const mug = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Mug', price: 8, occasionId: party.id, status: 'given' })).body;
+    db.prepare('UPDATE occasions_gifts SET year = 2026 WHERE id = ?').run(mug.id);
+    budget.run(party.id, 2026, 'overall', '', 50);
+
+    db.prepare("DELETE FROM _migrations WHERE id = 'occasions-008-one-off-years'").run();
+    runMigrations(db, migrations);
+
+    const view = (await t.api<OccasionGiftsView>('GET', `/api/occasions/${made.id}/gifts`)).body;
+    expect(view.overall).toMatchObject({ budget: 350, spent: 65 });
+    expect(view.groups.find((g) => g.recipient.id === gran.id)?.money).toMatchObject({ budget: 120, spent: 65 });
+    // Nothing is thrown away: the overall budget it had before stays under its own year.
+    const kept = (id: string) => db.prepare('SELECT year, amount FROM occasions_budgets WHERE occasion_id = ? ORDER BY amount').all(id);
+    expect(kept(made.id)).toEqual([
+      { year: 2027, amount: 120 },
+      { year: 2026, amount: 300 },
+      { year: 2027, amount: 350 },
+    ]);
+    const mugYear = () => (db.prepare('SELECT year FROM occasions_gifts WHERE id = ?').get(mug.id) as { year: number }).year;
+    expect([kept(party.id), mugYear()]).toEqual([[{ year: 2026, amount: 50 }], 2026]);
+    // Nor does putting it back from Recently deleted move it.
+    await t.api('DELETE', `/api/occasions/gifts/${mug.id}`);
+    const item = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === mug.id)!;
+    expect((await t.api('POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+    expect(mugYear()).toBe(2026);
+    expect(kept(fair.id)).toEqual([
+      { year: 2024, amount: 20 },
+      { year: 2025, amount: 30 },
+    ]);
+    expect(db.prepare("SELECT year, amount FROM occasions_budgets WHERE occasion_id = 'christmas' ORDER BY year").all()).toEqual([
+      { year: 2025, amount: 200 },
+      { year: 2026, amount: 250 },
+    ]);
+  });
+
+  it('puts back a one-off’s presents and budgets under the year of its date', async () => {
+    const { gran } = await family(t);
+    const made = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Cousin’s wedding', date: '2027-03-20', repeat: 'once' })).body;
+    const vase = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Vase', price: 40, occasionId: made.id, status: 'bought' })).body;
+    await t.api('PUT', `/api/occasions/${made.id}/budget`, { recipient: null, amount: 350 });
+    // As they were stored when these went into Recently deleted: under the year before.
+    t.app.db.prepare('UPDATE occasions_gifts SET year = 2026 WHERE id = ?').run(vase.id);
+    t.app.db.prepare('UPDATE occasions_budgets SET year = 2026 WHERE occasion_id = ?').run(made.id);
+    const putBack = async (recordId: string) => {
+      const deleted = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === recordId)!;
+      expect((await t.api('POST', `/api/trash/${deleted.id}/restore`)).status).toBe(200);
+    };
+    const shown = async () => (await t.api<OccasionGiftsView>('GET', `/api/occasions/${made.id}/gifts`)).body;
+
+    await t.api('DELETE', `/api/occasions/${made.id}`);
+    await putBack(made.id);
+    expect((await shown()).overall).toMatchObject({ budget: 350, spent: 40 });
+
+    t.app.db.prepare('UPDATE occasions_gifts SET year = 2026 WHERE id = ?').run(vase.id);
+    await t.api('DELETE', `/api/occasions/gifts/${vase.id}`);
+    await putBack(vase.id);
+    expect((await shown()).overall).toMatchObject({ spent: 40 });
   });
 
   it('is for adults to set up; children and displays can look', async () => {
@@ -849,6 +959,51 @@ describe('wishlists', () => {
     expect((await as(t, sam.cookie, 'DELETE', `/api/occasions/wishlists/items/${mine.id}`)).status).toBe(404);
   });
 
+  it('holds only so many things on one person’s list', async () => {
+    const { jo, sam } = await family(t);
+    const url = '/api/occasions/wishlists/items';
+    const add = t.app.db.prepare("INSERT INTO occasions_wishlist (id, member_id, title, link, price, want, notes, created_at) VALUES (?, ?, 'Thing', '', NULL, 2, '', ?)");
+    for (let i = 0; i < 199; i++) add.run(`w${i}`, sam.member.id, new Date().toISOString());
+    const last = await as<WishlistItem>(t, sam.cookie, 'POST', url, { title: 'The two hundredth' });
+    expect(last.status).toBe(200);
+    const more = await as(t, sam.cookie, 'POST', url, { title: 'One too many' });
+    expect(more.status).toBe(400);
+    expect(more.body.message).toMatch(/wishlist is full/);
+    // Other people's lists have their own room.
+    expect((await as(t, jo.cookie, 'POST', url, { title: 'Socks' })).status).toBe(200);
+    // Taking one off makes room, and putting it back needs that room.
+    expect((await as(t, sam.cookie, 'DELETE', `${url}/${last.body.id}`)).status).toBe(200);
+    expect((await as(t, sam.cookie, 'POST', url, { title: 'Another' })).status).toBe(200);
+    const deleted = (await as<DeletedItem[]>(t, sam.cookie, 'GET', '/api/trash')).body.find((d) => d.recordId === last.body.id)!;
+    expect((await as(t, sam.cookie, 'POST', `/api/trash/${deleted.id}/restore`)).status).toBe(400);
+  });
+
+  it('leaves a price over the children’s limit off a child’s claim', async () => {
+    const { jo, sam } = await family(t);
+    const url = '/api/occasions/wishlists/items';
+    const dear = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Camera', price: 900 })).body;
+    const cheap = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Pens', price: 4 })).body;
+    expect((await as<GiftIdea>(t, sam.cookie, 'POST', `${url}/${dear.id}/claim`, {})).body).toMatchObject({ name: 'Camera', price: null });
+    expect((await as<GiftIdea>(t, sam.cookie, 'POST', `${url}/${cheap.id}/claim`, {})).body).toMatchObject({ price: 4 });
+    expect((await t.api<GiftIdea>('POST', `${url}/${dear.id}/claim`, {})).status).not.toBe(500);
+  });
+
+  it('lets a child named as buyer take back only a present they added', async () => {
+    const { jo, kit } = await family(t);
+    const url = '/api/occasions/wishlists/items';
+    const item = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Gloves' })).body;
+    const claim = (await t.api<GiftIdea>('POST', `${url}/${item.id}/claim`, {})).body;
+    expect((await t.api('PATCH', `/api/occasions/gifts/${claim.id}`, { buyerId: kit.member.id, status: 'bought' })).status).toBe(200);
+    const refused = await as(t, kit.cookie, 'DELETE', `${url}/${item.id}/claim`);
+    expect(refused.status).toBe(403);
+    expect(refused.body.message).toMatch(/grown-up added this present/);
+    expect((await t.api<GiftIdea[]>('GET', '/api/occasions/gifts')).body.map((g) => g.id)).toContain(claim.id);
+    // Their own claim is still theirs to drop.
+    const other = (await as<WishlistItem>(t, jo.cookie, 'POST', url, { title: 'Hat' })).body;
+    await as(t, kit.cookie, 'POST', `${url}/${other.id}/claim`, {});
+    expect((await as(t, kit.cookie, 'DELETE', `${url}/${other.id}/claim`)).body).toEqual({ ok: true });
+  });
+
   it('leaves a grown-up who is made a child in charge of their own list', async () => {
     const { alex, jo } = await family(t);
     const url = '/api/occasions/wishlists/items';
@@ -1223,7 +1378,10 @@ describe('family bucket list', () => {
     // Not done after all: the line about how it went is kept, in case it was a slip.
     expect((await t.api<BucketListItem>('DELETE', `/api/occasions/bucket/${a.id}/done`)).body).toMatchObject({ doneOn: null, doneNotes: 'Windy and brilliant' });
     expect((await t.api('DELETE', `/api/occasions/bucket/${a.id}`)).body).toEqual({ ok: true });
-    expect(removeFor).toHaveBeenCalledWith('occasions.bucket', a.id); // its photos go with it
+    expect(removeFor).not.toHaveBeenCalled(); // its photos wait with it in Recently deleted
+    const waiting = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === a.id)!;
+    expect((await t.api('DELETE', `/api/trash/${waiting.id}`)).status).toBe(200);
+    expect(removeFor).toHaveBeenCalledWith('occasions.bucket', a.id); // and go when it is gone for good
     expect((await t.api('POST', '/api/occasions/bucket/no-such/done', {})).status).toBe(404);
   });
 });
@@ -1587,17 +1745,19 @@ describe('occasions: fixes after review', () => {
     expect((await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Family day', date: '2027-05-01' })).body.forEveryone).toBe(true);
   });
 
-  it('turns presents for a birthday that no longer exists into any-time ideas and drops its budget', async () => {
+  it('shows presents for a birthday with no date as any-time ideas, without its budget, until the date is back', async () => {
     const f = await family(t);
     const bday = `birthday-m-${f.sam.member.id}`;
     const gift = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: member(f.sam.member.id), name: 'Kite', occasionId: bday })).body;
     await t.api('PUT', `/api/occasions/${bday}/budget`, { recipient: member(f.sam.member.id), amount: 40 });
     await t.api('PATCH', `/api/members/${f.sam.member.id}`, { birthday: null });
     expect((await t.api<GiftIdea[]>('GET', '/api/occasions/gifts?occasionId=none')).body).toMatchObject([{ id: gift.id, occasionId: null, year: null }]);
-    // Put the date back: the presents stay any-time ideas and the old budget does not come back.
+    // Changing one while the date is missing leaves where it belongs alone.
+    expect((await t.api<GiftIdea>('PATCH', `/api/occasions/gifts/${gift.id}`, { notes: 'The red one' })).body).toMatchObject({ occasionId: null, year: null });
+    // Put the date back: the presents and the budget are as they were.
     await t.api('PATCH', `/api/members/${f.sam.member.id}`, { birthday: '2018-03-14' });
     const view = (await t.api<OccasionGiftsView>('GET', `/api/occasions/${bday}/gifts`)).body;
-    expect(view.groups[0]).toMatchObject({ gifts: [], money: { budget: null } });
+    expect(view.groups[0]).toMatchObject({ gifts: [{ id: gift.id, occasionId: bday }], money: { budget: 40 } });
 
     // The same for an added person.
     const granBday = `birthday-p-${f.gran.id}`;
@@ -1605,7 +1765,7 @@ describe('occasions: fixes after review', () => {
     await t.api('PUT', `/api/occasions/${granBday}/budget`, { recipient: person(f.gran.id), amount: 25 });
     await t.api('PATCH', `/api/occasions/people/${f.gran.id}`, { birthday: null });
     expect((await t.api<GiftIdea[]>('GET', '/api/occasions/gifts?occasionId=none')).body.map((g) => g.id)).toContain(slippers.id);
-    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM occasions_budgets').get()).toEqual({ n: 0 });
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM occasions_budgets WHERE occasion_id = ?').get(granBday)).toEqual({ n: 0 });
   });
 
   it('shows nobody anything new when a member is removed', async () => {

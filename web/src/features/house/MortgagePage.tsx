@@ -4,7 +4,7 @@ import { Check, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import type { HouseMortgageInput, HouseMortgageOverview, HouseMortgageView, HouseProperty } from '@homewick/shared';
 import { Attachments } from '../attachments/Attachments';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, confirmDialog, toast } from '../../ui';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { useModuleEnabled } from '../../shell/areas';
 import { PhoneLink } from '../demo';
 import { houseApi, useAct, useEstimate, useMortgage } from './api';
@@ -713,7 +713,7 @@ export function MortgagePage() {
     >
       {query.isPending ? (
         <LoadingBlock label="Loading the mortgage…" />
-      ) : query.isError || !data ? (
+      ) : !data || isRefusal(query.error) ? (
         <LoadError what="the mortgage" error={query.error} onRetry={() => void query.refetch()} />
       ) : data.parts.length === 0 ? (
         <EmptyState

@@ -17,6 +17,7 @@ import { CatalogueNote, useCatalogueStatus } from './CatalogueNote';
 import { EVENT_GROUP_LABEL, groupEvents, LOCAL_CATEGORY_LABEL } from './format';
 import { LocalEventCard } from './LocalEventCard';
 import { useKeepScroll } from './scroll';
+import { isRefusal } from '../../../lib/api';
 
 export type LocalSection = 'whats-on' | 'days-out' | 'food-drink' | 'date-nights' | 'saved' | 'calendar';
 
@@ -277,7 +278,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
         <LoadingBlock label="Looking for what's on…" />
       ) : isPlusRequired(list.error) ? (
         <PlusNotice feature="discover.localIntegrations" />
-      ) : list.isError ? (
+      ) : !list.data || isRefusal(list.error) ? (
         <QueryError title="Couldn't load local events" error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
       ) : events.length === 0 ? (
         <EmptyState

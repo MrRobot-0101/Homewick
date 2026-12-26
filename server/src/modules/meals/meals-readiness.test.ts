@@ -245,6 +245,26 @@ describe('Recently deleted', () => {
     expect(removeFor).toHaveBeenCalledWith('meals.recipe', curry.id);
   });
 
+  it('links earlier days, leftovers and waiting ideas to a recipe again when it is put back', async () => {
+    const curry = await addRecipe({ title: 'Chickpea curry', ingredients: [ing(1, 'tin', 'chickpeas')] });
+    const cooked = await plan({ date: day(-3), recipeId: curry.id });
+    const left = await plan({ date: day(-2), title: 'Leftover curry', leftoverOf: curry.id });
+    const changed = await plan({ date: day(-4), recipeId: curry.id });
+    await t.api('POST', '/api/meals/requests', { recipeId: curry.id });
+
+    await t.api('DELETE', `/api/meals/recipes/${curry.id}`);
+    await plan({ date: day(-4), title: 'Soup' }); // corrected since: stays as it now is
+    const item = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === curry.id)!;
+    expect((await t.api('POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+
+    const days = (await t.api<PlannedMeal[]>('GET', `/api/meals/plan?from=${day(-7)}&to=${MON}`)).body;
+    expect(days.find((m) => m.id === cooked.id)!.recipeId).toBe(curry.id);
+    expect(days.find((m) => m.id === left.id)!.leftoverOf).toBe(curry.id);
+    expect(days.find((m) => m.id === changed.id)).toMatchObject({ title: 'Soup', recipeId: null });
+    expect((await t.api<Recipe>('GET', `/api/meals/recipes/${curry.id}`)).body).toMatchObject({ timesCooked: 1, lastCooked: day(-3) });
+    expect((await t.api<{ recipeId: string | null }[]>('GET', '/api/meals/requests')).body[0]!.recipeId).toBe(curry.id);
+  });
+
   it('puts back a deleted meal or a cleared week, but never over a meal planned since', async () => {
     const one = await plan({ date: MON, title: 'Soup' });
     await plan({ date: day(1), title: 'Pie' });

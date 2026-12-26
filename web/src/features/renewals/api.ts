@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EnergyComparison, EnergyReference, EnergyTariff, EnergyTariffInput, ID, IsoDate, RenewalInput, RenewalView, RenewedInput } from '@homewick/shared';
 import { api } from '../../lib/api';
-import { toastError } from '../../ui';
+import { toast, toastError } from '../../ui';
 import { pathId } from '../../lib/apiPath';
 
 /* Every key starts with the 'renewals' topic so realtime invalidation reaches it. */
@@ -68,6 +68,8 @@ export function useDeleteRenewal() {
       qc.setQueryData<RenewalView[]>(LIST, (old) => old?.filter((r) => r.id !== id));
       return { previous };
     },
+    // Said here, not by the caller: its page has usually gone by the time the answer comes.
+    onSuccess: () => toast('Deleted'),
     onError: (err, _id, ctx) => {
       if (ctx?.previous) qc.setQueryData(LIST, ctx.previous);
       toastError(err);
@@ -131,6 +133,8 @@ export interface ManualReferenceInput {
   url?: string | null;
   /** True when these are the current Ofgem price-cap figures rather than a supplier's quote. */
   isPriceCap?: boolean;
+  /** Price-cap figures: the first day of the quarter they are for. */
+  periodFrom?: IsoDate | null;
 }
 
 export function useSaveManualReference() {

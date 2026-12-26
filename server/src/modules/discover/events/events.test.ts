@@ -133,6 +133,22 @@ describe('categories (rules, no AI)', () => {
     expect(categorise({ title: 'Car boot', description: 'Free parking', allDay: true, startTime: null }).free).toBe(false);
   });
 
+  it.each([
+    'Free entry for under 5s. Pay at the gate.',
+    'Free entry for under 5s.',
+    'Free admission for children with a paying adult.',
+    'Under 12s get free entry.',
+    'Free entry for members.',
+    'Free to attend for carers.',
+    'Free entry before noon, adults £8 after.',
+  ])('is not free when only some people get in free: %s', (description) => {
+    expect(categorise({ title: 'Steam Fair', description, allDay: true, startTime: null }).free).toBe(false);
+  });
+
+  it.each(['Free entry, free parking.', 'Free admission for all the family.', 'Fun for children. Free entry.'])('is still free for everyone: %s', (description) => {
+    expect(categorise({ title: 'Steam Fair', description, allDay: true, startTime: null }).free).toBe(true);
+  });
+
   it('every event gets at least one category', () => {
     for (const e of [...WG, ...GRAND]) expect(cat(e).categories.length).toBeGreaterThan(0);
   });
@@ -348,6 +364,137 @@ describe('ingest', () => {
     ing.ingest([{ ...vbRadio, title: 'Radio Days (Postponed)' }], meta('whatson', 1));
     const e = store.between('2027-05-06', '2027-05-06')[0];
     expect(e).toMatchObject({ title: 'Radio Days', status: 'postponed' });
+  });
+
+  it('a status word in a title counts when the source only says "scheduled", and not over anything firmer', () => {
+    const n = (title: string, status: SourcedEvent['status']) => normaliseEvent(ev('s', title, '2027-05-06T19:30', { status }), TZ).event!;
+    expect(n('POSTPONED: Comedy Night', 'scheduled')).toMatchObject({ title: 'Comedy Night', status: 'postponed' });
+    expect(n('CANCELLED - Comedy Night', 'scheduled').status).toBe('cancelled');
+    expect(n('Comedy Night (Postponed)', 'rescheduled').status).toBe('rescheduled');
+    expect(n('A New Date Night Comedy', 'scheduled').status).toBe('scheduled');
+    expect(n('Comedy Night - new date', 'scheduled').status).toBe('rescheduled');
+  });
+
+  it('notes what a lower-priority source says without changing the status', () => {
+    const { store, ing, meta } = setup();
+    const show = (id: string, title: string) => ev(id, title, '2027-05-06T19:30');
+    ing.ingest([show('a', 'Radio Days')], meta('grand', 3));
+    expect(ing.ingest([show('b', 'CANCELLED - Radio Days')], meta('community', 0))).toMatchObject({ duplicatesRemoved: 1, cancelled: 0 });
+    const [e] = store.between('2027-05-06', '2027-05-06');
+    expect(e).toMatchObject({ status: 'scheduled', statusNote: 'community lists it as cancelled.' });
+    // The leading source's own word does change it.
+    ing.ingest([show('a', 'CANCELLED - Radio Days')], meta('grand', 3));
+    expect(store.get(e.id)).toMatchObject({ status: 'cancelled', statusNote: 'grand lists it as cancelled.' });
+  });
+
+  it('saves a corrected position and picture without raising the calendar sequence', () => {
+    const { store, ing, meta } = setup();
+    const show = (more: Partial<SourcedEvent>) => ev('a', 'Radio Days', '2027-05-06T19:30', more);
+    ing.ingest([show({ latitude: 52.2, longitude: -1.2 })], meta('grand', 3));
+    const before = store.between('2027-05-06', '2027-05-06')[0];
+    const r = ing.ingest([show({ latitude: 52.3, longitude: -1.3, imageUrl: 'https://events.example/poster.jpg' })], meta('grand', 3));
+    expect(r.updated).toBe(1);
+    expect(store.get(before.id)).toMatchObject({ latitude: 52.3, longitude: -1.3, imageUrl: 'https://events.example/poster.jpg', sequence: before.sequence, updatedAt: before.updatedAt });
+  });
+
+  it('leaves a placeholder end year out, and skips a listing that starts in one', () => {
+    const { store, ing, meta } = setup();
+    const forever = ev('forever', 'Permanent Display', '2026-12-20', { allDay: true, end: '9999-12-31' });
+    const far = ev('far', 'Open Studio', '2026-12-20T10:00', { end: '9999-12-31T23:00:00Z' });
+    expect(ing.ingest([forever, far, ev('a', 'Radio Days', '2027-05-06T19:30')], meta('grand', 3))).toMatchObject({ added: 3 });
+    expect(store.between('2026-12-01', '2027-12-31').map((e) => e.title).sort()).toEqual(['Open Studio', 'Permanent Display', 'Radio Days']);
+    expect(normaliseEvent(forever, TZ).event).toMatchObject({ startDate: '2026-12-20', endDate: '2026-12-20' });
+    expect(normaliseEvent(ev('never', 'To Be Announced', '9999-12-31', { allDay: true }), TZ)).toMatchObject({ event: null, reason: 'bad date' });
+  });
+
+  it('keeps a party that runs past midnight on the day it starts', () => {
+    const n = (end: string) => normaliseEvent(ev('s', 'Winter Party', '2027-02-05T20:00', { end }), TZ).event!;
+    expect(n('2027-02-06T01:00')).toMatchObject({ startDate: '2027-02-05', endDate: '2027-02-05', endTime: '01:00', endUtc: '2027-02-06T01:00:00.000Z' });
+    expect(n('2027-02-06T00:00')).toMatchObject({ endDate: '2027-02-05' });
+    expect(n('2027-02-06T11:00')).toMatchObject({ endDate: '2027-02-06' });
+    expect(n('2027-02-07T01:00')).toMatchObject({ endDate: '2027-02-07' });
+  });
+
+  it('keeps a matinee and an evening performance apart, and pairs each with its own', () => {
+    const { store, ing, meta } = setup();
+    const show = (id: string, time: string) => ev(id, 'The Snowman', `2026-12-20T${time}`);
+    ing.ingest([show('mat', '14:00')], meta('tickets', 3));
+    expect(ing.ingest([show('eve', '19:30')], meta('village', 1))).toMatchObject({ added: 1, duplicatesRemoved: 0 });
+    expect(store.between('2026-12-20', '2026-12-20').map((e) => e.startTime)).toEqual(['14:00', '19:30']);
+
+    // Listed by a third source the other way round, with door times: each still goes with its own.
+    expect(ing.ingest([show('e2', '19:00'), show('m2', '13:30')], meta('third', 0))).toMatchObject({ added: 0, duplicatesRemoved: 2 });
+    const byId = (source: string, id: string) => store.get(store.link(source, id)!.eventId)!.startTime;
+    expect([byId('third', 'e2'), byId('third', 'm2')]).toEqual(['19:30', '14:00']);
+  });
+
+  it('separates a matinee and an evening performance that were stored as one event, once', () => {
+    const { store, ing, meta } = setup();
+    const show = (id: string, time: string) => ev(id, 'The Snowman', `2026-12-20T${time}`);
+    ing.ingest([show('mat', '14:00')], meta('tickets', 3));
+    ing.ingest([show('eve', '19:30')], meta('village', 1));
+    // Start with both listings stored under the matinee's event.
+    const matinee = store.link('tickets', 'mat')!.eventId;
+    const evening = store.link('village', 'eve')!;
+    store.db.transaction(() => {
+      store.saveLink({ ...evening, eventId: matinee });
+      store.delete(evening.eventId);
+    })();
+    // A run finds both listings again and leaves them as they are.
+    ing.ingest([show('mat', '14:00')], meta('tickets', 3));
+    ing.ingest([show('eve', '19:30')], meta('village', 1));
+    expect(store.between('2026-12-20', '2026-12-20')).toHaveLength(1);
+
+    expect(ing.splitPerformances()).toBe(1);
+    expect(store.between('2026-12-20', '2026-12-20').map((e) => e.startTime)).toEqual(['14:00', '19:30']);
+    expect(store.link('tickets', 'mat')!.eventId).toBe(matinee);
+    expect(store.link('village', 'eve')!.eventId).toBe(evening.eventId);
+    expect(ing.ingest([show('eve', '19:30')], meta('village', 1))).toMatchObject({ added: 0, unchanged: 1 });
+    expect(ing.splitPerformances()).toBe(0);
+  });
+
+  it('gives the separated performance a new id when the event it leaves had its own', () => {
+    const { store, ing, meta } = setup();
+    const show = (id: string, time: string) => ev(id, 'The Snowman', `2026-12-20T${time}`);
+    // The evening listing came first and named the event; the venue's matinee leads it.
+    ing.ingest([show('eve', '19:30')], meta('village', 1));
+    const own = store.link('village', 'eve')!.eventId;
+    ing.ingest([show('mat', '14:00')], meta('tickets', 3));
+    const mat = store.link('tickets', 'mat')!;
+    store.db.transaction(() => {
+      store.saveLink({ ...mat, eventId: own });
+      store.delete(mat.eventId);
+      ing.rebuild(own, store.get(own));
+    })();
+    expect(store.get(own)!.startTime).toBe('14:00');
+
+    expect(ing.splitPerformances()).toBe(1);
+    expect(store.link('village', 'eve')!.eventId).not.toBe(own);
+    expect(store.between('2026-12-20', '2026-12-20').map((e) => e.startTime)).toEqual(['14:00', '19:30']);
+  });
+
+  it('only a listing inside the area asked for can go missing', () => {
+    const { store, ing, meta } = setup();
+    // About 5 km and 45 km from the middle of the area.
+    const near = ev('near', 'Radio Days', '2027-05-06T19:30', { latitude: 52.245, longitude: -1.2 });
+    const far = ev('far', 'Big Band Swing', '2027-02-05T19:30', { latitude: 52.605, longitude: -1.2 });
+    const nowhere = ev('nowhere', 'Folk Night', '2027-01-29T19:30');
+    const asked = (radiusKm: number): IngestMeta => ({ ...meta('tickets', 2), area: { latitude: 52.2, longitude: -1.2, radiusKm } });
+    ing.ingest([near, far, nowhere], asked(50));
+    for (let i = 0; i < MISSING_RUNS_TO_DROP; i++) expect(ing.ingest([near], asked(40)).cancelled).toBe(0);
+    expect(store.between('2027-01-01', '2027-12-31').map((e) => e.status)).toEqual(['scheduled', 'scheduled', 'scheduled']);
+    // Inside the area and gone, it is still marked.
+    for (let i = 0; i < MISSING_RUNS_TO_DROP; i++) ing.ingest([near], asked(50));
+    expect(store.get(store.link('tickets', 'far')!.eventId)!.status).toBe('cancelled');
+  });
+
+  it('removes the listings of an address that is no longer listed, keeping what others list', () => {
+    const { store, ing, meta } = setup();
+    ing.ingest([wg('Radio Days')], meta('grand', 3));
+    ing.ingest([{ ...vbRadio, sourceEventId: 'old:radio' }, ev('old:folk', 'Folk Night', '2027-01-29T19:30'), ev('kept:darts', 'Championship Darts', '2027-03-12T18:00')], meta('icsfeeds', 0));
+    expect(ing.removeListings('icsfeeds', (id) => id.startsWith('kept:'))).toBe(2);
+    expect(store.between('2027-01-01', '2027-12-31').map((e) => e.title)).toEqual(['Championship Darts', 'Radio Days']);
+    expect(store.linksForSource('icsfeeds').map((l) => l.sourceEventId)).toEqual(['kept:darts']);
   });
 
   it('clears out events that have ended', () => {

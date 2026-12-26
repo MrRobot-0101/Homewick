@@ -10,6 +10,7 @@ import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page,
 import { useAddItem, useDateSuggestion, useDeleteItem, useInventory, useMoveItem, useUpdateItem, useUseItem, useUseItUp } from './api';
 import { amountText, expiryText, foodEmoji, splitAmount, lowerFirst, niceDate, PLACE_ICON, PLACE_LABEL, PLACES, STATE_TONE, UNITS } from './format';
 import { Group, MealsTabs, Pill, RecipeRow } from './parts';
+import { readFailed } from '../../lib/api';
 
 type Filter = 'all' | StorePlace;
 
@@ -102,7 +103,7 @@ export function InventoryPage() {
       )}
 
       {inventory.isLoading && <LoadingBlock label="Looking in the cupboards…" />}
-      {inventory.isError && <EmptyState icon="🧊" title="The kitchen list would not load" body="Check your connection and try again." action={<Button onClick={() => inventory.refetch()}>Try again</Button>} />}
+      {readFailed(inventory) && <EmptyState icon="🧊" title="The kitchen list would not load" body="Check your connection and try again." action={<Button onClick={() => inventory.refetch()}>Try again</Button>} />}
 
       {inventory.data && items.length === 0 && (
         <EmptyState icon="🧊" title="Nothing here yet" />

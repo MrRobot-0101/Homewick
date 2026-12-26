@@ -8,6 +8,7 @@ import { calls, useAct, useChargingSetup, usePrices } from './api';
 import { ago, longDate, parseNum, rate, str } from './format';
 import { BackLink, LoadError, MoreOptions, NumField, Pill } from './parts';
 import { PriceChart, pricesVary } from './PriceChart';
+import { isRefusal } from '../../lib/api';
 
 const MODES: { value: ChargingTariffMode; label: string }[] = [
   { value: 'standard', label: 'One price' },
@@ -448,7 +449,7 @@ export function ChargingSetupPage() {
   return (
     <Page title="Electricity for charging" className="veh">
       <BackLink />
-      {query.isPending ? <LoadingBlock /> : query.isError ? <LoadError what="the electricity set-up" error={query.error} onRetry={() => void query.refetch()} /> : <SetupForm setup={query.data} />}
+      {query.isPending ? <LoadingBlock /> : !query.data || isRefusal(query.error) ? <LoadError what="the electricity set-up" error={query.error} onRetry={() => void query.refetch()} /> : <SetupForm setup={query.data} />}
     </Page>
   );
 }

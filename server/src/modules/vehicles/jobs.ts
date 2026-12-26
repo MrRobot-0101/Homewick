@@ -6,15 +6,18 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { DvlaLookup, VehicleDetail } from '@homewick/shared';
+import { entitled } from '../../core/licensing/index.js';
+import type { Actor } from '../../core/types.js';
 import { addDays, localDate, localTime, newId, zonedToUtc } from '../../core/util.js';
 import { costPhrase } from './charging.js';
 import { addMonths } from './dates.js';
-import { createDvlaGuard, keyFingerprint as fingerprint, type DvlaGuard } from './dvla-guard.js';
+import { createDvlaGuard, keyFingerprint as fingerprint, type DvlaGuard, type GuardedLookup } from './dvla-guard.js';
 import { averagePrices, FEED_TTL_MS, feedRetryAfterMs, fetchFeeds } from './fuelprices.js';
 import { motRules, typeFromApproval } from './mot.js';
 import { fetchAgileRates, findAgileProduct, isAgileRegion } from './octopus.js';
+import { RECORD } from './platform.js';
 import { safeTimezone, stateKeys, vehiclesState } from './state.js';
-import { isPlugIn, KIND_META, remindsItself, type AgileCache, type DateRow, type DvlaAttempt, type Store, type VehicleRow } from './store.js';
+import { isPlugIn, KIND_META, remindsItself, type AgileCache, type DateRow, type DvlaAttempt, type Store, type StoredDvlaSnapshot, type VehicleRow } from './store.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -27,6 +30,9 @@ const DVLA_LAG_DAYS = 56;
 const EVENING_LEVEL_MAX_AGE_MS = 48 * HOUR;
 /** Reminders go out from this time of day, the same as the household's other reminders. */
 const REMIND_FROM = '08:30';
+/** The evening message is checked for every ten minutes: a later time than this could fall between the last check and midnight. */
+const LATEST_EVENING = '23:45';
+export const CALCULATED_NOTE = 'First MOT, worked out from when it was first registered. Check the V5C (or GOV.UK) for the exact day.';
 
 /** How long the weekly check leaves a vehicle after failed look-ups in a row: a day, doubling each time, at most a week. */
 export const dvlaRetryAfterMs = (failures: number): number => Math.min(7 * DAY, DAY * 2 ** Math.max(0, failures - 1));
@@ -62,7 +68,9 @@ export interface Jobs {
    * Ask DVLA about one vehicle and apply what it says. `manual` (someone asked) also restores a tax or
    * MOT date the family had deleted; `fresh` (an admin asked) skips the day's cache.
    */
-  refreshDvla(vehicleId: string, opts?: { manual?: boolean; fresh?: boolean }): Promise<DvlaLookup>;
+  refreshDvla(vehicleId: string, opts?: { manual?: boolean; fresh?: boolean; actor?: Actor }): Promise<GuardedLookup & { cleared?: string }>;
+  /** The registration is about to change: keep what was looked up under the old one, to compare the next answer with. */
+  rememberLookedUp(current: VehicleRow): void;
   /** DVLA look-ups by registration, through the cache and limits. */
   dvla: DvlaGuard;
   /**
@@ -88,6 +96,11 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
   let fuelInflight: Promise<void> | null = null;
   const dvla = createDvlaGuard(app, () => store.tz());
 
+  /** Tell an open Money page that a figure it adds up for a car may have changed. */
+  const costsChanged = (): void => {
+    if (app.moduleEnabled('money')) app.bus.publish('money');
+  };
+
   const health = (name: string, s: Parameters<NonNullable<typeof app.services.health>['report']>[1]): void => {
     try {
       app.services.health?.report(name, s);
@@ -104,6 +117,8 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
        VALUES (@id, @vehicle_id, @kind, '', @due_date, @repeat_months, @remind_days_before, @notes, @source, @created_at)`,
     ),
     setDateDue: db.prepare("UPDATE vehicles_dates SET due_date = ?, source = 'dvla' WHERE id = ?"),
+    clearDateDue: db.prepare('UPDATE vehicles_dates SET due_date = NULL, source = ? WHERE id = ?'),
+    deleteDate: db.prepare('DELETE FROM vehicles_dates WHERE id = ?'),
   };
 
   async function doRefreshAgile(): Promise<void> {
@@ -136,6 +151,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
       store.saveAgile({ product, region, fetchedAt: now.toISOString(), attemptedAt: now.toISOString(), problem: null, rates });
       health('octopus-agile', { label: 'Octopus Agile prices (car charging)', status: 'ok', message: null, ok: true, verified: false, detail: { region, pricesUntil: new Date(rates[rates.length - 1].to).toISOString() } });
       app.bus.publish('vehicles');
+      costsChanged();
     } catch {
       if (state.closed) return;
       health('octopus-agile', {
@@ -160,7 +176,15 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
   async function refreshAgile(force = false): Promise<void> {
     const setup = store.storedSetup();
     if (state.closed || setup.mode !== 'agile' || !isAgileRegion(setup.agileRegion)) return;
+    // Half-hourly prices are EV charging (Plus): pages that stay open on Free do not fetch them.
+    if (!entitled(app, 'vehicles.evCharging')) return;
     if (!force && !agileStale(store.agileCache(), setup.agileRegion, state.now(), store.tz())) return;
+    if (force) {
+      // Asked by hand: still no more than once a minute for one region.
+      const cache = store.agileCache();
+      const since = cache.attemptedAt ? state.now().getTime() - Date.parse(cache.attemptedAt) : Infinity;
+      if (cache.region === setup.agileRegion && since >= 0 && since < MINUTE) return agileInflight ?? undefined;
+    }
     if (!agileInflight) {
       agileInflight = doRefreshAgile()
         .catch((err) => app.log.error({ err }, 'vehicles: price refresh failed'))
@@ -215,8 +239,6 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     return true;
   }
 
-  const CALCULATED_NOTE = 'First MOT, worked out from when it was first registered. Check the V5C (or GOV.UK) for the exact day.';
-
   function syncCalculatedMot(vehicleId: string, manual = false): boolean {
     const v = store.row(vehicleId);
     if (v.archived) return false;
@@ -237,9 +259,80 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     return applyDate(v.id, 'mot', rules.firstMotDue, today, manual, CALCULATED_NOTE, 'calculated');
   }
 
-  function applyDvla(v: VehicleRow, found: Extract<DvlaLookup, { ok: true }>, manual: boolean): void {
+  function rememberLookedUp(current: VehicleRow): void {
+    // An earlier one still waiting for its answer is the car the details came from.
+    if (!current.registration || state.kv.get(stateKeys.dvlaFormer(current.id))) return;
+    let snapshot: Partial<StoredDvlaSnapshot> = {};
+    try {
+      snapshot = current.dvla ? (JSON.parse(current.dvla) as Partial<StoredDvlaSnapshot>) : {};
+    } catch {
+      /* an unreadable snapshot says nothing */
+    }
+    // A snapshot may not have make, colour and year: the day's cache may still have them.
+    const answer = state.kv.get<{ result: DvlaLookup }>(stateKeys.dvlaCache(current.registration))?.result;
+    const cached = answer?.ok ? answer : null;
+    if (!current.dvla && !cached) return;
+    const gave = snapshot.gave ?? (cached ? { make: cached.make, colour: cached.colour, year: cached.year } : undefined);
+    state.kv.set(stateKeys.dvlaFormer(current.id), { ...snapshot, gave, firstRegistered: snapshot.firstRegistered ?? cached?.firstRegistered ?? null });
+  }
+
+  /** DVLA describes another car than before: the make or the month of first registration differ. */
+  function differentCar(old: Partial<StoredDvlaSnapshot>, found: Extract<DvlaLookup, { ok: true }>): boolean {
+    const differ = (a: string | null | undefined, b: string | null) => !!a && !!b && a.toLowerCase() !== b.toLowerCase();
+    return differ(old.gave?.make, found.make) || differ(old.firstRegistered, found.firstRegistered);
+  }
+
+  /**
+   * Clear what was looked up for another car: details still as that look-up gave them, and its MOT and tax dates
+   * unless one has since been marked done. What the family typed in stays. Says what went.
+   */
+  function clearLookedUp(v: VehicleRow, old: Partial<StoredDvlaSnapshot>): { row: VehicleRow; cleared: string[] } {
+    const row = { ...v };
+    const gave = old.gave;
+    if (gave?.make && row.make === gave.make) row.make = '';
+    if (gave?.colour && row.colour === gave.colour) row.colour = '';
+    if (gave?.year && row.year === gave.year) row.year = null;
+    if (old.firstRegistered && row.first_registered === old.firstRegistered) row.first_registered = null;
+    const type = typeFromApproval(old.typeApproval ?? null);
+    if (type && row.vehicle_type === type) row.vehicle_type = null;
+    const cleared = (['make', 'colour', 'year', 'first_registered', 'vehicle_type'] as const).some((k) => row[k] !== v[k]) ? ['details'] : [];
+
+    for (const d of store.q.dates.all(v.id) as DateRow[]) {
+      if ((d.kind !== 'mot' && d.kind !== 'tax') || d.last_done_date) continue;
+      const said = d.kind === 'mot' ? old.motExpiryDate : old.taxDueDate;
+      // A worked-out MOT stays unless what it was worked out from has just been cleared.
+      const workedOut = d.source === 'calculated' && (row.first_registered !== v.first_registered || row.year !== v.year);
+      if (d.source !== 'dvla' && !workedOut && !(said && d.due_date === said)) continue;
+      if (d.due_date) cleared.push(d.kind === 'mot' ? 'MOT date' : 'tax date');
+      if (d.cost === null && !d.provider && !d.policy_number && (!d.notes || d.notes === CALCULATED_NOTE)) {
+        q.deleteDate.run(d.id);
+        state.kv.remove(stateKeys.reminded(d.id));
+      } else {
+        // The family has put something of theirs on it: only the date goes.
+        q.clearDateDue.run(d.kind === 'mot' ? 'calculated' : 'manual', d.id);
+      }
+    }
+    return { row, cleared };
+  }
+
+  /** Returns what was cleared, in words, when the answer turned out to be about another car. */
+  function applyDvla(v: VehicleRow, found: Extract<DvlaLookup, { ok: true }>, manual: boolean, actor: Actor): string | undefined {
     const today = store.today();
+    let said: string | undefined;
     db.transaction(() => {
+      const former = state.kv.get<Partial<StoredDvlaSnapshot>>(stateKeys.dvlaFormer(v.id));
+      if (former) {
+        state.kv.remove(stateKeys.dvlaFormer(v.id));
+        if (differentCar(former, found)) {
+          const { row, cleared } = clearLookedUp(v, former);
+          v = row;
+          if (cleared.length) {
+            const list = cleared.length > 1 ? `${cleared.slice(0, -1).join(', ')} and ${cleared[cleared.length - 1]}` : cleared[0];
+            const were = cleared.length > 1 || cleared[0] === 'details' ? 'were' : 'was';
+            said = `DVLA shows a different car under the new registration, so the old car’s ${list} ${were} cleared.`;
+          }
+        }
+      }
       // DVLA fills in what the family has not said; it never overrides what they chose.
       const vehicleType = v.vehicle_type ?? typeFromApproval(found.typeApproval) ?? null;
       q.setDvla.run(JSON.stringify(store.snapshotOf(found)), v.make || found.make, v.colour || found.colour, v.year ?? found.year, v.first_registered ?? found.firstRegistered, vehicleType, v.id);
@@ -248,8 +341,17 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
       if (found.motExpiryDate) applyDate(v.id, 'mot', found.motExpiryDate, today, manual);
       else syncCalculatedMot(v.id, manual);
     })();
+    if (said) {
+      try {
+        app.services.activity?.record({ module: 'vehicles', action: 'updated', recordType: RECORD.vehicle, recordId: v.id, summary: `${v.nickname}: ${said}`, url: `/vehicles/${v.id}`, actor, adultOnly: true });
+      } catch (err) {
+        app.log.error({ err }, 'vehicles: could not write to the activity log');
+      }
+    }
     app.bus.publish('vehicles');
     app.bus.publish('agenda');
+    costsChanged();
+    return said;
   }
 
   /** Remember a look-up that did not work, for backing off and for showing on the car's page. */
@@ -262,16 +364,20 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     state.kv.set(stateKeys.dvlaAttempt(v.id), { at: state.now().toISOString(), failures: (same?.failures ?? 0) + 1, registration: v.registration, key: print, problem: found.message } satisfies DvlaAttempt);
   }
 
-  async function refreshDvla(vehicleId: string, opts: { manual?: boolean; fresh?: boolean } = {}): Promise<DvlaLookup> {
+  async function refreshDvla(vehicleId: string, opts: { manual?: boolean; fresh?: boolean; actor?: Actor } = {}): Promise<GuardedLookup & { cleared?: string }> {
     const v = store.row(vehicleId);
     if (!v.registration) return { ok: false, reason: 'bad-registration', message: 'Add the registration number first.' };
     state.kv.set(stateKeys.dvlaAsked(vehicleId), state.now().toISOString());
     const found = await dvla.lookup(v.registration, { fresh: opts.fresh === true });
     if (state.closed) return found;
     if (found.ok) {
-      applyDvla(store.row(vehicleId), found, opts.manual === true);
+      const now = store.row(vehicleId);
+      // Changed while DVLA was being asked: this answer is about the old one.
+      if (now.registration !== v.registration) return found;
+      const cleared = applyDvla(now, found, opts.manual === true, opts.actor ?? { memberId: null });
       state.kv.remove(stateKeys.dvlaAttempt(vehicleId));
-    } else {
+      if (cleared) return { ...found, cleared };
+    } else if (!found.ownLimit) {
       failed(v, found);
       app.bus.publish('vehicles');
     }
@@ -316,6 +422,8 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
           done++;
           continue;
         }
+        // Homewick's own limit: the ones not yet asked about are left for the next run.
+        if (found.ownLimit) break;
         // (refreshDvla has already noted the failure for this vehicle.)
         // No point asking about the rest with a key DVLA has turned down, or while it is busy:
         // they all wait their turn too.
@@ -394,7 +502,8 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     const now = state.now();
     const tz = safeTimezone(app.settings.get().timezone);
     const today = localDate(tz, now);
-    if (localTime(tz, now) < setup.eveningNotifyTime) return 0;
+    const due = setup.eveningNotifyTime > LATEST_EVENING ? LATEST_EVENING : setup.eveningNotifyTime;
+    if (localTime(tz, now) < due) return 0;
     if (state.kv.get<string>(KEY_EVENING) === today) return 0;
     await refreshAgile();
     if (state.closed) return 0;
@@ -478,6 +587,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
       health('fuel-prices', { label: 'Forecourt fuel prices', status: 'error', message: problem, ok: false, verified: false, detail: { feeds: result.asked, failuresInARow: failures } });
     }
     app.bus.publish('vehicles');
+    costsChanged();
   }
 
   async function refreshFuelPrices(force = false): Promise<void> {
@@ -499,5 +609,5 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     return fuelInflight;
   }
 
-  return { refreshAgile, refreshDvla, refreshDvlaAll, eveningRun, mileageReminders, dvla, syncCalculatedMot: (id) => syncCalculatedMot(id), refreshFuelPrices };
+  return { refreshAgile, refreshDvla, rememberLookedUp, refreshDvlaAll, eveningRun, mileageReminders, dvla, syncCalculatedMot: (id) => syncCalculatedMot(id), refreshFuelPrices };
 }

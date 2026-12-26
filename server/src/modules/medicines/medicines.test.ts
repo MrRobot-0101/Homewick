@@ -285,6 +285,16 @@ describe('medicines: logging a dose', () => {
     expect((await log(h.jamieCookie, med.id, { status: 'skipped' })).status).toBe(409);
   });
 
+  it('refuses a dose sent from a list made on an earlier day', async () => {
+    const med = await sertraline();
+    setClock(t, at('09:00', '2026-12-08'));
+    const late = await log(h.jamieCookie, med.id, { time: '08:00', date: TODAY });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('out_of_date');
+    expect(doseRows(med.id)).toHaveLength(0);
+    expect((await log(h.jamieCookie, med.id, { time: '08:00', date: '2026-12-08' })).status).toBe(200);
+  });
+
   it('only today, never in the future, and the right time when there is more than one', async () => {
     const med = await addMedicine(h.jamieCookie, h.jamie.id, { name: 'Metformin', schedule: 'daily', times: ['08:00', '18:00'] });
     setClock(t, at('09:00'));
@@ -393,6 +403,50 @@ describe('medicines: stock and reminders', () => {
     await take('14:00');
     await take('15:00');
     expect(stockOf(med.id)).toBe(0);
+  });
+
+  it('a dose taken back puts the stock above the line again, so running low is said again when it is', async () => {
+    const send = stubNotify(t);
+    const med = await addMedicine(h.jamieCookie, h.jamie.id, { name: 'Inhaler', schedule: 'as-needed', stock: 6, lowStockAt: 5 });
+    setClock(t, at('08:00'));
+    const wrong = (await log(h.jamieCookie, med.id)).body.recentLogs[0]!;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await as(t, h.jamieCookie, 'POST', `/api/medicines/logs/${wrong.id}/undo`)).status).toBe(200);
+    setClock(t, at('09:00', '2026-12-08'));
+    expect((await log(h.jamieCookie, med.id)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('a time changed after today’s dose was logged takes the log with it, so it is not asked for again', async () => {
+    const send = stubNotify(t);
+    const med = await addMedicine(h.jamieCookie, h.jamie.id, { name: 'Sertraline', schedule: 'daily', times: ['08:00', '20:00'] });
+    setClock(t, at('08:05'));
+    expect((await log(h.jamieCookie, med.id, { time: '08:00' })).status).toBe(200);
+    setClock(t, at('08:30'));
+    expect((await as(t, h.jamieCookie, 'PATCH', `/api/medicines/${med.id}`, { times: ['09:00', '20:00'] })).status).toBe(200);
+    const doses = async () => (await as<MedicinesToday>(t, h.jamieCookie, 'GET', '/api/medicines/today')).body.people.find((p) => p.memberId === h.jamie.id)!.doses.map((d) => [d.time, d.log !== null]);
+    expect(await doses()).toEqual([['09:00', true], ['20:00', false]]);
+    for (const time of ['09:00', '09:30']) {
+      setClock(t, at(time));
+      expect(await runJobs(t), time).toBe(0);
+    }
+    expect((await log(h.jamieCookie, med.id, { time: '09:00' })).body.error).toBe('already_logged');
+    // Taking a time away moves nothing: the other dose is still to be taken.
+    expect((await as(t, h.jamieCookie, 'PATCH', `/api/medicines/${med.id}`, { times: ['20:00'] })).status).toBe(200);
+    expect(await doses()).toEqual([['20:00', false]]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('the follow-up for a late-evening dose goes just before midnight', async () => {
+    const send = stubNotify(t);
+    await addMedicine(h.jamieCookie, h.jamie.id, { name: 'Sertraline', schedule: 'daily', times: ['23:45'] });
+    setClock(t, at('23:45'));
+    expect(await runJobs(t)).toBe(1);
+    setClock(t, at('23:54'));
+    expect(await runJobs(t)).toBe(0);
+    setClock(t, at('23:55'));
+    expect(await runJobs(t)).toBe(1);
+    expect(send.mock.calls[1]![0].title).toBe("A medicine hasn't been logged yet");
   });
 
   it('at the time: one reminder to the person and their carers, without the name; one follow-up, then quiet', async () => {
@@ -563,6 +617,15 @@ describe('medicines: recently deleted and export', () => {
     expect(t.app.db.prepare(`SELECT COUNT(*) AS n FROM medicines WHERE name = 'Atorvastatin'`).get()).toEqual({ n: 0 });
     expect((await as<MedicinePerson>(t, h.jamieCookie, 'GET', `/api/medicines/people/${h.jamie.id}`)).body.settings.carerIds).toEqual([]);
   });
+
+  it('someone leaving takes their deleted medicines out of Recently deleted too', async () => {
+    await settings(h.patCookie, h.pat.id, { carerIds: [h.jamie.id] });
+    const theirs = await addMedicine(h.patCookie, h.pat.id, { name: 'Atorvastatin', schedule: 'daily', times: ['21:00'] });
+    const mine = await sertraline();
+    for (const [cookie, id] of [[h.patCookie, theirs.id], [h.jamieCookie, mine.id]] as const) expect((await as(t, cookie, 'DELETE', `/api/medicines/${id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${h.pat.id}`, { parentPin: '482613' })).status).toBeLessThan(300);
+    expect(t.app.db.prepare(`SELECT record_id FROM platform_trash WHERE module = 'medicines'`).all()).toEqual([{ record_id: mine.id }]);
+  });
 });
 
 /* ──────────────────────────────────── Migration ─────────────────────────────────── */
@@ -592,12 +655,16 @@ describe('medicines: a grown-up made a child', () => {
     expect(await seenBy(h.patCookie)).toContain(h.jamie.id);
     // Only they choose who sees them; they can still tick off their own, and their reminders stay with them and their carer.
     expect((await settings(h.patCookie, h.jamie.id, { carerIds: [h.pat.id, h.alex.id] })).status).toBe(403);
-    const mine = await as<MedicinePerson>(t, h.jamieCookie, 'GET', `/api/medicines/people/${h.jamie.id}`);
-    expect(mine.body).toMatchObject({ canLog: true, canChangeSettings: true, canManage: false, settings: { keptPrivate: true, carerIds: [h.pat.id] } });
+    const mine = async () => (await as<MedicinePerson>(t, h.jamieCookie, 'GET', `/api/medicines/people/${h.jamie.id}`)).body;
+    expect(await mine()).toMatchObject({ canLog: true, canChangeSettings: true, canManage: false, settings: { keptPrivate: true, carerIds: [h.pat.id] } });
     setClock(t, at('08:00'));
     await runJobs(t);
     expect(send.mock.calls.map((c) => c[0].memberIds?.slice().sort())).toEqual([[h.jamie.id, h.pat.id].sort()]);
     expect((await log(h.jamieCookie, med.id)).status).toBe(200);
+    // Letting a child log their own doses is for a grown-up to say, also while the medicines are private to them.
+    expect((await settings(h.jamieCookie, h.jamie.id, { childMayLog: true, keptPrivate: false })).status).toBe(403);
+    expect((await settings(h.jamieCookie, h.jamie.id, { childMayLog: true })).status).toBe(403);
+    expect((await mine()).settings).toMatchObject({ keptPrivate: true, childMayLog: false });
 
     // Their own choice opens them to every grown-up.
     expect((await settings(h.jamieCookie, h.jamie.id, { keptPrivate: false })).status).toBe(200);

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plus, Settings2, Sun, Trash2, Tv } from 'lucide-react';
 import { areasForPlace, PALETTES, planPanels, type DisplayDeviceConfig, type DisplayLink, type DisplaySeasonal, type DisplayPanel, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
-import { api, apiRequest } from '../../lib/api';
+import { api, apiRequest, isRefusal, readFailed } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
 import { Button, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
@@ -12,6 +12,7 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import './devices.css';
 import { SettingsSection } from './SettingsSection';
 import { AutosaveStatus, ErrorNote, FormGroup, LinkHandover, Notice, Panel, SaveRow, useDraft } from './components';
+import { changedFields } from './draft';
 import { useSettingsQuery } from './HouseholdSection';
 import { PalettePicker } from './PalettePicker';
 import { PLACE_NAMES, PlaceChoice, seenOnDisplay } from './DisplayPlace';
@@ -25,7 +26,7 @@ import { pathId } from '../../lib/apiPath';
 /** Wall display: pairing screens, and what they show. */
 export function DisplaySection() {
   const settings = useSettingsQuery();
-  const dayLayouts = useDisplayAutosave();
+  const dayLayouts = useDisplayAutosave('day-layouts');
   const seasonal = useDisplayAutosave('seasonal');
   const links = useDisplayLinks().data;
   return (
@@ -45,7 +46,7 @@ export function DisplaySection() {
       <DisplayLinks household={settings.data?.display.panels ?? null} />
       {settings.isLoading ? (
         <LoadingBlock />
-      ) : settings.isError || !settings.data ? (
+      ) : !settings.data || isRefusal(settings.error) ? (
         <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />
       ) : (
         <>
@@ -109,8 +110,8 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
       <Panel>
         {links.isLoading ? (
           <LoadingBlock />
-        ) : links.isError ? (
-          <ErrorNote message={links.error.message} onRetry={() => links.refetch()} />
+        ) : readFailed(links) ? (
+          <ErrorNote message={links.error?.message} onRetry={() => links.refetch()} />
         ) : !links.data?.length ? (
           <EmptyState icon={<Tv size={40} />} title="No displays yet" body="On the screen, choose “Set up as a wall display”." />
         ) : (
@@ -228,8 +229,10 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
   function submit(e: FormEvent) {
     e.preventDefault();
     if (invalid) return;
+    // Only what was changed here, so a page left open does not put back what someone else has since changed.
+    const { slideshowSeconds, ...changed } = changedFields(source, d);
     update.mutate(
-      { display: { theme: d.theme, palette: d.palette, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: seconds, photoMovement: d.photoMovement, nightView: d.nightView, dinnerRollover: d.dinnerRollover } },
+      { display: { ...changed, ...(slideshowSeconds === undefined ? {} : { slideshowSeconds: seconds }) } },
       {
         onSuccess: (saved) => {
           draft.replace(toLook(saved.display));
@@ -516,17 +519,20 @@ function PanelOrderEditor({ value, onChange }: { value: DisplayPanel[]; onChange
 
 /* ───────── Pinned lists ───────── */
 
-function PinnedListsPanel({ display }: { display: DisplaySettings }) {
-  const { save, state } = useDisplayAutosave();
+export function PinnedListsPanel({ display }: { display: DisplaySettings }) {
+  const { save, state } = useDisplayAutosave('pinned-lists');
   const lists = useQuery({ queryKey: ['lists', 'for-display-settings'], queryFn: () => api.get<List[]>('/api/lists') });
-  const pinned = display.pinnedListIds;
+  // Several boxes ticked quickly are several saves. Until the last is back, the answer to an earlier one is out of date.
+  const latest = useRef<ID[] | null>(null);
+  const pinned = (state === 'saving' && latest.current) || display.pinnedListIds;
   const listsPanelOn = display.panels.includes('lists');
 
   const toggle = (id: ID, on: boolean) => {
     const known = new Set((lists.data ?? []).map((l) => l.id));
     // Drop anything pinned that has since been deleted while we're here.
     const kept = pinned.filter((p) => p !== id && known.has(p));
-    save({ pinnedListIds: on ? [...kept, id] : kept });
+    latest.current = on ? [...kept, id] : kept;
+    save({ pinnedListIds: latest.current });
   };
 
   return (
@@ -534,8 +540,8 @@ function PinnedListsPanel({ display }: { display: DisplaySettings }) {
       <Panel>
         {lists.isLoading ? (
           <LoadingBlock />
-        ) : lists.isError ? (
-          <ErrorNote message={lists.error.message} onRetry={() => lists.refetch()} />
+        ) : readFailed(lists) ? (
+          <ErrorNote message={lists.error?.message} onRetry={() => lists.refetch()} />
         ) : !lists.data?.length ? (
           <EmptyState icon={<ListChecks size={40} />} title="No lists yet" body="Make a list first, then pin it here." />
         ) : (

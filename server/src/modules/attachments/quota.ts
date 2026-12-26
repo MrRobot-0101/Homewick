@@ -14,6 +14,21 @@ import { httpError } from '../../core/util.js';
 
 /** Same as the multipart limit in app.ts. */
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;
+/** What may be on disk for uploads still arriving, beyond the room left: not all of it is kept (a file of a kind Homewick does not store). */
+export const ARRIVING_SPARE_BYTES = 2 * MAX_FILE_BYTES;
+/** Bytes taken in by uploads that are still going, for each household (by its database). */
+const arrivingNow = new WeakMap<object, { bytes: number }>();
+
+/** One upload as it comes in. */
+export interface Arriving {
+  /** Count what has just been written. Throws the storage-full message once uploads under way hold far more than there is room for. */
+  take(bytes: number): void;
+  /** A file that is not being kept has been removed. */
+  drop(bytes: number): void;
+  /** The request is over. */
+  end(): void;
+}
+
 /** Admins hear about it, and the settings page warns, from this much of the limit. */
 export const WARN_AT = 0.9;
 
@@ -67,6 +82,8 @@ export interface StorageQuota {
   usage(): StorageUsage;
   /** Throw a friendly 409 when `adding` more bytes would go over the limit. Synchronous, so it can run inside the transaction that saves the rows. */
   check(adding: number): void;
+  /** Start counting an upload as it arrives, so a full household stops taking it in. */
+  arriving(): Arriving;
   /** After an upload: tell the admins once when the household passes 90% of its limit. */
   afterUpload(): void;
 }
@@ -180,6 +197,25 @@ export function storageQuota(app: FastifyInstance): StorageQuota {
           ? `There isn't room for that: the family has ${formatBytes(room)} left of its ${formatBytes(quota)} storage. Delete some old files or photos, or ask an admin to raise the limit in Settings → Storage.`
           : `The family's storage is full (${formatBytes(quota)}). Delete some old files or photos, or ask an admin to raise the limit in Settings → Storage.`,
       );
+    },
+    arriving() {
+      let pool = arrivingNow.get(app.db);
+      if (!pool) arrivingNow.set(app.db, (pool = { bytes: 0 }));
+      const limit = read();
+      const ceiling = limit === null ? Infinity : Math.max(0, limit - usedBytes()) + ARRIVING_SPARE_BYTES;
+      let mine = 0;
+      const add = (bytes: number) => {
+        mine += bytes;
+        pool.bytes += bytes;
+      };
+      return {
+        take(bytes) {
+          add(bytes);
+          if (pool.bytes > ceiling) self.check(pool.bytes);
+        },
+        drop: (bytes) => add(-bytes),
+        end: () => add(-mine),
+      };
     },
     afterUpload() {
       const quota = read();

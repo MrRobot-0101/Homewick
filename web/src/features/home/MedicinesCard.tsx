@@ -37,7 +37,7 @@ export function MedicinesCard() {
         people.map((p) => (
           <div key={p.memberId} className="home-meds__person">
             {data.people.length > 1 || p.memberId !== me?.id ? <h3 className="home-meds__who">{p.memberId === me?.id ? 'You' : (members.get(p.memberId)?.name ?? 'Someone')}</h3> : null}
-            <PersonToday person={p} logger={logger} showAsNeeded={false} only={onCard} />
+            <PersonToday person={p} date={data.date} logger={logger} showAsNeeded={false} only={onCard} />
           </div>
         ))
       )}

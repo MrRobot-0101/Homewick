@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { DvlaLookup } from '@homewick/shared';
-import { lookupVehicle, normaliseRegistration } from './dvla.js';
+import { looksLikeRegistration, lookupVehicle, normaliseRegistration } from './dvla.js';
 import { stateKeys, vehiclesState } from './state.js';
 
 const MINUTE = 60_000;
@@ -39,12 +39,15 @@ interface Cached {
 
 const timeText = (ms: number, tz: string): string => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
 
+/** `ownLimit`: Homewick's own limit was reached, so DVLA was not asked. Nothing is wrong with the vehicle or with DVLA. */
+export type GuardedLookup = DvlaLookup & { ownLimit?: true };
+
 export interface DvlaGuard {
   /**
    * Ask DVLA about a registration (or answer from the day's cache). `fresh` skips the cache (an
    * admin asking on purpose); the app-wide limits always apply. Never throws.
    */
-  lookup(registration: string, opts?: { fresh?: boolean }): Promise<DvlaLookup>;
+  lookup(registration: string, opts?: { fresh?: boolean }): Promise<GuardedLookup>;
 }
 
 export function createDvlaGuard(app: FastifyInstance, tz: () => string): DvlaGuard {
@@ -58,10 +61,11 @@ export function createDvlaGuard(app: FastifyInstance, tz: () => string): DvlaGua
     }
   };
 
-  async function lookup(raw: string, opts: { fresh?: boolean } = {}): Promise<DvlaLookup> {
+  async function lookup(raw: string, opts: { fresh?: boolean } = {}): Promise<GuardedLookup> {
     const key = app.settings.get().integrations.dvlaApiKey ?? '';
     const registration = normaliseRegistration(raw);
-    if (!key) return lookupVehicle(state.fetch, '', registration); // "not set up", without asking anyone
+    // "Not set up", or not a registration number at all: answered without asking anyone, and not counted.
+    if (!key || !looksLikeRegistration(registration)) return lookupVehicle(state.fetch, key, registration);
     const print = keyFingerprint(key);
     const now = state.now().getTime();
 
@@ -79,7 +83,7 @@ export function createDvlaGuard(app: FastifyInstance, tz: () => string): DvlaGua
     const calls = (state.kv.get<string[]>(KEY_CALLS) ?? []).filter((at) => now - Date.parse(at) < 24 * HOUR);
     const lastHour = calls.filter((at) => now - Date.parse(at) < HOUR).length;
     if (lastHour >= DVLA_PER_HOUR || calls.length >= DVLA_PER_DAY) {
-      return { ok: false, reason: 'busy', message: 'Homewick has asked DVLA about a lot of vehicles recently. Try again a little later.' };
+      return { ok: false, reason: 'busy', message: 'Homewick has asked DVLA about a lot of vehicles recently. Try again a little later.', ownLimit: true };
     }
     state.kv.set(KEY_CALLS, [...calls, new Date(now).toISOString()]);
 

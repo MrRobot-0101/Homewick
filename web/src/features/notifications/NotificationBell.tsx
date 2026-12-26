@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { safeHref } from '../../lib/safeLink';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
+import { sameSession } from '../../lib/sessionOwner';
 import { setAppBadge, syncPushSubscription } from '../../pwa';
 import { ACT_PATH, pressText, rowView, topicsAfterPress } from '../../pwa/notices';
 import { Button, EmptyState, IconButton, LoadingBlock, Modal, toast, toastError } from '../../ui';
@@ -86,15 +87,18 @@ export function NotificationBell() {
     /** No ids = everything. */
     mutationFn: (ids?: ID[]) => api.post('/api/notifications/read', ids ? { ids } : {}),
     onMutate: async (ids) => {
+      const here = sameSession();
       await Promise.all([qc.cancelQueries({ queryKey: notificationKeys.feed }), qc.cancelQueries({ queryKey: notificationKeys.unread })]);
       const before = { feed: qc.getQueryData<AppNotification[]>(notificationKeys.feed), unread: qc.getQueryData<{ count: number }>(notificationKeys.unread) };
       const hit = (n: AppNotification) => !n.read && (!ids || ids.includes(n.id));
       const cleared = ids ? (before.feed?.filter(hit).length ?? ids.length) : (before.unread?.count ?? 0);
       qc.setQueryData<AppNotification[]>(notificationKeys.feed, (list) => list?.map((n) => (hit(n) ? { ...n, read: true } : n)));
       qc.setQueryData<{ count: number }>(notificationKeys.unread, (u) => (u ? { count: ids ? Math.max(0, u.count - cleared) : 0 } : u));
-      return before;
+      return { ...before, here };
     },
     onError: (err, _ids, before) => {
+      // Signed out or changed since: what was on screen was theirs, and is not put back for whoever is here now.
+      if (before && !before.here()) return;
       if (before?.feed) qc.setQueryData(notificationKeys.feed, before.feed);
       if (before?.unread) qc.setQueryData(notificationKeys.unread, before.unread);
       toastError(err);

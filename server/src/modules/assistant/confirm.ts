@@ -12,7 +12,7 @@ import { memoryOn } from './memory.js';
 import { oneLine } from './format.js';
 import { describeAction } from './action-summary.js';
 import type { AssistantState } from './state.js';
-import { call, runTool, type ToolContext } from './tools.js';
+import { call, pinToolInput, runTool, toolBasis, type CardBasis, type ToolContext } from './tools.js';
 import type { EmberConfig } from '@homewick/shared';
 
 export const PENDING_MINUTES = 15;
@@ -46,9 +46,10 @@ export async function proposeAction(
   ctx: ToolContext,
   conversationId: ID | null,
   tool: string,
-  input: unknown,
+  asked: unknown,
   allows: (summary: string) => boolean,
 ): Promise<EmberPendingAction | null> {
+  const input = await pinToolInput(tool, asked, ctx);
   const expiresAt = new Date(state.now().getTime() + PENDING_MINUTES * 60_000).toISOString();
   let eventTitle: string | undefined;
   let recurring = false;
@@ -62,7 +63,10 @@ export async function proposeAction(
   }
   const summary = describeAction(tool, input, { tz: ctx.tz, timeFormat: ctx.timeFormat, today: ctx.today, eventTitle, recurring });
   if (!allows(summary)) return null;
-  const row = state.ember.addPending({ memberId: ctx.memberId, conversationId, tool, input, summary, expiresAt });
+  // Kept beside the input under a name no tool takes, so it only ever comes from here.
+  const basis = await toolBasis(tool, input, ctx);
+  const stored = basis ? { ...(input as object), _basis: basis } : input;
+  const row = state.ember.addPending({ memberId: ctx.memberId, conversationId, tool, input: stored, summary, expiresAt });
   return { id: row.id, summary: row.summary, tool: row.tool, expiresAt: row.expiresAt };
 }
 
@@ -77,8 +81,9 @@ export async function confirmPending(app: FastifyInstance, state: AssistantState
   // Claimed before running, so a double tap or a replayed request can never run it twice.
   if (!state.ember.finishPending(id, who.memberId, 'done')) throw httpError(409, 'already_done', 'That has already been confirmed or cancelled.');
 
-  const ctx = { ...toolContextFor(app, state, req, who), confirmed: true };
-  const input = row.tool === 'delete_event' ? { ...(row.input as object), confirmed: true } : row.input;
+  const { _basis: basis, ...given } = (row.input ?? {}) as { _basis?: CardBasis };
+  const ctx = { ...toolContextFor(app, state, req, who), confirmed: true, basis };
+  const input = row.tool === 'delete_event' ? { ...given, confirmed: true } : given;
   const outcome = await runTool(row.tool, input, ctx);
   let message: string;
   if (outcome.isError) {
@@ -105,7 +110,9 @@ export async function confirmPending(app: FastifyInstance, state: AssistantState
   }
   if (row.conversationId && state.store.getConversation(row.conversationId, who.memberId)) {
     // The message can repeat titles and names from household records: it goes back to a model as data.
-    state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions, true);
+    const stored = state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions, true);
+    // Left out of later requests once the tool behind it is switched off.
+    state.store.setDrew(stored.id, { tools: [row.tool], diet: [] });
     state.store.touchConversation(row.conversationId, oneLine(message, 120));
   }
   state.ember.log('action', null, `${outcome.isError ? 'Confirmed action failed' : 'Confirmed action'}: ${row.tool}`);

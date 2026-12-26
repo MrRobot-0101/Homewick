@@ -22,7 +22,8 @@
  *      backup is copied in and its database integrity-checked. Then the server opens it, runs migrations,
  *      and `finishRestore` copies back from the rollback what a restore must never change:
  *        - the Cloud licence and installation identity (licence_state, licence_tokens),
- *        - security configuration: trusted devices, wall displays, open invites and PIN reset links,
+ *        - security configuration: trusted devices, wall displays and what they may read (a screen that would read more
+ *          keeps its present layout, or is named in the result), open invites and PIN reset links,
  *          everyone's PIN and role (for people in both), the child-PIN rule and feed links,
  *        - the backup log itself, and whether and with which passphrase new backups are protected,
  *      and signs everyone out. Anything that fails part-way puts the previous data back (now, or at the
@@ -40,12 +41,18 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
-import type { BackupRestore } from '@homewick/shared';
+import { areasForPlace, planPanels, widgetForPanel, type BackupRestore, type DisplayDeviceConfig, type DisplayLayout, type DisplaySettings, type EmberConfig, type EmberSafetySettings, type HouseholdSettings, type ModuleKey, type SmartPermissions } from '@homewick/shared';
+import { mergeConfig } from '../modules/assistant/ember-store.js';
 import { migrations as gcalMigrations } from '../modules/gcal/store.js';
-import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
-import { DamagedFile, decryptTo, ENC, noteProtected, protectedNames, readProtectedHeader, readProtection, unlock, type Protection } from './backup-protection.js';
+import { DEFAULT_PERMISSIONS } from '../modules/smarthome/store.js';
+import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, MANIFEST_BYTES, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
+import { DamagedFile, decryptTo, ENC, headerDiffers, noteProtected, protectedNames, readBackupText, readProtectedHeader, readProtection, unlock, type Protection } from './backup-protection.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
+import { cleanDisplayConfig, widensAreas } from './devices.js';
+import { layoutPlan } from './layouts.js';
+import { MODULE_KEYS } from './modules.js';
 import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
+import { cleanDayLayouts, cleanDisplayPanels, cleanSchedule } from './settings.js';
 import { compareVersions } from './upgrade.js';
 import { newId, nowIso } from './util.js';
 
@@ -71,6 +78,9 @@ export const ACCESS_TABLES = [
   // Wrong-PIN counts: a restore is not a way to get a fresh set of guesses.
   'auth_pin_limits',
 ] as const;
+
+/** Stored where a PIN's hash would be, so that no PIN is right until a new one is set. */
+const NO_PIN_MATCHES = 'none';
 
 /** Tables copied back from the household as it was before the restore. */
 const PRESERVED_TABLES = ['licence_state', 'licence_tokens', 'backup_settings', 'backup_runs', 'backup_restore_tests', ...ACCESS_TABLES] as const;
@@ -173,6 +183,12 @@ export async function openProtected(backupPath: string, dataDir: string, typed: 
       await fsp.mkdir(path.dirname(to), { recursive: true });
       await decryptTo(key, f.abs, to, rel, true); // the folder itself is private
     }
+    // Settings → Backups listed it by what the header says, so that has to be what is inside.
+    const manifest = JSON.parse(await readBackupText(path.join(folder, 'manifest.json'), MANIFEST_BYTES)) as Manifest;
+    if (headerDiffers(header, manifest)) {
+      await fsp.rm(folder, { recursive: true, force: true });
+      return { ok: false, message: "That backup's date or type doesn't match what is inside it, so it may have been changed. Choose another backup." };
+    }
     return { ok: true, folder };
   } catch (err) {
     if (folder) await fsp.rm(folder, { recursive: true, force: true });
@@ -228,7 +244,7 @@ export async function checkRestorable(backupPath: string, knownMigrations: Itera
   const verified = await verifyBackup(backupPath);
   if (!verified.ok) return { ok: false, message: `That backup didn't check out, so it can't be restored: ${verified.problems.slice(0, 3).join('; ')}` };
   try {
-    const manifest = JSON.parse(await fsp.readFile(path.join(backupPath, 'manifest.json'), 'utf8')) as Manifest;
+    const manifest = JSON.parse(await readBackupText(path.join(backupPath, 'manifest.json'), MANIFEST_BYTES)) as Manifest;
     const link = await findLink(backupPath);
     if (link) return { ok: false, message: `That backup has a link or a special file in it, so it isn't safe to restore: ${link}` };
     const odd = manifest.files.find((f) => !isDataFile(f.path));
@@ -648,19 +664,218 @@ const parsed = <T>(value: string | undefined, otherwise: T): T => {
   }
 };
 
+/** Someone who is in the restored data and in the household it replaces, with their role there. */
+interface Here {
+  id: string;
+  role: string;
+}
+
+/** The table is in both, with this column if one is named. */
+const inBoth = (db: Database.Database, table: string, column?: string): boolean =>
+  (['main', 'prev'] as const).every((s) => {
+    const all = columns(db, s, table);
+    return column ? all.includes(column) : all.length > 0;
+  });
+
+/**
+ * Smart home: a child or a wall display is given nothing it does not have now, and what children and displays may do
+ * at all is never more than it is now.
+ */
+function keepSmartHomeLimits(db: Database.Database, here: Here[]): void {
+  // With nobody in both, the other household's choices say nothing about this one's.
+  if (!here.length) return;
+  if (inBoth(db, 'smarthome_access')) {
+    const narrow = (which: string, ...args: string[]) =>
+      db
+        .prepare(
+          `DELETE FROM main.smarthome_access WHERE ${which} AND NOT EXISTS
+             (SELECT 1 FROM prev.smarthome_access p WHERE p.subject = smarthome_access.subject AND p.thing_id = smarthome_access.thing_id)`,
+        )
+        .run(...args);
+    for (const { id } of here) narrow('subject = ?', `member:${id}`);
+    narrow("subject LIKE 'display:%'");
+  }
+  if (!inBoth(db, 'smarthome_kv')) return;
+  const read = (schema: 'main' | 'prev'): SmartPermissions => {
+    const row = db.prepare(`SELECT value FROM ${schema}.smarthome_kv WHERE key = 'permissions'`).get() as { value: string } | undefined;
+    return { ...DEFAULT_PERMISSIONS(), ...parsed<Partial<SmartPermissions>>(row?.value, {}) };
+  };
+  /** The one of two that allows less, by its place in `order` (least first). */
+  const less = <T>(order: readonly T[], a: T, b: T): T => (order.indexOf(a) <= order.indexOf(b) ? a : b);
+  const then = read('main');
+  const now = read('prev');
+  const next: SmartPermissions = { children: less(['none', 'lights', 'lights_heating'], then.children, now.children), display: less(['view', 'lights_scenes'], then.display, now.display) };
+  if (next.children === then.children && next.display === then.display) return;
+  db.prepare("INSERT INTO main.smarthome_kv (key, value, updated_at) VALUES ('permissions', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(
+    JSON.stringify(next),
+    nowIso(),
+  );
+}
+
+interface EmberAccessNow {
+  enabled: number;
+  groups: string | null;
+  local_only: number;
+}
+
+/**
+ * Ember: who it has been switched off for, and what it has been kept from, stays so: each person's access and limits,
+ * the household's switches and safety settings, and AI services removed or switched off.
+ */
+function keepEmberLimits(db: Database.Database, here: Here[]): void {
+  // A child uses Ember only with a parent's approval.
+  if (inBoth(db, 'ember_member_access', 'approved_by')) {
+    const approved = db.prepare('SELECT 1 FROM prev.ember_member_access WHERE member_id = ? AND enabled = 1 AND approved_by IS NOT NULL');
+    for (const { id, role } of here) {
+      if (role === 'child' && !approved.get(id)) db.prepare('UPDATE main.ember_member_access SET enabled = 0, approved_by = NULL, approved_at = NULL WHERE member_id = ?').run(id);
+    }
+  }
+  if (inBoth(db, 'ember_member_access', 'local_only')) {
+    const read = (schema: 'main' | 'prev', id: string) => db.prepare(`SELECT enabled, groups, local_only FROM ${schema}.ember_member_access WHERE member_id = ?`).get(id) as EmberAccessNow | undefined;
+    for (const { id, role } of here) {
+      const now = read('prev', id);
+      if (!now || (now.enabled && !now.local_only && now.groups === null)) continue;
+      const then = read('main', id);
+      if (!then) {
+        db.prepare('INSERT INTO main.ember_member_access (member_id, enabled, groups, local_only, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, now.enabled && role !== 'child' ? 1 : 0, now.groups, now.local_only, nowIso());
+        continue;
+      }
+      if (!now.enabled) db.prepare('UPDATE main.ember_member_access SET enabled = 0, approved_by = NULL, approved_at = NULL WHERE member_id = ?').run(id);
+      if (now.local_only) db.prepare('UPDATE main.ember_member_access SET local_only = 1 WHERE member_id = ?').run(id);
+      if (now.groups !== null) {
+        const allowed = parsed<string[]>(now.groups, []);
+        const groups = then.groups === null ? allowed : parsed<string[]>(then.groups, []).filter((g) => allowed.includes(g));
+        db.prepare('UPDATE main.ember_member_access SET groups = ? WHERE member_id = ?').run(JSON.stringify(groups), id);
+      }
+    }
+  }
+  // With nobody in both, the other household's choices say nothing about this one's.
+  if (!here.length) return;
+  // An AI service that is not switched on now is not switched on by a restore.
+  if (inBoth(db, 'ember_providers')) db.exec('UPDATE main.ember_providers SET enabled = 0 WHERE id NOT IN (SELECT id FROM prev.ember_providers WHERE enabled = 1)');
+  if (inBoth(db, 'ember_rules')) db.exec('INSERT OR IGNORE INTO main.ember_rules (id, kind, scope, text, created_by, created_at) SELECT id, kind, scope, text, created_by, created_at FROM prev.ember_rules');
+  if (!inBoth(db, 'ember_settings')) return;
+  const value = (schema: 'main' | 'prev', key: string) => (db.prepare(`SELECT value FROM ${schema}.ember_settings WHERE key = ?`).get(key) as { value: string } | undefined)?.value;
+  const put = db.prepare('INSERT INTO main.ember_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+
+  // Extra safety restrictions added since stay.
+  const safety = parsed<Partial<EmberSafetySettings> | null>(value('prev', 'safety'), null);
+  if (safety) {
+    const then = parsed<Partial<EmberSafetySettings>>(value('main', 'safety'), {});
+    const both = (key: keyof EmberSafetySettings) => [...new Set([...(then[key] ?? []), ...(safety[key] ?? [])])];
+    put.run('safety', JSON.stringify({ ...then, childRestricted: both('childRestricted'), householdRestricted: both('householdRestricted') }));
+  }
+
+  const current = parsed<Partial<EmberConfig> | null>(value('prev', 'config'), null);
+  const restored = parsed<Partial<EmberConfig> | null>(value('main', 'config'), null);
+  if (!current || !restored) return;
+  const now = mergeConfig(current);
+  const then = mergeConfig(restored);
+  const next: EmberConfig = {
+    ...then,
+    enabled: then.enabled && now.enabled,
+    access: { ...then.access, adultsByDefault: then.access.adultsByDefault && now.access.adultsByDefault },
+    privacy: {
+      ...then.privacy,
+      allowCloud: then.privacy.allowCloud && now.privacy.allowCloud,
+      memory: then.privacy.memory && now.privacy.memory,
+      dietaryOptIn: then.privacy.dietaryOptIn && now.privacy.dietaryOptIn,
+    },
+    tools: { money: then.tools.money && now.tools.money, smarthome: then.tools.smarthome && now.tools.smarthome, disabled: [...new Set([...then.tools.disabled, ...now.tools.disabled])] },
+    safeguarding: {
+      providerModeration: then.safeguarding.providerModeration || now.safeguarding.providerModeration,
+      moderationProviderId: now.safeguarding.providerModeration ? now.safeguarding.moderationProviderId : then.safeguarding.moderationProviderId,
+      requireModerationForChildren: then.safeguarding.requireModerationForChildren || now.safeguarding.requireModerationForChildren,
+    },
+  };
+  if (JSON.stringify(next) !== JSON.stringify(then)) put.run('config', JSON.stringify(next));
+}
+
+interface GoogleAccountRow {
+  id: string;
+  member_id: string;
+  email: string;
+  refresh_token: string;
+  access_token: string | null;
+  access_expires_at: number;
+  needs_reconnect: number;
+  send_to_google?: number;
+}
+interface GoogleLinkRow {
+  id: string;
+  google_calendar_id: string;
+  direction: string;
+  push_target: number;
+  push_family: number;
+}
+
+/**
+ * Google Calendar: a connection that has been disconnected or moved to another account since waits to be connected
+ * again, and nothing is brought in or sent until then. A connection to the same account carries on as it is now:
+ * its tokens, sending to Google only if that is still on, and only the calendars still chosen.
+ */
+function keepGoogleChoices(db: Database.Database, here: Here[]): void {
+  if (!here.length || !inBoth(db, 'gcal_accounts') || !inBoth(db, 'gcal_links')) return;
+  const sends = inBoth(db, 'gcal_accounts', 'send_to_google');
+  let unticked = false;
+  for (const a of db.prepare('SELECT * FROM main.gcal_accounts').all() as GoogleAccountRow[]) {
+    const now = db.prepare('SELECT * FROM prev.gcal_accounts WHERE member_id = ?').get(a.member_id) as GoogleAccountRow | undefined;
+    if (!now || (a.email && now.email && a.email.toLowerCase() !== now.email.toLowerCase())) {
+      db.prepare("UPDATE main.gcal_accounts SET refresh_token = '', access_token = NULL, access_expires_at = 0, needs_reconnect = 1 WHERE id = ?").run(a.id);
+      if (sends) db.prepare('UPDATE main.gcal_accounts SET send_to_google = 0 WHERE id = ?').run(a.id);
+      continue;
+    }
+    db.prepare('UPDATE main.gcal_accounts SET refresh_token = ?, access_token = ?, access_expires_at = ?, needs_reconnect = ? WHERE id = ?').run(
+      now.refresh_token,
+      now.access_token,
+      now.access_expires_at,
+      now.needs_reconnect,
+      a.id,
+    );
+    if (sends && now.send_to_google !== 1) db.prepare('UPDATE main.gcal_accounts SET send_to_google = 0 WHERE id = ?').run(a.id);
+    const chosen = new Map((db.prepare('SELECT * FROM prev.gcal_links WHERE account_id = ?').all(now.id) as GoogleLinkRow[]).map((l) => [l.google_calendar_id, l]));
+    for (const link of db.prepare('SELECT * FROM main.gcal_links WHERE account_id = ?').all(a.id) as GoogleLinkRow[]) {
+      const as = chosen.get(link.google_calendar_id);
+      if (as) {
+        db.prepare('UPDATE main.gcal_links SET direction = ?, push_target = ?, push_family = ? WHERE id = ?').run(
+          as.direction === 'import-only' ? as.direction : link.direction,
+          Math.min(link.push_target, as.push_target),
+          Math.min(link.push_family, as.push_family),
+          link.id,
+        );
+        continue;
+      }
+      for (const table of ['gcal_event_links', 'gcal_deleted_links']) if (columns(db, 'main', table).length) db.prepare(`DELETE FROM main.${table} WHERE link_id = ?`).run(link.id);
+      db.prepare('DELETE FROM main.gcal_links WHERE id = ?').run(link.id);
+      unticked = true;
+    }
+  }
+  // As when a calendar is unticked: the events that came from it stay, as ordinary events.
+  if (unticked) db.exec("UPDATE main.calendar_events SET source = 'local' WHERE source = 'feed' AND feed_id IS NULL AND id NOT IN (SELECT event_id FROM main.gcal_event_links)");
+}
+
 /**
  * What has been switched off or withdrawn stays so: for each person who is in both, location sharing, showing whether
- * they are home, and consents are never more on in the restored data than they are now. Who receives a location is as
- * it is now. People who are not here now stay as in the backup. Within a transaction, with `prev` attached.
+ * they are home, consents and what a child or a wall display may use are never more on in the restored data than they
+ * are now. Who receives a location is as it is now. People who are not here now stay as in the backup. Within a
+ * transaction, with `prev` attached.
  */
 function keepWithdrawals(db: Database.Database): void {
-  /** The table is in both, with this column if one is named. */
-  const has = (table: string, column?: string) =>
-    (['main', 'prev'] as const).every((s) => {
-      const all = columns(db, s, table);
-      return column ? all.includes(column) : all.length > 0;
-    });
-  const here = db.prepare('SELECT m.id, p.role FROM main.members m JOIN prev.members p ON p.id = m.id').all() as { id: string; role: string }[];
+  const has = (table: string, column?: string) => inBoth(db, table, column);
+  const here = db.prepare('SELECT m.id, p.role FROM main.members m JOIN prev.members p ON p.id = m.id').all() as Here[];
+  keepSmartHomeLimits(db, here);
+  keepEmberLimits(db, here);
+  keepGoogleChoices(db, here);
+
+  // A file taken back from the children stays taken back.
+  if (has('attachments', 'children_can_see')) db.exec('UPDATE main.attachments SET children_can_see = 0 WHERE id IN (SELECT id FROM prev.attachments WHERE children_can_see = 0)');
+  // A child's say in their own medicines, and names in medicine reminders.
+  for (const column of ['child_may_log', 'show_names']) {
+    if (!has('medicines_people', column)) continue;
+    for (const { id } of here) {
+      if (!db.prepare(`SELECT 1 FROM prev.medicines_people WHERE member_id = ? AND ${column} = 1`).get(id)) db.prepare(`UPDATE main.medicines_people SET ${column} = 0 WHERE member_id = ?`).run(id);
+    }
+  }
 
   if (has('location_prefs')) {
     const mine = columns(db, 'main', 'location_prefs');
@@ -701,14 +916,6 @@ function keepWithdrawals(db: Database.Database): void {
     }
   }
 
-  // A child uses Ember only with a parent's approval.
-  if (has('ember_member_access', 'approved_by')) {
-    const approved = db.prepare('SELECT 1 FROM prev.ember_member_access WHERE member_id = ? AND enabled = 1 AND approved_by IS NOT NULL');
-    for (const { id, role } of here) {
-      if (role === 'child' && !approved.get(id)) db.prepare('UPDATE main.ember_member_access SET enabled = 0, approved_by = NULL, approved_at = NULL WHERE member_id = ?').run(id);
-    }
-  }
-
   // The admin's agreement to Ember's privacy note, and each grown-up's own yes to sharing allergies and diets. With
   // nobody in both, the other household has nothing to say about this one's.
   if (here.length && has('ember_settings')) {
@@ -738,6 +945,68 @@ function keepProtectedNames(db: Database.Database): void {
   const row = db.prepare("SELECT value FROM prev.backup_settings WHERE key = 'protected-backups'").get() as { value: string } | undefined;
   const names = parsed<string[]>(row?.value, []);
   if (names.length || protectedNames(db).length) noteProtected(db, names);
+}
+
+/**
+ * Wall displays stay as they are now, while layouts, panels, sizes and times are those of the restored data. A screen
+ * whose place is set also reads the areas of its panels, so a panel of an area that no kept display may read now is
+ * left out. A screen that would still read more than it does now keeps the layout it is pinned to, as that is now.
+ * Returns the names of the screens that would read more all the same. With no displays, nothing is changed. Within
+ * keepAccess, with `prev` attached.
+ */
+function keepDisplayAreas(db: Database.Database): string[] {
+  if (!columns(db, 'prev', 'display_links').length) return [];
+  const displays = db.prepare('SELECT * FROM prev.display_links').all() as { name: string; config?: string }[];
+  if (!displays.length) return [];
+  const household = (schema: 'main' | 'prev') => {
+    const row = db.prepare(`SELECT value FROM ${schema}.settings WHERE key = 'household'`).get() as { value: string } | undefined;
+    return parsed<{ display?: Partial<DisplaySettings> } | null>(row?.value, null);
+  };
+  /** The areas a display with this configuration reads in that household; null for every area. */
+  const areasIn = (schema: 'main' | 'prev', config: DisplayDeviceConfig) => {
+    if (!config.place) return config.areas;
+    const display = household(schema)?.display ?? {};
+    const settings = { display: { panels: cleanDisplayPanels(display.panels), schedule: cleanSchedule(display.schedule), dayLayouts: cleanDayLayouts(display.dayLayouts) } } as HouseholdSettings;
+    const layouts = columns(db, schema, 'display_layouts').length
+      ? (db.prepare(`SELECT id, panels FROM ${schema}.display_layouts`).all() as { id: string; panels: string }[]).map((l) => ({ id: l.id, panels: cleanDisplayPanels(parsed(l.panels, [])) }) as DisplayLayout)
+      : [];
+    return areasForPlace(config.place, planPanels(layoutPlan(config, settings, layouts, MODULE_KEYS)));
+  };
+  const screens = displays.map((d) => {
+    const config = cleanDisplayConfig(parsed(d.config, {}));
+    return { name: d.name, config, areas: areasIn('prev', config) };
+  });
+  // Unless one of them reads every area.
+  if (screens.every((s) => s.areas)) {
+    const readable = new Set<ModuleKey>(screens.flatMap((s) => s.areas ?? []));
+    const mayShow = (panel: string) => {
+      const area = widgetForPanel(panel)?.module;
+      return !area || readable.has(area);
+    };
+    const restored = household('main');
+    if (restored) {
+      const panels = cleanDisplayPanels(restored.display?.panels);
+      if (!panels.every(mayShow)) {
+        db.prepare("UPDATE main.settings SET value = ? WHERE key = 'household'").run(JSON.stringify({ ...restored, display: { ...restored.display, panels: panels.filter(mayShow) } }));
+      }
+    }
+    if (columns(db, 'main', 'display_layouts').length) {
+      const write = db.prepare('UPDATE main.display_layouts SET panels = ? WHERE id = ?');
+      for (const l of db.prepare('SELECT id, panels FROM main.display_layouts').all() as { id: string; panels: string }[]) {
+        const panels = cleanDisplayPanels(parsed(l.panels, []));
+        if (!panels.every(mayShow)) write.run(JSON.stringify(panels.filter(mayShow)), l.id);
+      }
+    }
+  }
+  const readsMore = (s: (typeof screens)[number]) => widensAreas(s.areas, areasIn('main', s.config));
+  const now = columns(db, 'prev', 'display_layouts');
+  const shared = columns(db, 'main', 'display_layouts').filter((c) => now.includes(c)).map(q).join(', ');
+  if (shared) {
+    const keep = db.prepare(`INSERT OR REPLACE INTO main.display_layouts (${shared}) SELECT ${shared} FROM prev.display_layouts WHERE id = ?`);
+    for (const s of screens) if (s.config.layoutId && readsMore(s)) keep.run(s.config.layoutId);
+  }
+  // Looked at again once every layout is in place: screens can share one.
+  return screens.filter(readsMore).map((s) => s.name);
 }
 
 /** Run `work` on `db` with the household it replaces attached as `prev`, all of it or, when it throws, none of it. */
@@ -790,13 +1059,16 @@ export function keepSinceSetAside(db: Database.Database, prevDb: string): void {
 /**
  * Copy into `db`, a restored database, who and what may get in as it is in `prevDb`, the household being replaced:
  * `tables`, everyone's PIN and role (and what a change of role closed), calendar feed addresses and the child-PIN
- * rule. Sign everyone out. All of it or, when it throws, none of it. Returns the names of people in `db` who are not in `prevDb` (removed since).
+ * rule. With wall displays, keep what they may read as keepDisplayAreas does (not asked for where `panelsChecked`, as
+ * that has been done). Sign everyone out. All of it or, when it throws, none of it. Returns the names of people in
+ * `db` who are not in `prevDb` (removed since), and of the screens that can show more than before.
  */
-export function keepAccess(db: Database.Database, prevDb: string, tables: readonly string[]): string[] {
+export function keepAccess(db: Database.Database, prevDb: string, tables: readonly string[], { panelsChecked = false } = {}): { returned: string[]; wider: string[] } {
   db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
   db.pragma('foreign_keys = OFF');
   /** People who are in the backup but had since been removed. */
   const returned: string[] = [];
+  let wider: string[] = [];
   // The key to backups that came with the restored copy is overwritten, not only unlinked (as in saveProtection).
   const secureDelete = db.pragma('secure_delete', { simple: true });
   db.pragma('secure_delete = ON');
@@ -827,9 +1099,10 @@ export function keepAccess(db: Database.Database, prevDb: string, tables: readon
       }
       // Someone who has been removed from the household since the backup comes back with their records, but not
       // with a way in: their PIN is cleared and an admin is no longer one. An admin sends them a PIN reset link
-      // (Settings → Family) if they are to sign in again, or removes them once more.
+      // (Settings → Family) if they are to sign in again, or removes them once more. A child may sign in without a
+      // PIN, so a child gets one that nothing matches instead (pins.ts).
       returned.push(...(db.prepare('SELECT name FROM main.members WHERE id NOT IN (SELECT id FROM prev.members)').all() as { name: string }[]).map((r) => r.name));
-      db.exec(`UPDATE main.members SET pin_hash = NULL, role = CASE WHEN role = 'admin' THEN 'adult' ELSE role END WHERE id NOT IN (SELECT id FROM prev.members)`);
+      db.exec(`UPDATE main.members SET pin_hash = CASE WHEN role = 'child' THEN '${NO_PIN_MATCHES}' END, role = CASE WHEN role = 'admin' THEN 'adult' ELSE role END WHERE id NOT IN (SELECT id FROM prev.members)`);
       keepRoleChanges(db, switched);
       keepWithdrawals(db);
       keepProtectedNames(db);
@@ -854,15 +1127,16 @@ export function keepAccess(db: Database.Database, prevDb: string, tables: readon
       const after = db.prepare(`SELECT value FROM main.settings WHERE key = 'household'`).get() as { value: string } | undefined;
       if (before && after) {
         try {
-          const prevSecurity = (JSON.parse(before.value) as { security?: unknown }).security;
+          const prev = JSON.parse(before.value) as { security?: unknown };
           const next = JSON.parse(after.value) as Record<string, unknown>;
-          if (prevSecurity === undefined) delete next.security;
-          else next.security = prevSecurity;
+          if (prev.security === undefined) delete next.security;
+          else next.security = prev.security;
           db.prepare(`UPDATE main.settings SET value = ? WHERE key = 'household'`).run(JSON.stringify(next));
         } catch {
           /* unreadable settings: left as restored */
         }
       }
+      if (tables.includes('display_links') && !panelsChecked) wider = keepDisplayAreas(db);
       // Everyone signs in again: no session from before the restore, or from the backup, carries on.
       db.exec('DELETE FROM main.sessions');
       const broken = ['invites', 'devices', 'auth_device_members', 'display_links', 'sessions'].filter((t) => columns(db, 'main', t).length).flatMap((t) => db.prepare("SELECT * FROM pragma_foreign_key_check(?, 'main')").all(t));
@@ -873,8 +1147,14 @@ export function keepAccess(db: Database.Database, prevDb: string, tables: readon
     db.pragma('foreign_keys = ON');
     db.prepare('DETACH DATABASE prev').run();
   }
-  return returned;
+  return { returned, wider };
 }
+
+/** For the person who restored: the wall displays that can now show more than they could. */
+export const widerScreens = (names: readonly string[]): string =>
+  names.length === 1
+    ? `The wall display "${names[0]}" can now show more than it could before the restore. Check what is on it in Settings → Wall display.`
+    : `The wall displays ${names.map((n) => `"${n}"`).join(', ')} can now show more than they could before the restore. Check what is on them in Settings → Wall display.`;
 
 /**
  * Once the restored database is open and up to date: copy back from the replaced household what a restore
@@ -885,7 +1165,7 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
   const prevDb = path.join(applied.rollback, rollbackDb(applied.rollback));
   if (!present(prevDb)) throw new Error('the previous database is missing from the rollback folder');
   const keyThen = keyIdIn(db);
-  const returned = keepAccess(db, prevDb, PRESERVED_TABLES);
+  const { returned, wider } = keepAccess(db, prevDb, PRESERVED_TABLES);
   // On the disk before the note goes: after a power cut there is either a finished restore or one to undo, never the
   // backup's own sign-ins, PINs and trusted devices.
   db.pragma('wal_checkpoint(TRUNCATE)');
@@ -902,7 +1182,8 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
       'Sharing and consents that had been switched off stay off.' +
       (applied.cloud ? '' : ` The data it replaced is kept for ${ROLLBACK_KEEP_DAYS} days in ${applied.rollback}.`) +
       (keyNow === keyThen ? '' : keyNow ? ' New backups are still protected with the passphrase in use before the restore.' : ' New backups are still not protected with a passphrase.') +
-      (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back without a PIN: send a PIN reset link from Settings → Family, or remove them again.` : ''),
+      (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back, but can't sign in until you send a PIN reset link from Settings → Family. You can also remove them again.` : '') +
+      (wider.length ? ` ${widerScreens(wider)}` : ''),
   });
   fs.rmSync(path.join(restoreRoot(applied.dataDir), 'applying.json'), { force: true });
 }

@@ -81,12 +81,19 @@ function decodeBody(bytes: Uint8Array, contentType: string): string {
   }
 }
 
-async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
+export class ResponseTooLargeError extends Error {
+  constructor() {
+    super('Response is too large');
+  }
+}
+
+/** The body of an answer, counted as it arrives (after any decompression) and given up on past `maxBytes`. */
+export async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
   const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('Response is too large');
+  if (Number.isFinite(declared) && declared > maxBytes) throw new ResponseTooLargeError();
   if (!res.body) {
     const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.byteLength > maxBytes) throw new Error('Response is too large');
+    if (buf.byteLength > maxBytes) throw new ResponseTooLargeError();
     return buf;
   }
   const reader = res.body.getReader();
@@ -99,7 +106,7 @@ async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> 
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw new Error('Response is too large');
+      throw new ResponseTooLargeError();
     }
     chunks.push(value);
   }

@@ -24,7 +24,8 @@ export interface SpendTarget {
 export function SpendSheet({ target, onClose }: { target: SpendTarget | null; onClose: () => void }) {
   const { me } = useAuth();
   const enabled = useModuleEnabled();
-  const categories = useCategories().data ?? [];
+  // With those put away: an older entry stays in its own.
+  const categories = useCategories(true).data ?? [];
   const save = useSaveSpend();
   const remove = useDeleteSpend();
   const editing = target?.spend;
@@ -49,11 +50,14 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
     setNote(editing?.note ?? '');
     setWho(editing ? (editing.memberId ? [editing.memberId] : []) : me ? [me.id] : []);
     setError(null);
-  }, [target, editing, me]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, me?.id]);
 
   // Variable categories the family made come first: they are what the log is mostly for.
-  const options = [...categories].sort((a, b) => Number(a.builtin) - Number(b.builtin) || a.sort - b.sort);
-  const chosen = options.some((c) => c.id === category) ? category : (options[0]?.id ?? '');
+  const options = categories.filter((c) => !c.archived || c.id === editing?.category).sort((a, b) => Number(a.builtin) - Number(b.builtin) || a.sort - b.sort);
+  // An entry whose category has gone altogether goes under "Everything else", not whichever happens to be first.
+  const gone = categories.length ? 'other' : category;
+  const chosen = options.some((c) => c.id === category) ? category : editing ? gone : (options[0]?.id ?? '');
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -178,8 +182,9 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
   const [who, setWho] = useState<string[]>([]);
   const [errors, setErrors] = useState<{ label?: string; amount?: string; payDay?: string }>({});
 
+  const open = Boolean(target);
   useEffect(() => {
-    if (!target) return;
+    if (!open) return;
     setLabel(editing?.label ?? 'Take-home pay');
     setAmount(editing ? String(editing.amount) : '');
     setFrequency(editing?.frequency ?? 'monthly');
@@ -187,7 +192,9 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
     setNextDate(editing && editing.frequency !== 'monthly' ? (editing.nextDate ?? '') : '');
     setWho(editing ? (editing.memberId ? [editing.memberId] : []) : me ? [me.id] : []);
     setErrors({});
-  }, [target, editing, me]);
+    // Filled when it opens (or for another income), never again while someone is typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   // Monthly pay has a pay day; anything else is placed by one known date.
   const monthBased = frequency === 'monthly';
@@ -202,6 +209,8 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
     if (monthBased && day !== null && (!Number.isInteger(day) || day < 1 || day > 31)) problems.payDay = 'A day of the month, 1 to 31';
     setErrors(problems);
     if (Object.keys(problems).length) return;
+    // Leave the date alone unless it was really changed: pay on the 30th shown as "28 February" keeps falling on the 30th.
+    const unchanged = editing?.frequency === frequency && (monthBased ? day === editing.payDay : (nextDate || null) === (editing.nextDate ?? null));
     save.mutate(
       {
         id: editing?.id,
@@ -210,8 +219,7 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
           amount: value!,
           frequency,
           memberId: who[0] ?? null,
-          payDay: monthBased ? day : null,
-          nextDate: monthBased ? null : nextDate && isDate(nextDate) ? nextDate : null,
+          ...(unchanged ? {} : { payDay: monthBased ? day : null, nextDate: monthBased ? null : nextDate && isDate(nextDate) ? nextDate : null }),
         },
       },
       { onSuccess: () => (toast('Saved', 'success'), onClose()), onError: toastError },

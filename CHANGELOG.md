@@ -1,5 +1,94 @@
 # What's new in Homewick
 
+## 0.9.17
+
+This update is about getting the small things right: dates, totals, half-finished changes and screens that did not keep up. Several hundred corrections, and no new areas to learn.
+
+**Worth knowing before you update**
+
+- **Some totals will change.** Money no longer counts payments that have ended or have not started, fuel worked out from fill-ups is closer to what you spend (usually lower), a car cost that comes round less than once a year is counted in full when it is due, and a price saved for "a pack" is not used as the price of one item.
+- **Ember's privacy note asks to be read again,** because it now lists everything a written briefing holds. An admin does this in Settings → Ember AI. Ember keeps working in the meantime.
+- **Someone who has been changed from grown-up to child** needs an admin to approve Ember for them again, unless that was done after the change. Until then they have no Ember and no briefing.
+- **Lights on a wall display** ask for a family member's PIN if "Anyone can tick things off" is switched off for that display.
+- **If a wall display's emergency page shows just the street name,** check it after updating. It is left blank when Homewick cannot tell which part of the address is the street.
+- **On Homewick Free,** Plan my day and suggestions no longer use local listings, electric car costs use your standard rate and not live half-hourly prices, and shopping suggestions leave out recipes for food that needs using. These are part of Homewick Plus.
+- **Subscribed calendars with a user name and password** are read over https only. One whose server has only http stops updating, and Settings says so.
+
+**Calendar**
+
+- Changing or deleting part of a repeating event keeps the dates you chose, the ones you moved, and the last date.
+- Google: guests and group bookings stay when sending is switched off and on again, a small edit keeps the rest of the event as it was, and one calendar that has gone no longer holds up the others. A shared calendar or invitation stays up to date when one parent disconnects or deletes their copy.
+- Imported monthly and yearly events can be moved to another day, and switching on All day late in the evening makes one day.
+- An event with a group booking can only be deleted by a grown-up.
+- The family calendar link and the household Things to do links are made when an admin asks for them, with their PIN. Links you already use keep working, but Things to do links pause while Discover is switched off.
+
+**Money and renewals**
+
+- Renewing one car's insurance or MOT moves only that car's date.
+- Price cap figures typed in for next quarter are not compared with until that quarter starts.
+- Someone taken out of a split cost stays out when the booking or event is edited.
+- A one-off cost lowers everyday spending in its own month only, and "Next 7 days" is seven days.
+- Forms are no longer cleared while you are typing, and "12,50" means £12.50.
+
+**Food, pets and medicines**
+
+- Lines such as "450g/1lb potatoes" are read properly. A leftovers night keeps its allergy warnings.
+- Typing "0,5" for a dose or weight means a half.
+- A medicine taken more than once a day asks which dose you are ticking. Saving an open form keeps doses and changes made by someone else in the meantime.
+- Ticking a pet's medicine on yesterday's list first asks whether it was given yesterday.
+
+**Days out and Discover**
+
+- A plan to stay at home can be changed and added to the calendar. One short appointment no longer makes the whole day busy.
+- "Home by noon", "next weekend", "the two of us and the kids" and "a free day out" are understood.
+- Everyone gives their own answer to "How did it go?", and changing it keeps your saved memory.
+- A matinee and an evening show are two events, busy months show events to the last day, and "Free for under 5s" does not make the whole event free.
+
+**Trips, presents and photos**
+
+- Moving a one-off occasion to another year keeps its budget and presents, and those of one you moved once before come back.
+- Saving a present no longer undoes someone else's "Bought it".
+- Photos from an iPhone keep the date they were taken, and memories show the right number of years.
+- Uploads tried again after a lost connection are not added twice. A new version of Homewick waits until uploads have finished.
+- A bucket-list item can be put back from Recently deleted.
+
+**Home, car and smart home**
+
+- A few days of mileage no longer sets a whole year's estimate. A service can correct the mileage it recorded.
+- A new private plate keeps the car's details and dates until DVLA shows it is a different car.
+- The forecast's chance of rain and its high and low are for that day only.
+- Rooms stay as they are when Home Assistant is slow to start.
+- A wall display that is set to look only does not offer ticks for chores, lists, feeds and walks. A pet's medicine still asks for a PIN.
+- No wall display shows yesterday's dinner after midnight.
+
+**Ember**
+
+- Works with the newer OpenAI and Google Gemini models.
+- Bin answers mention bank holidays and council notices, and "this week" includes today.
+- Pet feeds and medicines are ticked for the right time of day, and a corrected meter reading keeps its own date.
+- "What Ember knows about me" takes commas and decimals.
+
+**When the signal is poor**
+
+- The open app shows its saved copies instead of loading for ever, and pages stay on screen when the signal drops.
+- A wall display with no connection goes on showing the days it has after midnight.
+- What you have just changed does not jump back on a slow connection.
+- An invite link that cannot be checked says so and lets you try again.
+
+**Backups and restoring**
+
+- Things switched off since the backup stay off, including Ember, smart home permissions and Google Calendar. Wall display layouts come back from the backup, and Homewick names any screen that could show more than it does now.
+- Someone removed since the backup cannot sign in until you send them a PIN reset link.
+- Backups no longer hold anyone's last known position.
+- Cleared shopping-list items go to Recently deleted.
+
+**For people who run Homewick themselves**
+
+- Homewick stops and restarts promptly while phones or a wall display are open.
+- If you use Caddy, copy the new block at the top of `deploy/Caddyfile.example` to the top of your own Caddyfile, so that private addresses are left out of its log. If yours already starts with a block like it, put only the `log` part inside that one.
+- If a proxy on the host talks to Homewick in Docker and you set `HOMEWICK_TRUST_PROXY=172.30.57.1`, or already have, publish the port on `127.0.0.1` first: see `docs/INSTALL.md`. Wall displays and phones that open `http://...:4000` then need the proxy's address.
+- `npm run seed` gives the made-up grown-ups new PINs and shows them once, and finishes cleanly without Homewick Plus.
+
 ## 0.9.16
 
 This update is about privacy, safety and steadiness. We suggest every household installs it soon. Nothing needs setting up afterwards, but please read **Worth knowing before you update**.

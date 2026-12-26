@@ -11,13 +11,18 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApplyPlanResult, DietWarning, ID, IsoDate, MealNotice, MealRequest, MealSlot, MealWeek, PlannedMeal, Recipe, WeekCost } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { handleSubject } from '../../core/notification-subjects.js';
-import { addDays, badRequest, forbidden, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { allergyInfoOf, CHECK_BEFORE_SERVING, clashes, inspectTitle, needsAllergyCheck, recipeDish, unsuitable, type Dish } from './flags.js';
 import { mealsActivity, mealsTrashPut, shortDay } from './platform.js';
 import { dayDiff } from './inventory.js';
 import { hideAsker, isAdult, isDisplay, quietMeal, strings, type PrefsStore } from './prefs.js';
 import { toSummary, type RecipeStore } from './recipes.js';
 import { slotOrder, type MealsState } from './state.js';
+
+/** A child's ideas waiting for a grown-up, at most. */
+export const MAX_OPEN_REQUESTS = 20;
+/** Of a child's ideas, how many in an hour send the grown-ups a notification. */
+export const REQUEST_NOTICES_AN_HOUR = 5;
 
 export const planMigrations: Migration[] = [
   {
@@ -152,6 +157,17 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
     request: db.prepare('SELECT * FROM meals_requests WHERE id = ?'),
     insertRequest: db.prepare('INSERT INTO meals_requests (id, member_id, recipe_id, title, note, created_at) VALUES (@id, @member_id, @recipe_id, @title, @note, @created_at)'),
     removeRequest: db.prepare('DELETE FROM meals_requests WHERE id = ?'),
+    requestsBy: db.prepare('SELECT COUNT(*) AS n FROM meals_requests WHERE member_id = ?'),
+  };
+
+  /** When each child's recent ideas were sent to the grown-ups: after a few in an hour, the rest just wait in the list. */
+  const told = new Map<ID, number[]>();
+  const mayTell = (memberId: ID): boolean => {
+    const now = state.now().getTime();
+    const recent = (told.get(memberId) ?? []).filter((at) => now - at < 3_600_000);
+    const ok = recent.length < REQUEST_NOTICES_AN_HOUR;
+    told.set(memberId, ok ? [...recent, now] : recent);
+    return ok;
   };
 
   const recipeMap = (): Map<ID, Recipe> => new Map(recipes.all().map((r) => [r.id, r]));
@@ -273,10 +289,12 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
 
   /** Set the meal for a day and slot, replacing what was there. */
   function put(draft: MealDraft, map: Map<ID, Recipe>, by: ID | null): PlanRow {
-    const values = resolve(draft, map);
     const slotName = draft.slot ?? 'dinner';
-    const now = nowIso();
     const existing = q.at.get(draft.date, slotName) as PlanRow | undefined;
+    // A leftovers night saved again under the same name, with nothing said about the link, stays one.
+    const stillLeftovers = draft.leftoverOf === undefined && !draft.recipeId && !!existing?.leftover_of && map.has(existing.leftover_of) && draft.title?.trim() === existing.title;
+    const values = resolve(stillLeftovers ? { ...draft, leftoverOf: existing.leftover_of } : draft, map);
+    const now = nowIso();
     const { eaterIds: _eaterIds, ...columns } = values;
     if (existing) {
       const next: PlanRow = { ...existing, ...columns, unassigned: 0, updated_at: now };
@@ -519,6 +537,9 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
     if (body.recipeId && !recipe) throw notFound('No such recipe');
     const title = recipe?.title ?? (body.title ?? '').trim();
     if (!title) throw badRequest('Say what you would like to eat');
+    if (!isAdult(req) && (q.requestsBy.get(req.auth!.memberId) as { n: number }).n >= MAX_OPEN_REQUESTS) {
+      throw httpError(409, 'too_many_requests', `You already have ${MAX_OPEN_REQUESTS} ideas waiting. Ask a grown-up to look at them first.`);
+    }
     const row: RequestRow = { id: newId(), member_id: req.auth!.memberId, recipe_id: recipe?.id ?? null, title, note: body.note ?? '', created_at: nowIso() };
     q.insertRequest.run(row);
     mealsActivity(app, req, { action: 'created', recordType: 'request', recordId: row.id, summary: `asked for ${title}`, url: '/meals' });
@@ -529,7 +550,7 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
       .listMembers()
       .filter((m) => m.role === 'admin' || m.role === 'adult')
       .map((m) => m.id);
-    if (asker && !isAdult(req) && adults.length) {
+    if (asker && !isAdult(req) && adults.length && mayTell(asker.id)) {
       void app.services.notify
         ?.send({ kind: 'meal', title: `${asker.name} would like ${title}`, body: row.note || 'Tap to drop it into the meal plan.', url: '/meals', memberIds: adults, exceptMemberId: asker.id, dedupeKey: `meals:request:${row.id}`, about: { type: 'meal-request', id: row.id } })
         .catch((err: unknown) => app.log.warn({ err }, 'meals: request notification failed'));

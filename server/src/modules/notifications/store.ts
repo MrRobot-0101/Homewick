@@ -205,6 +205,16 @@ export interface VapidKeys {
   privateKey: string;
 }
 
+/** More than one person's phones, tablets and computers: the ones heard from longest ago make way. */
+const MAX_SUBSCRIPTIONS_PER_MEMBER = 20;
+/** A browser has one at a time; an old one can linger until the push service says it has gone. */
+const MAX_SUBSCRIPTIONS_PER_SESSION = 3;
+
+/** A wall display's subscription, with what the screen is set to show. */
+export interface DisplaySubscriptionRow extends SubscriptionRow {
+  display_config: string | null;
+}
+
 /** All SQL for the module, prepared once. */
 export function createStore(db: Database.Database) {
   const q = {
@@ -253,6 +263,14 @@ export function createStore(db: Database.Database) {
     subByEndpoint: db.prepare('SELECT id, endpoint, p256dh, auth, member_id, session_id FROM push_subscriptions WHERE endpoint = ?'),
     deleteSubByEndpoint: db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?'),
     deleteSub: db.prepare('DELETE FROM push_subscriptions WHERE id = ?'),
+    capMemberSubs: db.prepare(
+      `DELETE FROM push_subscriptions WHERE id IN
+         (SELECT id FROM push_subscriptions WHERE member_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET ${MAX_SUBSCRIPTIONS_PER_MEMBER})`,
+    ),
+    capSessionSubs: db.prepare(
+      `DELETE FROM push_subscriptions WHERE id IN
+         (SELECT id FROM push_subscriptions WHERE session_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET ${MAX_SUBSCRIPTIONS_PER_SESSION})`,
+    ),
     touchSub: db.prepare('UPDATE push_subscriptions SET last_success_at = ? WHERE id = ?'),
     countSubs: db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions'),
 
@@ -262,12 +280,16 @@ export function createStore(db: Database.Database) {
     ),
   };
   // A subscription only stays live while the session that created it does: signing out of a device stops its pushes.
-  const liveSession = `(s.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions x WHERE x.id = s.session_id AND x.expires_at > @now))`;
+  // Its device must be trusted too: approved, and confirmed by its admin where that is still asked for.
+  const liveSession = `(s.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions x JOIN devices v ON v.id = x.device_id
+    WHERE x.id = s.session_id AND x.expires_at > @now AND v.status = 'approved' AND NOT (v.requested_via = 'migrated' AND v.decided_at IS NULL)))`;
   const memberSubs = db.prepare(
     `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id FROM push_subscriptions s WHERE s.member_id = @member_id AND ${liveSession}`,
   );
   const displaySubs = db.prepare(
-    `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id FROM push_subscriptions s WHERE s.member_id IS NULL AND ${liveSession}`,
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id,
+        (SELECT l.config FROM sessions x JOIN display_links l ON l.id = x.display_link_id WHERE x.id = s.session_id) AS display_config
+       FROM push_subscriptions s WHERE s.member_id IS NULL AND ${liveSession}`,
   );
   const deliveries = {
     // A wall display can be sent a notification with no stored row behind it: there is nothing to follow then. Nor is
@@ -453,6 +475,8 @@ export function createStore(db: Database.Database) {
           user_agent: input.userAgent,
           now: input.now,
         });
+        if (input.sessionId) q.capSessionSubs.run(input.sessionId);
+        if (input.memberId) q.capMemberSubs.run(input.memberId);
       })();
     },
     deleteSubscriptionByEndpoint(endpoint: string): number {
@@ -470,8 +494,8 @@ export function createStore(db: Database.Database) {
     memberSubscriptions(memberId: ID, now: string): SubscriptionRow[] {
       return memberSubs.all({ member_id: memberId, now }) as SubscriptionRow[];
     },
-    displaySubscriptions(now: string): SubscriptionRow[] {
-      return displaySubs.all({ now }) as SubscriptionRow[];
+    displaySubscriptions(now: string): DisplaySubscriptionRow[] {
+      return displaySubs.all({ now }) as DisplaySubscriptionRow[];
     },
     pruneOrphanSubscriptions(now: string): number {
       return pruneOrphanSubs.run(now).changes;

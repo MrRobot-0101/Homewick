@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
+import { pricesFromText } from '../../events/normalise.js';
 import { decodeEntities } from '../../text.js';
 import { SourceError, type SourceAdapter, type SourceContext, type SourcedEvent } from '../types.js';
 
@@ -21,7 +22,8 @@ import { SourceError, type SourceAdapter, type SourceContext, type SourcedEvent 
 
 const MAX_EVENTS_PER_FEED = 2000;
 
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false, trimValues: true, processEntities: true });
+// jPath: false, as no callback needs the path of each element.
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false, trimValues: true, processEntities: true, jPath: false });
 
 type Node = Record<string, unknown>;
 
@@ -78,6 +80,14 @@ function when(raw: string): { allDay: boolean; value: string } | null {
   return null;
 }
 
+/** The lowest and highest price the feed's words give; neither when they give none ("TBC"). */
+function prices(words: string): { min: number | null; max: number | null } {
+  const bare = /^\s*(\d+(?:\.\d{1,2})?)\s*$/.exec(words);
+  if (bare) return { min: Number(bare[1]), max: Number(bare[1]) };
+  // "£5 - 10" means pounds at both ends.
+  return pricesFromText(words.replace(/(£\s?\d+(?:\.\d{2})?)\s*(?:-|–|to)\s*(?=\d)/g, '$1 - £'));
+}
+
 export function mapSkiddleFeedEvent(n: Node): SourcedEvent | null {
   const title = decodeEntities(first(n, 'eventname', 'title', 'name'));
   const link = first(n, 'affiliate_url', 'affiliatelink', 'deeplink', 'link', 'url');
@@ -90,7 +100,7 @@ export function mapSkiddleFeedEvent(n: Node): SourcedEvent | null {
   const lat = Number(pick('latitude', 'lat'));
   const lon = Number(pick('longitude', 'lon', 'lng'));
   const priceText = first(n, 'entryprice', 'price', 'minprice');
-  const priceNum = Number(priceText.replace(/[^0-9.]/g, ''));
+  const price = prices(priceText);
   const cancelled = /^(1|true|yes|cancelled)$/i.test(first(n, 'cancelled', 'status'));
   const venueName = first(venue, 'name') || first(n, 'venue_name', 'venuename') || text(n.venue);
   const town = pick('town', 'city');
@@ -113,25 +123,33 @@ export function mapSkiddleFeedEvent(n: Node): SourcedEvent | null {
     url: link,
     bookingUrl: link,
     imageUrl: null,
-    priceMin: priceText && Number.isFinite(priceNum) ? priceNum : null,
+    priceMin: price.min,
+    priceMax: price.max,
     priceText: priceText || null,
     status: cancelled ? 'cancelled' : 'scheduled',
     tags: genre ? [genre] : [],
   };
 }
 
-export function parseSkiddleFeed(xml: string): SourcedEvent[] {
+/** The events in one feed, and whether it held more than are read. */
+function readFeed(xml: string): { events: SourcedEvent[]; cut: boolean } {
   let doc: unknown;
   try {
     doc = parser.parse(xml);
   } catch {
     throw new SourceError('Skiddle feed: the feed is not valid XML.');
   }
-  return eventNodes(doc)
-    .slice(0, MAX_EVENTS_PER_FEED)
-    .map(mapSkiddleFeedEvent)
-    .filter((e): e is SourcedEvent => e !== null);
+  const nodes = eventNodes(doc);
+  return {
+    events: nodes
+      .slice(0, MAX_EVENTS_PER_FEED)
+      .map(mapSkiddleFeedEvent)
+      .filter((e): e is SourcedEvent => e !== null),
+    cut: nodes.length > MAX_EVENTS_PER_FEED,
+  };
 }
+
+export const parseSkiddleFeed = (xml: string): SourcedEvent[] => readFeed(xml).events;
 
 export const skiddleFeed: SourceAdapter<SourcedEvent> = {
   id: 'skiddle-feed',
@@ -150,17 +168,19 @@ export const skiddleFeed: SourceAdapter<SourcedEvent> = {
     if (!ctx.config.length) throw new SourceError('No Skiddle feed addresses are set on this server.');
     const items: SourcedEvent[] = [];
     const seen = new Set<string>();
+    let complete = true;
     for (const url of ctx.config) {
       const res = await ctx.fetch(url, { accept: 'application/xml, text/xml;q=0.9', maxBytes: 8 * 1024 * 1024 });
-      for (const e of parseSkiddleFeed(res.text)) {
+      const feed = readFeed(res.text);
+      if (feed.cut) complete = false;
+      for (const e of feed.events) {
         if (seen.has(e.sourceEventId)) continue;
         seen.add(e.sourceEventId);
-        // Only what falls in the collection window.
-        const day = e.start.slice(0, 10);
-        if (day < ctx.window.from || day > ctx.window.to) continue;
+        // Only what falls in the collection window, including what started earlier and is still going on.
+        if ((e.end ?? e.start).slice(0, 10) < ctx.window.from || e.start.slice(0, 10) > ctx.window.to) continue;
         items.push(e);
       }
     }
-    return { items, complete: true, note: `${ctx.config.length} feed${ctx.config.length === 1 ? '' : 's'} read` };
+    return { items, complete, note: `${ctx.config.length} feed${ctx.config.length === 1 ? '' : 's'} read` };
   },
 };

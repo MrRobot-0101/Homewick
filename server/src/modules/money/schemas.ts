@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { IsoDate } from '@homewick/shared';
 import { badRequest } from '../../core/util.js';
-import { dayOfMonth, FREQUENCIES, isRealDate, nextDayOfMonth, REGULAR_FREQUENCIES } from './maths.js';
+import { addDays, addMonths, dayOfMonth, FREQUENCIES, isRealDate, nextDayOfMonth, occurrences, REGULAR_FREQUENCIES } from './maths.js';
 
 export const isoDate = z.string().refine(isRealDate, 'expected a date like 2026-12-06');
 /** The most any one amount can be: £10 million, in pence. */
@@ -39,14 +39,32 @@ export function scheduleFrom(frequency: string, nextDate: IsoDate | null | undef
   return { anchor: null, day: monthBased ? (day ?? null) : null };
 }
 
+/**
+ * The first date to keep for a schedule: the next date given, when the schedule would otherwise put dates
+ * between `from` and it (a monthly payment first taken in three months' time). Nothing is shown before the
+ * kept date; `waitingStart` says whether it also means "not started yet". A payment counts from today, so
+ * one paid today shows the next date as given. Pay counts from tomorrow: on pay day the money is coming in.
+ */
+export function startOf(frequency: string, anchor: string | null, day: number | null, today: IsoDate, from: IsoDate = today): IsoDate | null {
+  const known = FREQUENCIES.find((f) => f === frequency);
+  if (!anchor || !known || known === 'one-off' || anchor <= today) return null;
+  return occurrences({ frequency: known, anchor, anchorDay: day }, from, addDays(anchor, -1)).length > 0 ? anchor : null;
+}
+
 /** The same for an edit, where only some of the three may have been sent. */
 export function rescheduleFrom(
-  current: { frequency: string; anchor: IsoDate | null; day: number | null },
+  current: { frequency: string; anchor: IsoDate | null; day: number | null; startsOn?: IsoDate | null },
   patch: { frequency?: string; nextDate?: IsoDate | null; day?: number | null },
   today: IsoDate,
 ): { anchor: IsoDate | null; day: number | null } {
   const frequency = patch.frequency ?? current.frequency;
   if (patch.nextDate !== undefined) return scheduleFrom(frequency, patch.nextDate, patch.day !== undefined ? patch.day : patch.nextDate ? null : current.day, today);
+  if (patch.day && frequency === 'monthly' && current.frequency === 'monthly' && current.startsOn && current.startsOn > today) {
+    // Not started yet: a new day of the month keeps the month it starts in (the one after, if that day has gone by).
+    if (patch.day === current.day) return { anchor: current.anchor, day: current.day };
+    const inStartMonth = nextDayOfMonth(patch.day, `${current.startsOn.slice(0, 7)}-01`);
+    return { anchor: inStartMonth > today ? inStartMonth : addMonths(inStartMonth, 1, patch.day), day: patch.day };
+  }
   if (patch.day !== undefined) {
     // A new day of the month: monthly payments simply move to it; rarer ones keep their month.
     if (frequency === 'monthly' || !current.anchor) return scheduleFrom(frequency, null, patch.day, today);

@@ -2,6 +2,7 @@
  * House settings (rooms, the meter-reading reminder) and the "Getting settled" checklist
  * for a new home.
  */
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { HouseChecklistItem, HouseSettings } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
@@ -72,9 +73,12 @@ export const CHECKLIST: { id: string; title: string; hint: string; url: string |
   { id: 'neighbours', title: 'Say hello to the neighbours', hint: 'They know which day the bins really go, and who the good plumber is.', url: null },
 ];
 
+const MAX_ROOMS = 60;
+const zRoom = z.string().trim().min(1).max(40);
+
 const settingsSchema = z
   .object({
-    rooms: z.array(z.string().trim().min(1).max(40)).max(60),
+    rooms: z.array(zRoom).max(MAX_ROOMS),
     movedInOn: zDate.nullable(),
     meterReminder: z.boolean(),
     meterReminderDay: z.number().int().min(1).max(28),
@@ -141,7 +145,42 @@ export function registerSettings(ctx: HouseCtx): SettingsStore {
     return [...builtIn, ...custom];
   }
 
+  /** A room taken off the list can be put back from Recently deleted, in the same place. */
+  function logRooms(req: FastifyRequest, before: string[], next: string[]): void {
+    const kept = new Set(next.map((r) => r.toLowerCase()));
+    before.forEach((room, index) => {
+      if (kept.has(room.toLowerCase())) return;
+      keepDeleted(ctx, req, { recordType: 'house.room', recordId: `room:${room.toLowerCase()}`, title: `${room} (room)`, snapshot: { room, index } });
+      logActivity(ctx, req, { action: 'deleted', recordType: 'house.room', recordId: null, summary: `took ${room} off the list of rooms`, url: '/house/inventory' });
+    });
+    for (const room of next) {
+      if (!before.some((r) => r.toLowerCase() === room.toLowerCase())) logActivity(ctx, req, { action: 'created', recordType: 'house.room', recordId: null, summary: `added ${room} to the list of rooms`, url: '/house/inventory' });
+    }
+  }
+
+  /** Change one room on the list as it stands now, so two changes made close together both stick. */
+  function changeRooms(req: FastifyRequest, change: (rooms: string[]) => string[]): HouseSettings {
+    const before = get();
+    const rooms = uniqueRooms(change(before.rooms));
+    if (rooms.length > MAX_ROOMS) throw badRequest(`The list can hold up to ${MAX_ROOMS} rooms. Take one off first.`);
+    const next = { ...before, rooms };
+    ctx.kvSet('settings', next);
+    logRooms(req, before.rooms, rooms);
+    app.bus.publish('house');
+    return next;
+  }
+
   app.get('/api/house/settings', ADULT, async (): Promise<HouseSettings> => get());
+
+  app.post('/api/house/rooms', ADULT, async (req): Promise<HouseSettings> => {
+    const { name } = parse(z.object({ name: zRoom }), req.body);
+    return changeRooms(req, (rooms) => [...rooms, name]);
+  });
+
+  app.post('/api/house/rooms/remove', ADULT, async (req): Promise<HouseSettings> => {
+    const { name } = parse(z.object({ name: zRoom }), req.body);
+    return changeRooms(req, (rooms) => rooms.filter((r) => r.toLowerCase() !== name.toLowerCase()));
+  });
 
   app.patch('/api/house/settings', ADULT, async (req): Promise<HouseSettings> => {
     const patch = parse(settingsSchema, req.body);
@@ -150,18 +189,7 @@ export function registerSettings(ctx: HouseCtx): SettingsStore {
     next.rooms = uniqueRooms(next.rooms);
     ctx.kvSet('settings', next);
     if (patch.checklistDismissed !== undefined) ctx.kvSet(CHECKLIST_CHOSEN, true);
-    // A room taken off the list can be put back from Recently deleted, in the same place.
-    if (patch.rooms) {
-      const kept = new Set(next.rooms.map((r) => r.toLowerCase()));
-      before.rooms.forEach((room, index) => {
-        if (kept.has(room.toLowerCase())) return;
-        keepDeleted(ctx, req, { recordType: 'house.room', recordId: `room:${room.toLowerCase()}`, title: `${room} (room)`, snapshot: { room, index } });
-        logActivity(ctx, req, { action: 'deleted', recordType: 'house.room', recordId: null, summary: `took ${room} off the list of rooms`, url: '/house/inventory' });
-      });
-      for (const room of next.rooms) {
-        if (!before.rooms.some((r) => r.toLowerCase() === room.toLowerCase())) logActivity(ctx, req, { action: 'created', recordType: 'house.room', recordId: null, summary: `added ${room} to the list of rooms`, url: '/house/inventory' });
-      }
-    }
+    if (patch.rooms) logRooms(req, before.rooms, next.rooms);
     const changes = changesOf(before, next, {
       meterReminder: ['Meter reading reminder', yesNo],
       meterReminderDay: ['Reminder day', text],

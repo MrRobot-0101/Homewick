@@ -84,7 +84,8 @@ This section requires self-hosted Plus. On Cloud, see [managed Ember](#homewick-
 | Other OpenAI-compatible service | Your network or cloud | Address, maybe a key | Cloud addresses must be `https://` |
 
 - **Keys** stay on your Homewick server. After saving, they are shown only as `••••` (with the last
-  four characters of longer keys), and never appear in logs, exports or the activity history.
+  four characters of longer keys), and never appear in logs, exports or the activity history. A saved key
+  goes with its address: if you change the address, type the key again.
 - **Local models:** use the computer's address on your home network, such as
   `http://192.168.1.20:11434/v1`. Inside Docker, `localhost` means the Homewick container itself, not
   the computer running Ollama. Addresses outside your network are refused for local providers, and
@@ -92,8 +93,9 @@ This section requires self-hosted Plus. On Cloud, see [managed Ember](#homewick-
   the address it checked, and does not follow redirects.
 - **Model names** are never built in. Type them as the provider writes them, or use *List the
   provider's models* once the provider is saved.
-- **Advanced settings** per provider: timeout, requests a minute, and retries (0–2, only for "busy"
-  or "try again" errors, and never once a reply has started).
+- **Advanced settings** per provider: timeout, requests a minute, and retries (0–2, never once a reply has
+  started). A cloud provider is only asked again when it says it is busy or has a fault, or once if the
+  connection to it fails, not after a timeout.
 - **Test** (the refresh button) asks the provider for its model list. It sends no chat message and
   costs nothing.
 
@@ -130,14 +132,15 @@ How the limits work:
   counts the provider reports (or its own estimate when there's no report). OpenRouter's reported cost is
   shown when Ember counts in US dollars. Your provider's bill is the final word.
 - **Keeping costs down:** prompts are kept short; only the details needed for the question are looked
-  up, never whole datasets; and AI-written briefings are reused while the facts behind them haven't
-  changed.
+  up, never whole datasets; and AI-written briefings are reused within the same part of the day while the
+  facts behind them haven't changed.
 - **Briefings get the same checks as chat.** What goes to the model is cleaned the same way, and a
   written briefing is checked before it is shown (with the children's rules for a child's briefing and
   for the household briefing on the wall display). If it fails, the plain version is used. A member set to
   Only local AI never causes a cloud model to write a briefing, and only grown-ups can rewrite the
   household briefing. A wall display that can't see chores, or can't see lists, gets a plain briefing
-  without them.
+  without them. Briefings, and the rain and clash nudges, only use what Ember may use for that person, and
+  leave out tools you have switched off.
 
 ## Who can use Ember
 
@@ -235,16 +238,18 @@ Ember works through tools, always as the person asking and with their own permis
   - smart-home changes;
   - renewals marked as done, and new renewals or bills;
   - remembering something, and forgetting a note;
-  - ticking off a pet's medicine, or ticking something off in another person's name;
+  - ticking off a pet's medicine, or marking a pet fed or walked in another person's name;
+  - ticking off a chore in another person's name once Ember has read anything (below), unless your message
+    names both the chore and the person;
   - meter readings;
   - place reminders for someone else.
 
-  Ticking off a chore or an item needs no card. Ember can't confirm for anyone. A card expires after
-  15 minutes and works only once. Before showing one, Ember checks the names and dates the way the change
+  Otherwise, ticking off a chore or a list item needs no card. Ember can't confirm for anyone. A card expires
+  after 15 minutes and works only once. Before showing one, Ember checks the names and dates the way the change
   itself would, so a card isn't offered for a list, category or time that doesn't work.
 - **Adding in your own words needs no card.** An event, list items, a meal request, something for a trip,
-  a present idea or the notes on a home job go straight in when every word of the title, items, notes and
-  place is one you typed in the message you have just sent. Capitals, punctuation, small joining
+  a present idea, the notes on a home job or a place reminder for yourself go straight in when every word of
+  the title, items, notes and place is one you typed in the message you have just sent. Capitals, punctuation, small joining
   words, family names, dates, times and the names of your lists and calendar categories don't count.
   "Add milk and eggs" never shows a card.
 - **Other words get a card once Ember has read anything.** If any of the words came from somewhere else (an
@@ -365,7 +370,7 @@ Ticket totals use the lowest listed price for each person. Group estimates round
 
 ### Personalised ideas
 
-Under **Discover → Days out → Ideas → Personalised ideas**, each signed-in member can turn off learning and clear their taps. Personalisation is on by default for member accounts outside the public demo. Shared displays use general suggestions.
+Under **Discover → Days out → Ideas → Personalised ideas**, each signed-in member can turn off learning and clear their taps. Personalisation is on by default for grown-ups outside the public demo; a child's is off until an admin turns it on. Shared displays use general suggestions.
 
 - Homewick matches built-in activity keywords against local calendar titles involving you or the whole household, from the past 45 days through the next six weeks. It counts each series once and skips birthdays and subscribed feeds. Busy times still guide scheduling when learning is off.
 - Opening an idea, following its link, starting a calendar draft or opening a supported event or offer can count towards an activity topic. The household database records a member ID, a built-in topic and a local date once per topic per day. Ranking uses the last 30 days. Scheduled housekeeping removes older taps. Backups may retain older records.
@@ -380,8 +385,8 @@ the planner runs on your Homewick server.
    short form. People, day, time, budget, journey limit, how you travel and needs (dog, step-free, less walking,
    indoors) are read; anything you did not say comes from your profile, Settings or the calendar and is shown as an
    assumption you can change. Questions are only asked when the answer changes the plans.
-2. **Choose.** Up to three plans, best first, each with a reason ("You both enjoy wildlife and this fits before
-   your 5 pm plans"). Fewer when fewer fit. A reason never quotes a private calendar entry or anyone's feedback.
+2. **Choose.** Up to three plans, best first, each with a reason ("You both enjoy wildlife and you are home by
+   5 pm, before your next plans"). Fewer when fewer fit. A reason never quotes a private calendar entry or anyone's feedback.
 3. **Check the timeline.** Leave and home times, travel between stops, how long you stay, a meal if the day spans
    one, opening hours, parking, access, dogs, weather, directions, official links and where each detail came from
    and when it was checked. Costs are for everyone going, in pence: **confirmed** (a listed price), **estimate**
@@ -409,10 +414,15 @@ catalogue**: your server asks it only for public places in a coarse area (about 
 about your household. Its events also appear in Discover's Events list (0.9.2). In plans, Ember never sees the
 details of catalogue listings whose licence rules out AI summaries (Data Thistle's): the plan shows them in the app,
 and from 0.9.4 a listing stop in a plan (a film, show or workshop at its own time that day) is shown as the listing's
-own card, in the plan and under Ember's reply. A run of showings is planned only on a day the listing gives a time
-for (every showing, when the catalogue lists them; otherwise its first and last days).
+own card, in the plan and under Ember's reply. A run of showings from the catalogue is planned only on a day it gives
+a time for (every showing, when it lists them; otherwise the first and last days). A timed listing from your own
+Discover sources that runs for up to three days, opening earlier in the day than it closes, is planned between
+those times on each day; a longer one only on its first day.
 From 0.9.3 Ember can pick Data Thistle listings in **find things to do**, shown as Data Thistle's own cards (see
 Things to do above). Journey times are estimates from distance unless stated otherwise: always check your route.
+
+Local events and places in plans need Homewick Plus, like Discover's Events list. Places are only collected
+around home, so a plan for somewhere else (**While we're there**, say) may find none, and says so.
 
 **A proper day out (0.9.4):** "a day out", "somewhere special" or the mode **A proper day out** plans a full day
 (leaving to getting home at least four and a half hours, the main stop a full visit of three hours or more) at a
@@ -446,8 +456,8 @@ from your profile, are not sent either. Ember never adds a plan to the calendar.
 A mystery day out is called "Mystery day out" until a grown-up reveals it. It and a special occasion
 are private, and their calendar entry says only "Plans".
 
-A plan is made by someone going on it: you can't plan "for" another member without being in the party.
-For other people going, a plan uses only what they told Ember and their "never suggest again" places, never
+A grown-up can plan a day for other people without going; a child can only plan a day they are going on.
+For people other than the one planning, a plan uses only what they told Ember and their "never suggest again" places, never
 what was learned about them. Mystery stops stay hidden on the server until a grown-up reveals them, and a
 grown-ups-only plan is not shown to children, even one shared before it became grown-ups only.
 
@@ -456,19 +466,25 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
 
 ## What Ember knows about me
 
-**Settings → What Ember knows about me**, for each member, private to them (admins do not see it).
+**Settings → What Ember knows about me**, for each member, private to them (admins do not see it). Someone
+planning a day that includes you can still tell something from the ideas and reasons Homewick gives.
 
-- **What you told Ember** comes first: interests, food likes and dislikes, usual spend, how you get about,
+- **What you told Ember**: interests, food likes and dislikes, usual spend, how you get about,
   longest journey, crowds, energy, comfortable walking, access needs, a dog, memberships (names only, never
   numbers or log-ins), routines and favourite seasons. Access needs and memberships are only ever what you choose.
+  Plans use some of these so far: the interests and food dislikes of everyone going and, for the person planning,
+  how they get about, longest journey, avoiding crowds, an easy energy level and step-free or short-walk needs.
+  The rest are saved but not yet used in plans.
 - **What Ember picked up**: topics from your feedback, saves, plans, ideas you opened and matching calendar
   activities (the rules under "Personalised ideas" above). Shown in words (a little, some, a lot), with where each
   came from. Correct, pin or forget any of them. Weak signals fade over 180 days; doing nothing is never read as a
   dislike.
 - **Trip and plan settings** (a dog on one outing, a budget for one day) apply to that plan only.
 - **Pause** learning for 30 days, **clear** everything learned (your own choices stay), or switch learning **off**
-  (nothing recorded; what was learned is not used anywhere: plans, Discover, Ember tools, suggestions or background
-  jobs). An admin can switch learning off for the household (Discover planner settings).
+  (nothing new is learned; what was learned is not used anywhere: plans, Discover, Ember tools, suggestions or
+  background jobs). What you say about a place (Would go back, Been before, Never suggest again) is still kept:
+  **Never suggest again** still applies, and **Been there before** uses your own. An admin can switch learning off
+  for the household (Discover planner settings).
 - **Clearing really clears.** After you clear or forget, the same old taps, calendar entries and feedback are not
   used to learn it again; only newer activity counts.
 - **Retention.** Ideas you opened: 30 days. Saves, plans and feedback: 180 days, fading. Plans and feedback are
@@ -551,7 +567,8 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
     Ember can see why or not. Storing allergies in Homewick itself is unchanged.
 - These rules are the same for every provider, local models included.
 - **Memory:** a grown-up can ask Ember to remember something.
-  - It's kept only after they tap Confirm, and they can see, edit and delete it in **Settings → Ember**.
+  - It's kept only after they tap Confirm, and they can see and delete it in **Settings → Ember**, and edit
+    it while Ember and memory are on for them.
   - Notes are either personal (seen only by that person, never by admins) or for the household's
     grown-ups.
   - Ember refuses to remember health details, passwords and PINs (including door and alarm codes), card

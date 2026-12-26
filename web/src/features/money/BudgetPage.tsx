@@ -213,6 +213,8 @@ export function BudgetPage() {
           const names = new Set((allCategories.data ?? []).map((c) => c.name.toLowerCase()));
           const suggestions = SUGGESTIONS.filter((s) => !names.has(s.name.toLowerCase()));
           const largest = Math.max(0, ...b.categories.filter((c) => c.limit === null).map((c) => c.used));
+          // Pay that has not started is in no month's figures, but can still be seen and changed.
+          const later = b.isCurrent ? (incomes.data ?? []).filter((x) => x.startsOn && !b.income.some((i) => i.id === x.id)) : [];
           return (
             <div className="money-grid">
               <div className="money-col">
@@ -283,8 +285,8 @@ export function BudgetPage() {
                   >
                     Money in
                   </SectionTitle>
-                  <Card padded={b.income.length === 0}>
-                    {b.income.length === 0 ? (
+                  <Card padded={b.income.length === 0 && later.length === 0}>
+                    {b.income.length === 0 && later.length === 0 ? (
                       <p className="money-quiet">{readOnly ? 'No income was recorded.' : 'Add take-home pay and other regular income.'}</p>
                     ) : (
                       <ul className="money-rows money-rows--padded">
@@ -305,6 +307,27 @@ export function BudgetPage() {
                             <li key={i.id}>
                               {!readOnly && full ? (
                                 <button type="button" className="money-row money-row--link" onClick={() => setIncome({ income: full })}>
+                                  {body}
+                                  <Pencil size={15} aria-hidden />
+                                  <span className="sr-only">(change it)</span>
+                                </button>
+                              ) : (
+                                <div className="money-row">{body}</div>
+                              )}
+                            </li>
+                          );
+                        })}
+                        {later.map((x) => {
+                          const body = (
+                            <span className="money-row__main">
+                              <strong>{x.label}</strong>
+                              <span>Starts {dayLabel(x.startsOn!)}. Not counted until then.</span>
+                            </span>
+                          );
+                          return (
+                            <li key={x.id}>
+                              {!readOnly ? (
+                                <button type="button" className="money-row money-row--link" onClick={() => setIncome({ income: x })}>
                                   {body}
                                   <Pencil size={15} aria-hidden />
                                   <span className="sr-only">(change it)</span>

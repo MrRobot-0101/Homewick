@@ -19,10 +19,11 @@ vi.mock('../../lib/api', async (original) => ({ ...(await original<object>()), a
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
 import { useRealtime } from '../../lib/realtime';
 import { noteAnswer } from '../../lib/freshness';
-import { useDisplayBins, useDisplayEvents, useDisplayPhotos, useDisplaySettings } from './data';
+import { useDisplayBins, useDisplayDinner, useDisplayEvents, useDisplayPets, useDisplayPhotos, useDisplaySettings } from './data';
 import { calendarDelay, DisplayCtx } from './kiosk';
 import { calendarOverdue } from './night';
 import { useMinute } from './time';
@@ -187,4 +188,61 @@ it('tells every part of the board about a new minute, though one of them drew it
   await pass(11_000);
   const now = start + 10_000;
   expect(seen).toEqual({ busy: now, still: now });
+});
+
+it('never shows yesterday’s dinner or pet feeds as today’s after midnight', async () => {
+  vi.setSystemTime(new Date(2026, 5, 15, 23, 59));
+  let answering = true;
+  get.mockImplementation((url: string) =>
+    answering ? Promise.resolve(url === '/api/pets/today' ? { date: '2026-06-15', feeds: [], walks: [] } : { date: '2026-06-15', tonight: null }) : new Promise(() => undefined),
+  );
+  let shown: unknown[] = [];
+  const Meals = ({ day }: { day: string }) => {
+    shown = [useDisplayDinner(day, true).data?.date, useDisplayPets(day, true).data?.date];
+    return null;
+  };
+  root = createRoot(page.container);
+  const draw = (day: string) => act(async () => root.render(<QueryClientProvider client={queryClient}><Meals day={day} /></QueryClientProvider>));
+  await draw('2026-06-15');
+  await pass(1000);
+  expect(shown).toEqual(['2026-06-15', '2026-06-15']);
+  // Midnight with no connection: nothing of yesterday's is carried over.
+  answering = false;
+  await draw('2026-06-16');
+  expect(shown).toEqual([undefined, undefined]);
+  // An answer for another day (the server's clock is a moment behind) is not used either.
+  await act(async () => queryClient.cancelQueries());
+  answering = true;
+  await act(async () => void (await queryClient.refetchQueries()));
+  await pass(1000);
+  expect(shown).toEqual([undefined, undefined]);
+});
+
+it('goes on showing the days it has when the day changes with no connection', async () => {
+  vi.setSystemTime(new Date(2026, 5, 15, 23, 59));
+  let connected = true;
+  get.mockImplementation(async () => {
+    if (!connected) throw new ApiRequestError(0, 'offline', 'No connection');
+    return [{ occurrenceId: 'swimming' }];
+  });
+  let shown: unknown;
+  const Week = ({ day }: { day: string }) => {
+    const { data, isError } = useDisplayEvents(day, true);
+    shown = [data?.map((e) => e.occurrenceId), isError];
+    return null;
+  };
+  root = createRoot(page.container);
+  const draw = (day: string) => act(async () => root.render(<QueryClientProvider client={queryClient}><Week day={day} /></QueryClientProvider>));
+  await draw('2026-06-15');
+  await pass(1000);
+  expect(shown).toEqual([['swimming'], false]);
+  connected = false;
+  await draw('2026-06-16');
+  await pass(30_000);
+  expect(shown).toEqual([['swimming'], true]);
+  // Back in touch: what the server says now, also when that is nothing.
+  get.mockImplementation(async () => []);
+  await act(async () => void (await queryClient.refetchQueries()));
+  await pass(1000);
+  expect(shown).toEqual([[], false]);
 });

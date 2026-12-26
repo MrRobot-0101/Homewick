@@ -1,29 +1,110 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pin, PinOff, Trash2 } from 'lucide-react';
 import type { InferredTopic, TasteExplicit } from '@homewick/shared';
 import { Button, Checkbox, confirmDialog, Field, LoadingBlock, Select, Switch, TextInput, toast } from '../../ui';
+import { parseTypedNumber } from '../../lib/typedNumber';
 import { useProactiveSettings, useTaste, useTasteChange } from '../discover/plan/data';
 import '../discover/plan/plan.css';
+import { ErrorNote } from './components';
 
 const INTEREST_CHOICES = ['Wildlife', 'Walks', 'Beaches', 'Museums', 'History', 'Food', 'Markets', 'Making things', 'Theatre', 'Films', 'Swimming', 'Stargazing', 'Gardens', 'Sport'];
 const STRENGTH: Record<InferredTopic['strength'], string> = { light: 'A little', some: 'Some', strong: 'A lot' };
 const FROM: Record<InferredTopic['from'][number], string> = { opened: 'ideas you opened', saved: 'things you saved', calendar: 'your calendar', feedback: 'how outings went', plans: 'your plans' };
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
+/** The boxes that are typed into: kept as typed, and read only on Save. */
+type TypedKey = 'foodLikes' | 'foodDislikes' | 'memberships' | 'routines' | 'usualSpendMinor' | 'maxTravelMinutes' | 'walkingKm';
+type Typed = Partial<Record<TypedKey, string>>;
+
+const NUMBERS = {
+  usualSpendMinor: { min: 0, max: 1000, whole: false, help: 'Type an amount from 0 to 1,000, like 12.50.' },
+  maxTravelMinutes: { min: 5, max: 240, whole: true, help: 'Type whole minutes from 5 to 240.' },
+  walkingKm: { min: 0, max: 50, whole: false, help: 'Type a distance from 0 to 50, like 2.5.' },
+} as const;
+
+/** What is left of the changes once those that were saved are taken out. One changed again since it was sent stays. */
+const without = <T extends object>(now: T, sent: T): T => Object.fromEntries(Object.entries(now).filter(([k, v]) => (sent as Record<string, unknown>)[k] !== v)) as T;
+
+/** What was typed, added to the changes to save; or what is wrong with a number. */
+function readTyped(edits: Partial<TasteExplicit>, typed: Typed): { explicit: Partial<TasteExplicit>; errors: Typed } {
+  const explicit = { ...edits };
+  const errors: Typed = {};
+  for (const key of ['foodLikes', 'foodDislikes', 'memberships', 'routines'] as const) {
+    const text = typed[key];
+    if (text !== undefined) explicit[key] = list(text);
+  }
+  for (const key of ['usualSpendMinor', 'maxTravelMinutes', 'walkingKm'] as const) {
+    const text = typed[key];
+    if (text === undefined) continue;
+    const n = parseTypedNumber(text);
+    const { min, max, whole, help } = NUMBERS[key];
+    if (n !== null && !(n >= min && n <= max && (!whole || Number.isInteger(n)))) errors[key] = help;
+    else explicit[key] = n === null || key !== 'usualSpendMinor' ? n : Math.round(n * 100);
+  }
+  return { explicit, errors };
+}
+
+/** A quiet-hours time, saved once the box is left: saving each keystroke would store the times passed on the way. */
+function QuietTime({ label, saved, onSave }: { label: string; saved: string; onSave: (time: string) => Promise<unknown> }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    // Left empty or unfinished: the saved time stays.
+    if (!typed || typed === saved) return setTyped(null);
+    const sent = typed;
+    void onSave(sent)
+      .catch(() => undefined) // said by the save itself
+      .finally(() => setTyped((now) => (now === sent ? null : now)));
+  };
+  return (
+    <Field label={label}>
+      <TextInput type="time" value={typed ?? saved} onChange={(e) => setTyped(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+    </Field>
+  );
+}
+
 /** Settings → What Ember knows about me. Everything here is the member's own; admins do not see it. */
 export function EmberKnowsSection() {
   const taste = useTaste();
   const { save, act } = useTasteChange();
   const { q: pq, save: savePrefs } = useProactiveSettings();
-  const [draft, setDraft] = useState<TasteExplicit | null>(null);
-  useEffect(() => {
-    if (taste.data && !draft) setDraft(taste.data.explicit);
-  }, [taste.data, draft]);
-  if (taste.isPending || !draft) return <LoadingBlock />;
-  if (!taste.data) return null;
+  // Only what has been changed here. The rest follows the server, and only changes are saved, so an older
+  // page does not put back what was changed on another device.
+  const [edits, setEdits] = useState<Partial<TasteExplicit>>({});
+  const [typed, setTyped] = useState<Typed>({});
+  const [errors, setErrors] = useState<Typed>({});
+  if (taste.isError && !taste.data) return <ErrorNote message={taste.error.message} onRetry={() => void taste.refetch()} />;
+  if (!taste.data) return <LoadingBlock />;
   const t = taste.data;
-  const set = (p: Partial<TasteExplicit>) => setDraft({ ...draft, ...p });
+  const draft: TasteExplicit = { ...t.explicit, ...edits };
+  const set = (p: Partial<TasteExplicit>) => setEdits((e) => ({ ...e, ...p }));
   const toggleInterest = (i: string) => set({ interests: draft.interests.includes(i) ? draft.interests.filter((x) => x !== i) : [...draft.interests, i] });
+  const type = (key: TypedKey, text: string) => {
+    setTyped({ ...typed, [key]: text });
+    setErrors({ ...errors, [key]: undefined });
+  };
+  const words = (key: 'foodLikes' | 'foodDislikes' | 'memberships' | 'routines') => typed[key] ?? draft[key].join(', ');
+  const figure = (key: keyof typeof NUMBERS, value: number | null) => typed[key] ?? (value === null ? '' : String(value));
+  const saveTold = (extra: { onboarded?: boolean }, done?: () => void) => {
+    const read = readTyped(edits, typed);
+    setErrors(read.errors);
+    if (Object.keys(read.errors).length) return toast('Check the numbers under “What you have told Ember”.', 'error');
+    save.mutate(
+      { explicit: read.explicit, ...extra },
+      {
+        onSuccess: () => {
+          // Saved: these follow the server again.
+          setEdits((now) => without(now, edits));
+          setTyped((now) => without(now, typed));
+          done?.();
+        },
+      },
+    );
+  };
+  /** Skip drops the interests picked above, which were not saved. */
+  const skip = () => {
+    setEdits(({ interests: _skipped, ...rest }) => rest);
+    save.mutate({ explicit: {}, onboarded: true });
+  };
 
   return (
     <div className="pln-hub">
@@ -40,8 +121,8 @@ export function EmberKnowsSection() {
             ))}
           </div>
           <div className="pln-actions">
-            <Button variant="primary" size="sm" onClick={() => save.mutate({ explicit: draft, onboarded: true })}>Save</Button>
-            <Button variant="ghost" size="sm" onClick={() => save.mutate({ explicit: {}, onboarded: true })}>Skip</Button>
+            <Button variant="primary" size="sm" onClick={() => saveTold({ onboarded: true })}>Save</Button>
+            <Button variant="ghost" size="sm" onClick={skip}>Skip</Button>
           </div>
         </section>
       )}
@@ -121,10 +202,10 @@ export function EmberKnowsSection() {
           ))}
         </div>
         <div className="pln-form">
-          <Field label="Food you love (commas)"><TextInput value={draft.foodLikes.join(', ')} onChange={(e) => set({ foodLikes: list(e.target.value) })} /></Field>
-          <Field label="Food to avoid (commas)"><TextInput value={draft.foodDislikes.join(', ')} onChange={(e) => set({ foodDislikes: list(e.target.value) })} /></Field>
-          <Field label="Usual spend for an outing (£)"><TextInput inputMode="decimal" value={draft.usualSpendMinor === null ? '' : String(draft.usualSpendMinor / 100)} onChange={(e) => set({ usualSpendMinor: e.target.value ? Math.round(Number(e.target.value) * 100) || 0 : null })} /></Field>
-          <Field label="Longest journey each way (minutes)"><TextInput inputMode="numeric" value={draft.maxTravelMinutes ?? ''} onChange={(e) => set({ maxTravelMinutes: e.target.value ? Number(e.target.value) : null })} /></Field>
+          <Field label="Food you love (commas)"><TextInput value={words('foodLikes')} onChange={(e) => type('foodLikes', e.target.value)} /></Field>
+          <Field label="Food to avoid (commas)"><TextInput value={words('foodDislikes')} onChange={(e) => type('foodDislikes', e.target.value)} /></Field>
+          <Field label="Usual spend for an outing (£)" error={errors.usualSpendMinor}><TextInput inputMode="decimal" value={figure('usualSpendMinor', draft.usualSpendMinor === null ? null : draft.usualSpendMinor / 100)} onChange={(e) => type('usualSpendMinor', e.target.value)} /></Field>
+          <Field label="Longest journey each way (minutes)" error={errors.maxTravelMinutes}><TextInput inputMode="numeric" value={figure('maxTravelMinutes', draft.maxTravelMinutes)} onChange={(e) => type('maxTravelMinutes', e.target.value)} /></Field>
           <Field label="Getting about">
             <Select value={draft.transport ?? ''} onChange={(e) => set({ transport: (e.target.value || null) as TasteExplicit['transport'] })}>
               <option value="">No preference</option><option value="car">Car</option><option value="public-transport">Bus or train</option><option value="walk">On foot</option><option value="cycle">Bike</option>
@@ -140,9 +221,9 @@ export function EmberKnowsSection() {
               <option value="">No preference</option><option value="easy">Easy-going</option><option value="moderate">Moderate</option><option value="active">Active</option>
             </Select>
           </Field>
-          <Field label="Comfortable walking (km)"><TextInput inputMode="decimal" value={draft.walkingKm ?? ''} onChange={(e) => set({ walkingKm: e.target.value ? Number(e.target.value) : null })} /></Field>
-          <Field label="Memberships, names only (commas)" hint="For example National Trust. Ember suggests checking them only when relevant."><TextInput value={draft.memberships.join(', ')} onChange={(e) => set({ memberships: list(e.target.value) })} /></Field>
-          <Field label="Weekly routines (commas)" hint="For example “swimming on Saturday mornings”."><TextInput value={draft.routines.join(', ')} onChange={(e) => set({ routines: list(e.target.value) })} /></Field>
+          <Field label="Comfortable walking (km)" error={errors.walkingKm}><TextInput inputMode="decimal" value={figure('walkingKm', draft.walkingKm)} onChange={(e) => type('walkingKm', e.target.value)} /></Field>
+          <Field label="Memberships, names only (commas)" hint="For example National Trust. Ember suggests checking them only when relevant."><TextInput value={words('memberships')} onChange={(e) => type('memberships', e.target.value)} /></Field>
+          <Field label="Weekly routines (commas)" hint="For example “swimming on Saturday mornings”."><TextInput value={words('routines')} onChange={(e) => type('routines', e.target.value)} /></Field>
         </div>
         <div className="pln-needs" role="group" aria-label="Access needs (optional)">
           {(['step-free', 'seating', 'quiet-space', 'accessible-toilet', 'short-walks'] as const).map((n) => (
@@ -156,7 +237,7 @@ export function EmberKnowsSection() {
           ))}
         </div>
         <div className="pln-actions">
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ explicit: draft }, { onSuccess: () => toast('Saved', 'success') })}>Save</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => saveTold({}, () => toast('Saved', 'success'))}>Save</Button>
         </div>
       </section>
 
@@ -172,8 +253,8 @@ export function EmberKnowsSection() {
                   <option value="weekly">At most once a week</option><option value="fortnightly">At most once a fortnight</option><option value="off">Never</option>
                 </Select>
               </Field>
-              <Field label="Quiet from"><TextInput type="time" value={pq.data.quietStart} onChange={(e) => savePrefs.mutate({ quietStart: e.target.value })} /></Field>
-              <Field label="Quiet until"><TextInput type="time" value={pq.data.quietEnd} onChange={(e) => savePrefs.mutate({ quietEnd: e.target.value })} /></Field>
+              <QuietTime label="Quiet from" saved={pq.data.quietStart} onSave={(quietStart) => savePrefs.mutateAsync({ quietStart })} />
+              <QuietTime label="Quiet until" saved={pq.data.quietEnd} onSave={(quietEnd) => savePrefs.mutateAsync({ quietEnd })} />
               <Switch checked={pq.data.notify} onChange={(v) => savePrefs.mutate({ notify: v })} label="Also send a notification" description="Off: suggestions only appear in the app, on Today and in Discover." />
             </div>
           )}

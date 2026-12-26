@@ -58,7 +58,8 @@ export function registerSourceRoutes(app: FastifyInstance, runner: SourceRunner,
     if (body.config !== undefined) {
       const spec = a.configSpec;
       if (!spec) throw badRequest('config: this source has nothing to set up');
-      const lines = [...new Set(body.config.map((l) => l.trim()).filter(Boolean))];
+      // A "Subscribe" link often starts webcal://, which is the same address over https.
+      const lines = [...new Set(body.config.map((l) => (spec.urls ? l.trim().replace(/^webcals?:\/\//i, 'https://') : l.trim())).filter(Boolean))];
       if (lines.length > (spec.maxLines ?? 20)) throw badRequest(`config: at most ${spec.maxLines ?? 20} lines`);
       if (spec.urls) {
         for (const line of lines) {

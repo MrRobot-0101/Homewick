@@ -11,11 +11,15 @@
  *   GET /v1/products/<code>/                  → { single_register_electricity_tariffs: { _A: { direct_debit_monthly: {...} } }, … }
  *   GET /v1/industry/grid-supply-points/?postcode=BS1  → { results: [{ group_id: "_L" }] }
  */
+import { readCapped } from '../discover/safeFetch.js';
 import { DEFAULT_GSP_REGION, GSP_REGIONS, OCTOPUS_API } from './data.js';
 
 const USER_AGENT = 'Homewick/0.1 (self-hosted family hub)';
 const TIMEOUT_MS = 8_000;
 const MAX_PRODUCT_PAGES = 3;
+/** Far more than a page of products or one product's prices. */
+const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_NAME = 80;
 
 export interface SupplierTariff {
   /** Stable id for the reference: "octopus-variable" / "octopus-fixed-12m". */
@@ -44,9 +48,11 @@ async function getJson(url: string): Promise<unknown> {
   const res = await globalThis.fetch(url, {
     headers: { accept: 'application/json', 'user-agent': USER_AGENT },
     signal: AbortSignal.timeout(TIMEOUT_MS),
+    // The API answers where it is asked; being sent somewhere else is a failure.
+    redirect: 'error',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-  return (await res.json()) as unknown;
+  return JSON.parse(new TextDecoder().decode(await readCapped(res, MAX_BYTES))) as unknown;
 }
 
 /* ─────────────────────────────────── Region ─────────────────────────────────── */
@@ -82,7 +88,7 @@ export async function lookupRegion(postcode: string): Promise<string | null> {
   if (!parts) return null;
   const byOutward = await regionsFor(parts.outward);
   if (byOutward.length === 1) return byOutward[0];
-  if (!parts.full) return null;
+  if (byOutward.length === 0 || !parts.full) return null;
   const byFull = await regionsFor(parts.full);
   return byFull.length === 1 ? byFull[0] : null;
 }
@@ -112,7 +118,7 @@ function toProduct(raw: unknown, now: Date): Product | null {
   if (to && new Date(to).getTime() <= now.getTime()) return null;
   return {
     code,
-    displayName: stringOf(raw.display_name) || stringOf(raw.full_name) || code,
+    displayName: (stringOf(raw.display_name) || stringOf(raw.full_name) || code).slice(0, MAX_NAME),
     isVariable: raw.is_variable === true,
     term: typeof raw.term === 'number' ? raw.term : null,
     availableFrom: from,
@@ -169,7 +175,7 @@ export function mapProduct(detail: unknown, product: Pick<Product, 'code' | 'dis
   const electricity = ratesFor(detail.single_register_electricity_tariffs, region);
   if (!electricity) return null;
   const gas = ratesFor(detail.single_register_gas_tariffs, region);
-  const displayName = stringOf(detail.display_name) || product.displayName;
+  const displayName = (stringOf(detail.display_name) || product.displayName).slice(0, MAX_NAME);
   return {
     id: product.isVariable ? 'octopus-variable' : 'octopus-fixed-12m',
     name: /octopus/i.test(displayName) ? displayName : `Octopus ${displayName}`,

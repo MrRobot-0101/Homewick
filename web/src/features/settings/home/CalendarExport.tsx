@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Check, Copy, ExternalLink, Link2, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import type { CalendarExportInfo } from '@homewick/shared';
-import { api, apiRequest } from '../../../lib/api';
+import { api, apiRequest, isRefusal } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, toast, toastError } from '../../../ui';
@@ -88,7 +88,7 @@ export function CalendarExport() {
         <Panel>
           <LoadingBlock label="Fetching your calendar link…" />
         </Panel>
-      ) : q.isError || !info ? (
+      ) : !info || isRefusal(q.error) ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} what="the calendar link" />
       ) : !info.icsUrl || !info.webcalUrl ? (
         <Panel>

@@ -88,8 +88,10 @@ export function fromAnthropicError(err: unknown, signal?: AbortSignal): Provider
   if (err instanceof Anthropic.BadRequestError) return new ProviderError('bad_request', 'The provider did not accept the request.', 400);
   if (err instanceof Anthropic.APIConnectionError) return new ProviderError('unreachable', 'Could not reach the provider.');
   if (err instanceof Anthropic.APIError) return new ProviderError('server', 'The provider had a problem answering.', err.status ?? null);
-  // A dropped stream or a tool input the SDK could not parse: worth re-issuing.
-  return new ProviderError('unreachable', 'The connection to the provider dropped.');
+  // A dropped stream or a tool input the SDK could not parse: part of the answer had arrived, and may be charged for.
+  const dropped = new ProviderError('unreachable', 'The connection to the provider dropped.');
+  dropped.retry = false;
+  return dropped;
 }
 
 export class AnthropicAdapter implements ProviderAdapter {

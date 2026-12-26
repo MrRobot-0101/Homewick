@@ -88,18 +88,19 @@ database, so restarting the server forgets nothing.
 |---|---|---|
 | One person, on one device | 5 wrong in 15 minutes | that person is paused on that device for 1 minute, doubling each time, up to 1 hour |
 | One person, on one device, in a day | 20 wrong | that person's PIN is **blocked on that device for a day**, and the admins are told |
-| One person, on every device | 15 wrong in 15 minutes | that person is paused everywhere for 5 minutes, doubling, up to 1 hour |
+| One person, on every device | 15 wrong in 15 minutes; each device counts only until its own first pause | that person is paused everywhere for 5 minutes, doubling, up to 1 hour |
 | One device, whoever it tries | 15 wrong in 15 minutes | all PIN entry on that device is paused for 5 minutes, doubling, up to a day |
 | Asking from a device nobody has approved (name and PIN) | 5 wrong per connection in an hour, 5 per person | paused 15 minutes, doubling, up to a day |
 | … across every connection | 120 wrong in an hour | that way in is paused for 5 minutes (it does not grow) |
 | Typing pairing codes | 5 wrong per parent session | paused 5 minutes |
 | One invite link, from a device nobody has approved | 5 wrong in all | the link stops working |
-| Wrong setup codes on a new household | 10 per connection in an hour, 100 overall | refused for the rest of the hour |
+| Wrong setup codes on a new household | 10 per connection in an hour, 100 overall | refused for the rest of the hour. At 100 overall, a code Homewick made, or your own of 16 characters or more, is still accepted |
 
 This applies to signing in, step-up on a wall display, and confirming a
 security action. A right PIN ends the run of wrong ones, but it does not
 shorten the next pause or reset the day's count: signing in between guesses
-buys nothing. Both are forgotten after a day with no wrong PINs.
+buys nothing. Both are forgotten after a day with no wrong PINs. Trying again
+during a person's pause does not make it longer.
 
 Because the first count is per device, a child at the wall display or on a
 tablet cannot pause a parent on the parent's own phone. A PIN that is blocked
@@ -110,9 +111,11 @@ new PIN chosen with a link clears their counts.
 The limits for unapproved devices are kept separately, so someone who only
 knows the address cannot lock a parent out of their own phone. An unknown name
 and a wrong PIN get the same answer after the same amount of work, whether or
-not that person is paused. A connection is one IPv4 address or one IPv6 /64.
-Pairing codes that nobody types in have their own ceiling (200 waiting at
-once) and never use up the 30 requests that can wait for a parent's answer.
+not that person is paused. A right name and PIN can ask ten times an hour per
+connection and per person. A connection is one IPv4 address or one IPv6 /64.
+Pairing codes that nobody types in have their own ceiling (200 waiting at once,
+plus 20 kept for devices on the home network) and never use up the 30 requests
+that can wait for a parent's answer.
 
 ## Trusted devices
 
@@ -120,7 +123,9 @@ A household's address (for example `ralph.homewick.app`) never grants access
 by itself. A browser, phone app or wall display must be approved by an admin
 before it can sign anyone in or see anything about the household. Until then
 `/api/auth/status` answers with no household name, no people, no colours and no
-data, and every other route answers `401`.
+data, and every other route answers `401`. An invite or PIN reset link is
+different: opening one shows the household's name and, if the link was made for
+a particular person, their name.
 
 ### How a new device asks
 
@@ -139,7 +144,9 @@ data, and every other route answers `401`.
    the admin chose when making it (grown-up or child); the person joining
    cannot change it, and an older invite without one makes a child. The
    request shows that role, and turning it down also removes the person the
-   join made (signing them out anywhere they signed in meanwhile). The screen
+   join made (signing them out anywhere they signed in meanwhile). The same goes
+   if they ask again by name and PIN before any device of theirs has been
+   approved or they have signed in anywhere. The screen
    that shows one person's link (**Settings → Family**) also lists that person's
    requests, and answers them in the same way: the admin's PIN is asked for
    again. If the link gave them their first PIN and the request was turned down
@@ -285,7 +292,8 @@ list, lists, bins, meals, food in the kitchen or photo albums. The emergency
 page is the exception: a display that may see it can read the note beside a
 number unless the number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
-which an admin can switch off per display. Removing it in Trusted devices, or
+which an admin can switch off per display. A grown-up whose PIN needs replacing
+chooses a new one on their own phone first. Removing it in Trusted devices, or
 removing its settings in **Settings → Wall display** (which needs the admin's
 PIN), blanks it at once.
 
@@ -358,9 +366,10 @@ Restoring is done on the server (docs/BACKUP.md). It can also be done from
 wall display, confirms with their PIN. It takes only the backups Homewick made
 itself, by name. Nothing can be uploaded. A protected backup also needs its passphrase
 or recovery key, which is never stored. It allows three a day, and keeps
-everyone's PIN and role, the trusted devices and the wall displays as they are now.
-Sharing and consents switched off since the backup stay off. Someone removed from
-the household since the backup comes back without a PIN, and is not an admin.
+everyone's PIN and role, the trusted devices and the wall displays as they are now
+(their layouts and panels come back from the backup). Sharing and consents switched
+off since the backup stay off. Someone removed from the household since the backup
+comes back, is not an admin, and can't sign in until sent a PIN reset link.
 
 Losing a backup: a backup holds everything, including keys and scrambled PINs
 that can be guessed offline, unless an admin has set a passphrase for backups
@@ -411,8 +420,8 @@ them. Browsers that were signed in are not trusted indefinitely: each gets a
   its own (see [What the device holds](#what-the-device-holds)).
 - Every saved PIN is marked to be checked. A parent or grown-up is asked once
   to type their PIN; if it is shorter than 6 digits or easy to guess, they
-  choose a new one first. Until then they can read the household but not
-  change anything or use parent features. The PIN is checked against its
+  choose a new one first. Until then they see only what a child would
+  (apart from settings), and cannot change anything or use parent features. The PIN is checked against its
   stored hash; it is never recovered.
 - Grown-ups with no PIN at all are asked to choose one, as before. Children's
   PINs are unchanged.
@@ -461,8 +470,9 @@ addresses `172.30.57.10` and `172.30.57.11` (turning it on needs
 `homewick` service, so Homewick is not reachable directly on port 4000. For a proxy on the
 host with Homewick in Docker, the gateway address is also where any other
 program on that machine connects from, so trust it only on a machine you
-control, and preferably publish Homewick's port on `127.0.0.1` only
-(`"127.0.0.1:4000:4000"`). With rootless Docker or some NAS set-ups every
+control, and first publish Homewick's port on `127.0.0.1` only
+(`"127.0.0.1:4000:4000"`). A wall display on the home network then needs the
+proxy's address. With rootless Docker or some NAS set-ups every
 connection, even from the home network, can come from one address: check the
 address shown in **Settings → Integrations → Remote access** before listing it.
 
@@ -492,7 +502,12 @@ time, and never written to the server's log (the address is logged as
 `/ical/[secret]`).
 
 - The family calendar address and Discover's household links are **replaced**
-  when an admin is removed or stops being one, and the admins are told.
+  when an admin is removed or stops being one, and the admins are told. Someone
+  who stops being an admin also has their personal Discover link switched off.
+- **No address is made until an admin asks for one**, the first one included. The
+  family calendar feed gives birthdays without the year of birth.
+- While Discover is switched off, its links stop updating; admins can still see
+  and switch them off.
 - **Only admins** see, copy, make, replace or switch off feed addresses, on a
   trusted device. The API refuses everyone else (children, grown-ups who are
   not admins, wall displays) with 403 and never includes an address in what it
@@ -603,7 +618,8 @@ next visitor or keep anything on its disk: no file or photo can be uploaded,
 no backup, restore test or export can be made, the people, their PINs and the
 sign-in rules stay as they are (no invites, no joining, nobody new), devices
 and wall displays cannot be removed or paired, and the storage limit, data
-providers, Ember's set-up and the licence cannot be changed. The nightly
+providers, outside services and their keys, which areas are on, Ember's set-up
+and the licence cannot be changed. The nightly
 backup does not run. Everyday things (events, lists, chores, plans, colours)
 can be tried and are put back when the demo resets.
 
@@ -673,7 +689,8 @@ sample. A real household keeps its call links.
   plainly who it is for.
 - **The household export** needs the admin's PIN, and leaves out what belongs
   to one person: Ember chats and what Ember knows about them, medicines,
-  private albums and private spending, unshared plans, notifications.
+  private albums and private spending, unshared plans, notifications, saved and
+  hidden offers, Discover choices and who they share their location with.
 
 ## Known limits
 

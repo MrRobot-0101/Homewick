@@ -80,8 +80,10 @@ export function registerEmberMember(app: FastifyInstance, state: AssistantState)
   });
 
   app.put<{ Params: { id: string } }>('/api/assistant/memory/:id', async (req): Promise<EmberMemory> => {
-    const { memberId, role } = member(app, req);
-    const m = owned(req.params.id, memberId, role);
+    // Rewording a note is writing one, so it needs Ember and memory switched on. Seeing and deleting do not.
+    const who = requireEmber(app, ember, req);
+    const m = owned(req.params.id, who.memberId, who.role);
+    if (!memoryOn(who.config, ember.personal(who.memberId), who.access.child)) throw forbidden('Memory is switched off.');
     const { text } = parse(z.object({ text: z.string().max(MEMORY_MAX_CHARS * 2) }).strict(), req.body ?? {});
     const problem = memoryProblem(text, { safety: ember.safety(), rules: ember.rules() });
     if (problem) throw badRequest(problem);

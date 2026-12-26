@@ -2,6 +2,7 @@
  * Built-in backups: a verified copy of the database and files, retention, the restoration test,
  * and the admin overview. Uses a real data folder (the SQLite backup API needs a file database).
  */
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -344,6 +345,42 @@ describe('built-in backups', () => {
     for (const name of others) expect(fs.existsSync(path.join(ctl.dir, name)), name).toBe(true);
   });
 
+  it('reads only ordinary files of a sensible size from a backup folder', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const [b] = await scanBackups(ctl.dir);
+    const made = (n: number, file: string, replace: (file: string) => void) => {
+      const name = `homewick-backup-2020-01-0${n}-000000`;
+      fs.cpSync(path.join(ctl.dir, b!.name), path.join(ctl.dir, name), { recursive: true });
+      replace(path.join(ctl.dir, name, file));
+      return name;
+    };
+    const linked = (file: string) => {
+      const aside = path.join(tmp(), path.basename(file));
+      fs.renameSync(file, aside);
+      fs.symlinkSync(aside, file);
+    };
+    const verifiedLink = made(1, 'verified.json', linked);
+    const verifiedHuge = made(2, 'verified.json', (file) => fs.appendFileSync(file, ' '.repeat(70_000)));
+    made(3, 'manifest.json', linked);
+    if (process.platform !== 'win32') {
+      made(4, 'protected.json', (file) => expect(spawnSync('mkfifo', [file]).status).toBe(0));
+    }
+
+    const listed = await scanBackups(ctl.dir);
+    expect(listed.map((x) => x.name).sort()).toEqual([b!.name, verifiedLink, verifiedHuge].sort());
+    expect(listed.filter((x) => x.verifiedAt).map((x) => x.name)).toEqual([b!.name]);
+
+    // The same when a backup is checked through: only an ordinary file is opened as the database.
+    if (process.platform !== 'win32') {
+      const database = path.join(ctl.dir, b!.name, 'homewick.db');
+      fs.rmSync(database);
+      expect(spawnSync('mkfifo', [database]).status).toBe(0);
+      expect((await verifyBackup(path.join(ctl.dir, b!.name))).problems.join(' ')).toContain('not an ordinary file');
+    }
+  });
+
   it('leaves out a folder whose dates can’t be read, and carries on listing and tidying the rest', async () => {
     const { app, api } = await household();
     const ctl = backupControl(app);
@@ -409,5 +446,61 @@ describe('built-in backups', () => {
     expect((await app.inject({ method: 'POST', url: '/api/admin/backups/run', headers: { cookie: display } })).statusCode).toBe(403);
     const anon = await app.inject({ method: 'GET', url: '/api/admin/backups' });
     expect(anon.statusCode).toBe(401);
+  });
+});
+
+describe('what goes into a backup, and what stays', () => {
+  it('has the files of photos added while the database was being copied', async () => {
+    const { app, dataDir } = await household();
+    const copyDb = app.db.backup.bind(app.db);
+    vi.spyOn(app.db, 'backup').mockImplementation(async (to: string) => {
+      const done = await copyDb(to);
+      fs.writeFileSync(path.join(dataDir, 'photos', 'album1', 'p2.original.jpg'), Buffer.alloc(100, 2));
+      return done;
+    });
+    const ctl = backupControl(app);
+    expect((await ctl.run('manual')).state).toBe('verified');
+    const [b] = await scanBackups(ctl.dir);
+    expect(b!.manifest.files.map((f) => f.path)).toContain('photos/album1/p2.original.jpg');
+    expect(fs.existsSync(path.join(ctl.dir, b!.name, 'photos', 'album1', 'p2.original.jpg'))).toBe(true);
+  });
+
+  it('leaves where people are now out of the copy', async () => {
+    const { app } = await household();
+    const { id } = app.db.prepare('SELECT id FROM members').get() as { id: string };
+    app.db.prepare('INSERT INTO location_last (member_id, latitude, longitude, place_id, recorded_at, received_at) VALUES (?, 51.234567, -2.345678, NULL, ?, ?)').run(id, '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z');
+    const ctl = backupControl(app);
+    expect((await ctl.run('manual')).state).toBe('verified');
+    const [b] = await scanBackups(ctl.dir);
+    const copy = new Database(path.join(ctl.dir, b!.name, 'homewick.db'), { readonly: true });
+    expect((copy.prepare('SELECT COUNT(*) AS n FROM location_last').get() as { n: number }).n).toBe(0);
+    copy.close();
+    expect((app.db.prepare('SELECT COUNT(*) AS n FROM location_last').get() as { n: number }).n).toBe(1);
+  });
+
+  it('keeps the backup just made, whatever dates the other folders give', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const [first] = await scanBackups(ctl.dir);
+    for (let i = 0; i < 11; i++) {
+      const createdAt = new Date(Date.UTC(2040, 0, 2 + i * 8, 2)).toISOString();
+      const to = path.join(ctl.dir, `homewick-backup-${createdAt.slice(0, 10)}-020000`);
+      fs.cpSync(path.join(ctl.dir, first!.name), to, { recursive: true });
+      const manifest = JSON.parse(fs.readFileSync(path.join(to, 'manifest.json'), 'utf8')) as object;
+      fs.writeFileSync(path.join(to, 'manifest.json'), JSON.stringify({ ...manifest, createdAt }));
+    }
+    const run = await ctl.run('manual');
+    expect(run.state).toBe('verified');
+    expect((await scanBackups(ctl.dir)).map((b) => b.name)).toContain(run.name);
+  });
+
+  it('runs one restoration test at a time, however many are asked for at once', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const asked = await Promise.allSettled([ctl.restoreTest(), ctl.restoreTest(), ctl.restoreTest()]);
+    expect(asked.map((a) => a.status)).toEqual(['fulfilled', 'rejected', 'rejected']);
+    expect((app.db.prepare('SELECT COUNT(*) AS n FROM backup_restore_tests').get() as { n: number }).n).toBe(1);
   });
 });

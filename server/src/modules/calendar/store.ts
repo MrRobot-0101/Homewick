@@ -359,7 +359,7 @@ export function createStore(db: Database.Database) {
         count_from, count_last
       ) VALUES (
         @id, @title, @description, @location, @category_id, @member_ids, @all_day, @start_at, @end_at, @start_ms, @end_ms,
-        @rrule, @exdates, @reminders, @album_id, @place, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at, @see_only_ids,
+        @rrule, @exdates, @reminders, @album_id, @place, @source, @feed_id, @uid, @tz, @series_id, @series_start, (SELECT id FROM members WHERE id = @created_by), @created_at, @updated_at, @see_only_ids,
         @count_from, @count_last
       )
       ON CONFLICT(id) DO UPDATE SET
@@ -376,6 +376,7 @@ export function createStore(db: Database.Database) {
     skipCountEnd: db.prepare('UPDATE calendar_events SET count_from = ? WHERE id = ?'),
     forgetCountEnds: db.prepare('UPDATE calendar_events SET count_from = NULL, count_last = NULL WHERE count_from IS NOT NULL'),
     deleteEvent: db.prepare('DELETE FROM calendar_events WHERE id = ?'),
+    setCreator: db.prepare('UPDATE calendar_events SET created_by = (SELECT id FROM members WHERE id = ?) WHERE id = ?'),
     guestsOf: db.prepare('SELECT guest_id FROM event_guests WHERE event_id = ? ORDER BY position'),
     clearGuests: db.prepare('DELETE FROM event_guests WHERE event_id = ?'),
     addGuest: db.prepare('INSERT OR IGNORE INTO event_guests (event_id, guest_id, position) SELECT ?, id, ? FROM guests WHERE id = ?'),
@@ -407,10 +408,13 @@ export function createStore(db: Database.Database) {
     clearMeta: db.prepare('DELETE FROM calendar_meta WHERE key = ?'),
   };
 
-  /** A stored row as a record, with its guests and group booking (only events made in Homewick have any). */
+  /**
+   * A stored row as a record, with its guests and group booking. A subscribed calendar's events have none; those from
+   * Google keep theirs while they are read-only.
+   */
   function hydrate(row: EventRow): EventRecord {
     const e = toRecord(row);
-    if (e.source !== 'local') return e;
+    if (e.feedId !== null) return e;
     e.guestIds = (q.guestsOf.all(e.id) as { guest_id: string }[]).map((g) => g.guest_id);
     const b = q.bookingOf.get(e.id) as { total_pence: number; split: string; booked_by: string | null; due_by: string | null } | undefined;
     if (b) {
@@ -463,6 +467,10 @@ export function createStore(db: Database.Database) {
     /** The local events sharing a calendar UID, oldest first (the first few). */
     localsByUid: (uid: string): EventRecord[] => (q.localsByUid.all(uid) as EventRow[]).map(hydrate),
     feedEvents: (feedId: ID): EventRecord[] => (q.feedEvents.all(feedId) as EventRow[]).map(hydrate),
+    /** Who an event counts as made by, for the one case where that passes to somebody else. */
+    setCreator(id: ID, memberId: ID): void {
+      q.setCreator.run(memberId, id);
+    },
     /** Insert, or overwrite the row with the same id (created_at/created_by of an existing row are kept). */
     saveEvent(e: EventRecord, householdTz: string): void {
       const { startMs, endMs, countFrom, countLast } = boundsOf(e, householdTz);

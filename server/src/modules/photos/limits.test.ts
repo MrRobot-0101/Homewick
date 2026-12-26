@@ -20,10 +20,11 @@ vi.mock('exifr', async (importOriginal) => {
 });
 
 /** A PNG whose header claims `w` x `h` pixels but which holds only a few: the whole point is that nothing ever allocates for it. */
-async function claimsToBe(w: number, h: number, interlaced = true): Promise<Buffer> {
+async function claimsToBe(w: number, h: number, interlaced = true, bits = 8): Promise<Buffer> {
   const png = Buffer.from(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } }).png().toBuffer());
   png.writeUInt32BE(w, 16);
   png.writeUInt32BE(h, 20);
+  png[24] = bits;
   png[28] = interlaced ? 1 : 0;
   png.writeUInt32BE(zlib.crc32(png.subarray(12, 29)) >>> 0, 29);
   return png;
@@ -56,6 +57,22 @@ describe('the largest picture Homewick opens', () => {
     expect(overPixelLimit({ width: 8000, height: 6000 })).toBe(false);
     expect(overPixelLimit({ width: 16383, height: 16383 })).toBe(true);
     expect(MAX_INPUT_PIXELS).toBeGreaterThanOrEqual(48_000_000);
+  });
+
+  it('counts the bytes of a picture that has to be held whole: interlaced, or turned as it is opened', () => {
+    const wide = { width: 6000, height: 5000, channels: 4, depth: 'ushort' } as const;
+    expect(overPixelLimit({ ...wide, isProgressive: true })).toBe(true);
+    expect(overPixelLimit({ ...wide, orientation: 6 })).toBe(true);
+    expect(overPixelLimit(wide)).toBe(false);
+    // At 8 bits the whole 50 megapixels still fits, and so does a smaller 16-bit one.
+    expect(overPixelLimit({ width: 10000, height: 5000, channels: 4, depth: 'uchar', isProgressive: true })).toBe(false);
+    expect(overPixelLimit({ width: 4000, height: 3000, channels: 4, depth: 'ushort', isProgressive: true })).toBe(false);
+  });
+
+  it('refuses a large interlaced 16-bit picture before reading its pixels', async () => {
+    const res = await post([{ name: 'deep.png', type: 'image/png', data: await claimsToBe(7000, 6000, true, 16) }]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/"deep\.png" is too large to open/);
   });
 
   it('refuses a photo that claims to be far too large, before reading its pixels, with a plain message', async () => {

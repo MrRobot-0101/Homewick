@@ -147,7 +147,10 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
         ? { nextDate: startsOn, paymentDay: dayValue }
         : (monthly ? dayUnchanged && startUnchanged : dateUnchanged)
           ? {}
-          : { paymentDay: monthly ? dayValue : null, nextDate: monthly ? null : isDate(nextDate) ? nextDate : null };
+          : // Not started yet and only the day moved: the server keeps the month it starts in.
+            monthly && sameSchedule && startUnchanged && editing!.startsOn
+            ? { paymentDay: dayValue }
+            : { paymentDay: monthly ? dayValue : null, nextDate: monthly ? null : isDate(nextDate) ? nextDate : null };
     const input: RegularPaymentInput & RegularPaymentPatch = {
       name: name.trim(),
       amount: amountValue!,

@@ -4,11 +4,11 @@ import { format, parseISO } from 'date-fns';
 import { AlertTriangle, Download, GitMerge, RefreshCw, SlidersHorizontal, Unplug } from 'lucide-react';
 import clsx from 'clsx';
 import type { Category, GoogleCalendarInfo, GoogleCalendarLink, GoogleCalendarLinkInput, GoogleSyncConflict, GoogleSyncDirection, GoogleSyncStatus, ID } from '@homewick/shared';
-import { api } from '../../../lib/api';
+import { api, readFailed } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useCategories } from '../../../lib/hooks';
 import { AvatarStack, Button, Checkbox, Field, IconButton, LoadingBlock, MemberPicker, Modal, Select, Spinner, Switch, confirmDialog, toast, toastError } from '../../../ui';
-import { GCAL_STATUS_KEY, useDismissConflicts, useGoogleCalendars, useGoogleImport, useGoogleOptions } from './googleData';
+import { GCAL_STATUS_KEY, ownAnswer, useDismissConflicts, useGoogleCalendars, useGoogleImport, useGoogleOptions } from './googleData';
 import './google.css';
 import { Callout, ChoiceGroup, Group, Meta, Panel } from './parts';
 import { SendPreviewModal, type SendAsk } from './GoogleSendPreview';
@@ -123,16 +123,20 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
     qc.invalidateQueries({ queryKey: ['events'] });
   };
 
+  type Save = { links: GoogleCalendarLinkInput[]; busy: string; done?: string; confirmSend?: boolean };
+  const saved = ownAnswer((next: GoogleSyncStatus, v: Save) => {
+    applyStatus(next);
+    const failed = next.links.find((l) => l.googleCalendarId === v.busy)?.lastError;
+    if (failed) toast(`Saved, but Homewick couldn't read that calendar yet: ${failed}`, 'error');
+    else if (v.done) toast(v.done, 'success');
+  });
   const save = useMutation({
-    mutationFn: (v: { links: GoogleCalendarLinkInput[]; busy: string; done?: string; confirmSend?: boolean }) =>
-      api.put<GoogleSyncStatus>('/api/gcal/links', { links: v.links, ...(v.confirmSend ? { confirmSend: true } : {}) }),
-    onMutate: (v) => setBusy(v.busy),
-    onSuccess: (next, v) => {
-      applyStatus(next);
-      const failed = next.links.find((l) => l.googleCalendarId === v.busy)?.lastError;
-      if (failed) toast(`Saved, but Homewick couldn't read that calendar yet: ${failed}`, 'error');
-      else if (v.done) toast(v.done, 'success');
+    mutationFn: (v: Save) => api.put<GoogleSyncStatus>('/api/gcal/links', { links: v.links, ...(v.confirmSend ? { confirmSend: true } : {}) }),
+    onMutate: (v) => {
+      setBusy(v.busy);
+      return saved.onMutate();
     },
+    onSuccess: saved.onSuccess,
     onError: (err) => {
       toastError(err);
       qc.invalidateQueries({ queryKey: ['feeds'] });
@@ -142,13 +146,13 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
 
   const sync = useMutation({
     mutationFn: () => api.post<GoogleSyncStatus>('/api/gcal/sync'),
-    onSuccess: (next) => {
+    ...ownAnswer((next: GoogleSyncStatus) => {
       applyStatus(next);
       const failed = next.links.filter((l) => l.lastError);
       if (next.needsReconnect) toast('Google has stopped letting Homewick in — connect again to carry on', 'error');
       else if (failed.length) toast(`Couldn't update ${failed.map((l) => l.name).join(', ')}`, 'error');
       else toast('Homewick and Google Calendar are in step', 'success');
-    },
+    }),
     onError: toastError,
   });
 
@@ -260,7 +264,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
           </div>
         ) : (
           <>
-            {calendars.isError && working && (
+            {readFailed(calendars) && working && (
               <div className="hs-gcal__list hs-gcal__note">
                 <Callout
                   tone="warning"
@@ -413,7 +417,8 @@ function CalendarRow({ row, sending, category, busy, locked, onTick, onUntick, o
 }
 
 function OptionsModal({ row, link, sending, categories, myName, saving, onClose, onSave }: { row: Row; link: GoogleCalendarLink; sending: boolean; categories: Category[]; myName: string; saving: boolean; onClose: () => void; onSave: (changes: Omit<GoogleCalendarLinkInput, 'googleCalendarId'>) => void }) {
-  const [direction, setDirection] = useState<GoogleSyncDirection>(link.direction);
+  // A calendar Google now only lets this person look at can go one way only.
+  const [direction, setDirection] = useState<GoogleSyncDirection>(row.writable ? link.direction : 'import-only');
   const [categoryId, setCategoryId] = useState<ID | null>(link.categoryId);
   const [memberIds, setMemberIds] = useState<ID[]>(link.memberIds);
   const [pushTarget, setPushTarget] = useState(link.pushTarget);

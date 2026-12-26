@@ -38,7 +38,7 @@ import './chat.js';
 import { HOUSEHOLD_OFF } from './access.js';
 import { CONSENT_MESSAGE, dietaryConsentCounts, dietarySharers, hasConsent } from './consent.js';
 import { runTick } from './jobs.js';
-import { ageOn, birthdaySoon, DIETARY_NOT_SHARED, dietaryPartlyShared, personFacts, plainDislike } from './minimise.js';
+import { ageOn, birthdaySoon, DIETARY_NOT_SHARED, dietaryPartlyShared, personFacts, plainDislike, plainLine } from './minimise.js';
 import type { LlmClientFactory, LlmMessage, LlmRequest } from './model.js';
 import { buildContext } from './prompt.js';
 import { ProviderError } from './providers/index.js';
@@ -279,6 +279,11 @@ describe('what is said about a person', () => {
     expect(plainDislike('gluten makes him ill')).toBe(false);
     expect(plainDislike('No nuts: allergy')).toBe(false);
     expect(plainDislike('vegetarian on weekdays')).toBe(false);
+    expect(plainDislike('no nuts')).toBe(false);
+    expect(plainDislike('Peanuts')).toBe(false);
+    expect(plainDislike('coconut')).toBe(true);
+    // The planner's own lines may name a food in the cupboard.
+    expect(plainLine('uses the peanut butter')).toBe(true);
   });
 
   it('builds the prompt without the household name, a date of birth or anything about allergies', async () => {
@@ -432,6 +437,59 @@ describe('what reaches a provider', () => {
   });
 });
 
+describe('replies written from records that are no longer open', () => {
+  async function talk(app: TestApp, message: string, conversationId?: string) {
+    const res = await app.app.inject({ method: 'POST', url: '/api/assistant/chat', headers: { cookie: app.cookie }, payload: { message, ...(conversationId ? { conversationId } : {}) } });
+    const start = frames(res.body).find((e) => e.type === 'start') as Extract<AssistantStreamEvent, { type: 'start' }>;
+    return start.conversationId;
+  }
+  const replies = (request: LlmRequest) => JSON.stringify(request.messages.filter((m) => m.role === 'assistant'));
+  const context = { tools: [{ name: 'get_meal_planning_context', input: {} }] };
+
+  it('are not sent again once someone stops sharing their allergies and diets, or a tool is switched off', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    state.now = () => NOW;
+    const { bea } = await family(t);
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    const model = addProvider(state, [context, { text: 'Bea is vegetarian, so tomato soup.' }, { text: 'Yes, vegetarian it is.' }]);
+    const id = await talk(t, 'What could we cook this week?');
+    await talk(t, 'Thanks, say that again?', id);
+    expect(replies(model.requests.at(-1)!)).toContain('tomato soup');
+
+    expect((await t.app.inject({ method: 'DELETE', url: `/api/assistant/dietary-sharing/${bea.member.id}`, headers: { cookie: bea.cookie } })).statusCode).toBe(200);
+    await talk(t, 'And next week?', id);
+    // The reply that used the meal tool, and the one that repeated it.
+    expect(replies(model.requests.at(-1)!)).not.toContain('vegetarian');
+    expect(replies(model.requests.at(-1)!)).toContain('I answered that from');
+
+    // A reply with no note of what it was written from is held back as well.
+    t.app.db.prepare("UPDATE assistant_messages SET drew = NULL, bare = 0, created_at = '2026-01-01T00:00:00.000Z' WHERE role = 'assistant'").run();
+    await talk(t, 'Anything else?', id);
+    expect(replies(model.requests.at(-1)!)).not.toContain('vegetarian');
+  });
+
+  it('are left out once an admin switches off what they were written from', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    state.now = () => NOW;
+    await family(t);
+    const model = addProvider(state, [{ tools: [{ name: 'get_meals', input: {} }] }, { text: 'Satay noodles on Friday.' }]);
+    const id = await talk(t, 'What are we eating?');
+    await talk(t, 'Lovely', id);
+    expect(replies(model.requests.at(-1)!)).toContain('Satay');
+    const config = state.ember.config();
+    state.ember.saveConfig({ ...config, tools: { ...config.tools, disabled: ['get_meals'] } });
+    await talk(t, 'And Saturday?', id);
+    expect(replies(model.requests.at(-1)!)).not.toContain('Satay');
+  });
+
+  it('are described in the privacy note’s line about briefings', () => {
+    const line = emberDisclaimer('self-hosted').sections[0].points.at(-1)!;
+    for (const word of ['holidays', 'birthdays', 'list items', 'bills and renewals', 'ideas']) expect(line).toContain(word);
+  });
+});
+
 describe('tool results', () => {
   it('say who is who without a date of birth, and places, the home and cars without addresses or registrations', async () => {
     t = await createTestApp();
@@ -498,6 +556,19 @@ describe('tool results', () => {
       // A child does not see those lines on the page either, so is not told of them.
       if (who) expect(out.data.more).toBeUndefined();
       else expect(out.data.more).toContain('In an emergency page');
+    }
+  });
+
+  it('meal tools send no meal or request note while someone in the family has not agreed', async () => {
+    t = await createTestApp();
+    const { soup } = await family(t);
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await t.api('PUT', '/api/meals/plan', { date: today, recipeId: soup.id, note: 'No nuts for Sam' })).status).toBe(200);
+    expect((await t.api('POST', '/api/meals/requests', { title: 'Curry', note: 'Sam cannot have cashews' })).status).toBe(200);
+    for (const name of ['get_meals', 'get_meal_planning_context']) {
+      const sent = await tool(t, name);
+      expectNone(sent.content, ['No nuts', 'cashews']);
+      expect(sent.content, name).toContain('Curry');
     }
   });
 

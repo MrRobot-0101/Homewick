@@ -18,6 +18,9 @@ interface Mention {
   amount: number;
   currency: string;
   role: 'was' | 'now' | 'saving' | 'plain';
+  /** Where the price starts and ends in the text. */
+  start: number;
+  end: number;
 }
 
 const WAS_BEFORE =
@@ -26,11 +29,14 @@ const NOW_BEFORE =
   /(?:\bnow(?: only| just| from)?|\bonly|\bjust|\bfrom(?: only| just)?|\bfor(?: only| just)?|\bprices? (?:from|start(?:s|ing)? (?:at|from))|\bstart(?:s|ing)? (?:at|from)|\breduced to|\bdown to|\bpay|\bas little as|\bunder|\bless than)\s*:?\s*$/i;
 const SAVING_BEFORE = /(?:\bsave(?: up to| over| an extra)?|\bsaving(?: of)?|\bsavings of|\bextra|\bdeposit(?: of)?|\bdeposits from|\bvoucher|\bcredit)\s*:?\s*$/i;
 const SAVING_AFTER = /^\s*(?:off\b|discount\b|saving\b|voucher\b|credit\b|deposit\b|cash ?back\b|gift card\b)/i;
+/** What may stand between a crossed-out price and the offer price: spaces or an arrow, and nothing else. */
+const SIDE_BY_SIDE = /^(?:\s|->|=>|→)*$/;
 
 /**
  * Pull a price (and a "was" price when one is quoted) out of free text:
  * "£79", "from £49pp", "was £120 now £79", "£79 (RRP £120)", "Save £40 — only £59".
- * Amounts that are savings or deposits rather than prices are ignored.
+ * Amounts that are savings or deposits rather than prices are ignored. Two prices with no words to say which
+ * is which count as "was" and "now" only when they are side by side ("£120 £79"), not "adults £12, children £8".
  */
 export function parsePrice(text: string, defaultCurrency = 'GBP'): ParsedPrice {
   const mentions: Mention[] = [];
@@ -50,7 +56,7 @@ export function parsePrice(text: string, defaultCurrency = 'GBP'): ParsedPrice {
     if (SAVING_BEFORE.test(before) || SAVING_AFTER.test(after)) role = 'saving';
     else if (WAS_BEFORE.test(before)) role = 'was';
     else if (NOW_BEFORE.test(before)) role = 'now';
-    mentions.push({ amount, currency: symbol ? SYMBOL_CURRENCY[symbol] : code!.toUpperCase(), role });
+    mentions.push({ amount, currency: symbol ? SYMBOL_CURRENCY[symbol] : code!.toUpperCase(), role, start: m.index, end: m.index + m[0].length });
   }
 
   const now = mentions.find((x) => x.role === 'now');
@@ -62,7 +68,7 @@ export function parsePrice(text: string, defaultCurrency = 'GBP'): ParsedPrice {
   let currency = now?.currency ?? was?.currency ?? plain[0]?.currency ?? defaultCurrency;
 
   if (price === null && plain.length) {
-    if (wasPrice === null && plain.length === 2 && plain[0].amount > plain[1].amount) {
+    if (wasPrice === null && plain.length === 2 && plain[0].amount > plain[1].amount && SIDE_BY_SIDE.test(text.slice(plain[0].end, plain[1].start))) {
       // "£120 £79" — a struck-through price followed by the offer price.
       wasPrice = plain[0].amount;
       price = plain[1].amount;
@@ -168,6 +174,23 @@ export function classifyDeal(title: string, description = ''): DealKind {
 
 /* ──────────────────────────────── Feed parsing ─────────────────────────── */
 
+/** The places in a feed that may repeat, so are always read as a list. */
+const ARRAY_PATHS = new Set([
+  'rss.channel.item',
+  'rdf:RDF.item',
+  'feed.entry',
+  'feed.entry.link',
+  'feed.link',
+  'rss.channel.item.category',
+  'rss.channel.item.enclosure',
+  'rss.channel.item.media:content',
+  'rss.channel.item.media:thumbnail',
+  'feed.entry.media:content',
+  'feed.entry.media:thumbnail',
+  'feed.entry.category',
+]);
+const ARRAY_TAGS = new Set([...ARRAY_PATHS].map((p) => p.slice(p.lastIndexOf('.') + 1)));
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -178,21 +201,13 @@ const parser = new XMLParser({
   processEntities: true,
   // Keep rich-text fields raw: they may hold CDATA, escaped HTML or inline XHTML, which we flatten ourselves.
   stopNodes: ['*.description', '*.content:encoded', '*.summary', '*.content', '*.subtitle'],
-  isArray: (_name, jpath) =>
-    [
-      'rss.channel.item',
-      'rdf:RDF.item',
-      'feed.entry',
-      'feed.entry.link',
-      'feed.link',
-      'rss.channel.item.category',
-      'rss.channel.item.enclosure',
-      'rss.channel.item.media:content',
-      'rss.channel.item.media:thumbnail',
-      'feed.entry.media:content',
-      'feed.entry.media:thumbnail',
-      'feed.entry.category',
-    ].includes(String(jpath)),
+  // The path of an element is built only where it is asked for.
+  jPath: false,
+  isArray: (name, at) => {
+    if (!ARRAY_TAGS.has(name) || typeof at === 'string' || at.getDepth() > 4) return false;
+    const path = at.toArray();
+    return path.every((tag) => tag.length <= 20) && ARRAY_PATHS.has(path.join('.'));
+  },
 });
 
 type Node = Record<string, unknown>;
@@ -229,6 +244,17 @@ function toIso(value: string): IsoDateTime | null {
   if (!v) return null;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** A feed's end date. A date with no time is good until the end of that day where the household lives. */
+function toExpiry(value: string, timezone: string): IsoDateTime | null {
+  const v = value.trim();
+  const at = toIso(v);
+  if (!at || /\d:\d\d/.test(v)) return at;
+  // "2026-12-31" is read as UTC midnight, and "31 Dec 2026" as the server's own midnight.
+  const d = new Date(v);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(v) ? at.slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return zonedToUtc(timezone, day, '23:59').toISOString();
 }
 
 const IMAGE_EXT = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i;
@@ -346,7 +372,8 @@ interface RawItem {
   node: Node;
 }
 
-function rssItems(items: unknown[], base: string): RawItem[] {
+function rssItems(items: unknown[], base: string, timezone: string): RawItem[] {
+  const until = (v: unknown) => toExpiry(rawOf(v), timezone);
   return items.filter(isNode).map((item) => {
     const guidNode = item.guid;
     const guid = rawOf(guidNode).trim();
@@ -358,8 +385,7 @@ function rssItems(items: unknown[], base: string): RawItem[] {
       guid,
       html: [rawOf(item.description), rawOf(item['content:encoded'])].filter(Boolean),
       published: toIso(rawOf(item.pubDate)) ?? toIso(rawOf(item['dc:date'])) ?? toIso(rawOf(item.date)),
-      expires:
-        toIso(rawOf(item.expires)) ?? toIso(rawOf(item.expirationDate)) ?? toIso(rawOf(item['ev:enddate'])) ?? toIso(rawOf(item.endDate)) ?? toIso(rawOf(item.validUntil)),
+      expires: until(item.expires) ?? until(item.expirationDate) ?? until(item['ev:enddate']) ?? until(item.endDate) ?? until(item.validUntil),
       location: textOf(item.location) || textOf(item['georss:featurename']) || textOf(item.city),
       categories: asArray(item.category).map(textOf).filter(Boolean),
       node: item,
@@ -367,7 +393,7 @@ function rssItems(items: unknown[], base: string): RawItem[] {
   });
 }
 
-function atomEntries(entries: unknown[], base: string): RawItem[] {
+function atomEntries(entries: unknown[], base: string, timezone: string): RawItem[] {
   return entries.filter(isNode).map((entry) => {
     const links = asArray(entry.link);
     const alternate =
@@ -381,7 +407,7 @@ function atomEntries(entries: unknown[], base: string): RawItem[] {
       guid: id,
       html: [rawOf(entry.summary), rawOf(entry.content)].filter(Boolean),
       published: toIso(rawOf(entry.published)) ?? toIso(rawOf(entry.updated)) ?? toIso(rawOf(entry['dc:date'])),
-      expires: toIso(rawOf(entry.expires)) ?? toIso(rawOf(entry.validUntil)),
+      expires: toExpiry(rawOf(entry.expires), timezone) ?? toExpiry(rawOf(entry.validUntil), timezone),
       location: textOf(entry.location) || textOf(entry['georss:featurename']),
       categories: asArray(entry.category)
         .map((c) => attr(c, 'label') || attr(c, 'term') || textOf(c))
@@ -414,15 +440,15 @@ export function parseDealFeed(xml: string, opts: FeedParseOptions): ParsedFeed {
   if (isNode(rss) && isNode(rss.channel)) {
     feedTitle = textOf(rss.channel.title);
     base = absoluteHttpUrl(decodeEntities(rawOf(rss.channel.link)), opts.feedUrl) ?? opts.feedUrl;
-    items = rssItems(asArray(rss.channel.item), base);
+    items = rssItems(asArray(rss.channel.item), base, opts.timezone);
   } else if (isNode(rdf)) {
     feedTitle = isNode(rdf.channel) ? textOf(rdf.channel.title) : '';
-    items = rssItems(asArray(rdf.item), base);
+    items = rssItems(asArray(rdf.item), base, opts.timezone);
   } else if (isNode(atom)) {
     feedTitle = textOf(atom.title);
     const site = asArray(atom.link).find((l) => isNode(l) && ['', 'alternate'].includes(attr(l, 'rel')) && attr(l, 'href'));
     base = (site ? absoluteHttpUrl(attr(site, 'href'), opts.feedUrl) : null) ?? opts.feedUrl;
-    items = atomEntries(asArray(atom.entry), base);
+    items = atomEntries(asArray(atom.entry), base, opts.timezone);
   } else {
     throw new Error('Not an RSS or Atom feed');
   }

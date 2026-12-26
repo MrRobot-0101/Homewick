@@ -9,6 +9,7 @@ import { importRecipe, useAddStarters, useRecipes, useStarterRecipes, useSuggest
 import { minutesText } from './format';
 import { MealsTabs, RecipeRow, Stars } from './parts';
 import { RecipeEditor } from './RecipeEditor';
+import { readFailed } from '../../lib/api';
 
 function sinceText(days: number | null): string {
   if (days === null) return 'Not cooked yet';
@@ -68,7 +69,7 @@ export function RecipesPage() {
       {!isDisplay && <MealsTabs />}
 
       {recipes.isLoading && <LoadingBlock label="Fetching recipes…" />}
-      {recipes.isError && <EmptyState icon="📖" title="The recipes would not load" body="Check your connection and try again." action={<Button onClick={() => recipes.refetch()}>Try again</Button>} />}
+      {readFailed(recipes) && <EmptyState icon="📖" title="The recipes would not load" body="Check your connection and try again." action={<Button onClick={() => recipes.refetch()}>Try again</Button>} />}
 
       {recipes.data && list.length === 0 && (
         <EmptyState

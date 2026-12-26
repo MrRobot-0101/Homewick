@@ -19,6 +19,8 @@ export const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
 const MAX_REDIRECTS = 5;
 
+const HTTPS_NEEDED = 'This address has a password in it, so Homewick only reads it over https, and that did not work. Ask the calendar’s owner for an https address.';
+
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.intranet', '.lan', '.home', '.corp', '.home.arpa', '.localdomain'];
 
 /** Reason a URL may not be fetched, judged from the URL alone; null when it looks public. */
@@ -47,6 +49,7 @@ export function normaliseFeedUrl(input: string): string {
   }
   const why = refusal(url);
   if (why) throw badRequest(why);
+  if (url.protocol === 'http:' && (url.username || url.password)) url.protocol = 'https:';
   url.hash = '';
   return url.toString();
 }
@@ -97,7 +100,12 @@ export async function fetchCalendarText(address: string): Promise<string> {
   }
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
 
+  let secure = false;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    // A user name and password never go over plain http, and an https address is never followed down to it.
+    const forPassword = url.protocol === 'http:' && Boolean(url.username || url.password);
+    if (url.protocol === 'http:' && (secure || forPassword)) url.protocol = 'https:';
+    secure ||= url.protocol === 'https:';
     const why = refusal(url);
     if (why) throw new Error(why);
     const headers: Record<string, string> = {
@@ -121,6 +129,7 @@ export async function fetchCalendarText(address: string): Promise<string> {
       if (err instanceof OutboundBlockedError) {
         throw new Error(err.kind === 'private' ? 'Calendars on this device or the home network cannot be subscribed to' : `Could not find ${err.host}`);
       }
+      if (forPassword) throw new Error(HTTPS_NEEDED);
       const name = (err as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') throw new Error('The calendar took too long to answer');
       throw new Error(`Could not reach ${hostOf(url)}`);
@@ -140,6 +149,7 @@ export async function fetchCalendarText(address: string): Promise<string> {
     if (res.status < 200 || res.status >= 300) {
       await res.body?.cancel?.().catch(() => undefined);
       if (res.status === 401 || res.status === 403) throw new Error('The calendar refused access — check the address is a public or secret link');
+      if (forPassword) throw new Error(HTTPS_NEEDED);
       if (res.status === 404 || res.status === 410) throw new Error('No calendar was found at that address');
       throw new Error(`The calendar server answered with an error (${res.status})`);
     }

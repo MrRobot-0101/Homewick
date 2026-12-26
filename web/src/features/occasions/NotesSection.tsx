@@ -8,6 +8,7 @@ import { Avatar, Button, Field, IconButton, Modal, SectionTitle, Spinner, TextAr
 import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useDeleteNote, useOccasionNotes, useSaveNote } from './api';
 import { Choice, FormError } from './parts';
+import { readFailed } from '../../lib/api';
 
 type Target = { note?: OccasionNote } | null;
 
@@ -17,11 +18,14 @@ const VISIBILITY: { value: OccasionNoteVisibility; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
 ];
 
+/** How many people in the family an occasion's notes are kept from because it is about them. */
+const aboutCount = (o: Pick<OccasionView, 'forEveryone' | 'memberIds'>): number => (o.forEveryone ? 0 : o.memberIds.length);
+
 /** Who can read a note, in words. */
-function useWhoSees() {
+function useWhoSees(about: number) {
   const members = useMemberMap();
   return (n: OccasionNote): string => {
-    if (n.visibility === 'everyone') return 'Everyone can see this';
+    if (n.visibility === 'everyone') return about === 0 ? 'Everyone can see this' : `Everyone but the ${about === 1 ? 'person' : 'people'} it’s about can see this`;
     if (n.visibility === 'adults') return 'Grown-ups only';
     const names = n.aboutIds.map((id) => members.get(id)?.name).filter(Boolean);
     return names.length ? `Grown-ups, not ${names.join(' or ')}` : 'Grown-ups only';
@@ -29,14 +33,14 @@ function useWhoSees() {
 }
 
 /** What the note form says about who will read the note being written. */
-export function visibilityHint(visibility: OccasionNoteVisibility, forEveryone: boolean): string {
-  if (visibility === 'everyone') return 'Including children and anyone it’s about.';
+export function visibilityHint(visibility: OccasionNoteVisibility, forEveryone: boolean, about = 0): string {
+  if (visibility === 'everyone') return !forEveryone && about > 0 ? `Including children, but not the ${about === 1 ? 'person' : 'people'} it’s about.` : 'Including children.';
   if (visibility === 'adults-except') return 'Grown-ups, except those chosen below.';
   // An occasion for the whole family (Christmas) is about everyone, so nobody is left out of its notes by itself.
   return forEveryone ? 'Every grown-up can read this. To keep it from someone, use “All but…”.' : 'Not children, and never the person it’s about.';
 }
 
-function NoteSheet({ occasion, target, onClose }: { occasion: Pick<OccasionView, 'id' | 'forEveryone'>; target: Target; onClose: () => void }) {
+function NoteSheet({ occasion, target, onClose }: { occasion: Pick<OccasionView, 'id' | 'forEveryone' | 'memberIds'>; target: Target; onClose: () => void }) {
   const { me } = useAuth();
   const members = useMembers();
   const save = useSaveNote(occasion.id);
@@ -87,7 +91,7 @@ function NoteSheet({ occasion, target, onClose }: { occasion: Pick<OccasionView,
         <Field label="Note">
           <TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Where the presents are hidden, what to cook, who is coming…" maxLength={1000} autoFocus />
         </Field>
-        <Field label="Who can see it?" hint={visibilityHint(visibility, occasion.forEveryone)}>
+        <Field label="Who can see it?" hint={visibilityHint(visibility, occasion.forEveryone, aboutCount(occasion))}>
           <Choice options={VISIBILITY} value={visibility} onChange={setVisibility} />
         </Field>
         {visibility === 'adults-except' &&
@@ -120,12 +124,12 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
   // On an occasion about them, someone still reads the notes they wrote themselves (the server sends no others).
   const query = useOccasionNotes(occasion.id, !isDisplay);
   const remove = useDeleteNote();
-  const whoSees = useWhoSees();
+  const whoSees = useWhoSees(aboutCount(occasion));
   const [target, setTarget] = useState<Target>(null);
   const notes = query.data ?? [];
   if (isDisplay || (aboutMe && !notes.length)) return null;
   // Children only read; with nothing to read there is nothing to show them.
-  if (!isAdult && !query.isPending && !query.isError && notes.length === 0) return null;
+  if (!isAdult && !query.isPending && !readFailed(query) && notes.length === 0) return null;
 
   const del = async (n: OccasionNote) => {
     if (!(await confirmDialog({ title: 'Delete this note?', body: 'It can’t be got back.', confirmLabel: 'Delete', danger: true }))) return;
@@ -153,7 +157,7 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
         <div className="occ-notes__loading">
           <Spinner size={18} /> <span className="muted">Loading notes…</span>
         </div>
-      ) : query.isError ? (
+      ) : readFailed(query) ? (
         <p className="muted occ-hint">Couldn’t load the notes.</p>
       ) : notes.length === 0 ? (
         <p className="muted occ-hint">No notes yet.</p>

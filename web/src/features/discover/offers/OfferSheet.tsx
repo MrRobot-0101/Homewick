@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CalendarClock, Clock, Copy, ExternalLink, Info, KeyRound, MapPin, Ticket, Trash2 } from 'lucide-react';
 import type { Offer } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
+import { useSettings } from '../../../lib/hooks';
 import { Button, Field, Modal, TextInput, confirmDialog, toast } from '../../../ui';
 import { safeUrl } from '../format';
 import { KIND_LABELS, useOfferActions } from './data';
@@ -74,11 +75,12 @@ function PriceCheckForm({ offer: o, onDone }: { offer: Offer; onDone: () => void
 export function OfferSheet({ offer: o, onClose }: { offer: Offer | null; onClose: () => void }) {
   const { isAdult } = useAuth();
   const actions = useOfferActions();
+  const units = useSettings()?.units;
   const [pricing, setPricing] = useState(false);
   if (!o) return <Modal open={false} onClose={onClose}>{null}</Modal>;
   const url = safeUrl(o.url);
   const price = priceText(o);
-  const dist = distanceText(o);
+  const dist = distanceText(o, units);
 
   const copyCode = async () => {
     try {
@@ -182,6 +184,12 @@ export function OfferSheet({ offer: o, onClose }: { offer: Offer | null; onClose
             <li>
               <Clock size={15} aria-hidden="true" />
               <span>{endsLabel(o.expiresOn).label}</span>
+            </li>
+          )}
+          {o.bookFrom && (
+            <li>
+              <Info size={15} aria-hidden="true" />
+              <span>Use from {dayYear(o.bookFrom)}</span>
             </li>
           )}
           {o.bookUntil && (

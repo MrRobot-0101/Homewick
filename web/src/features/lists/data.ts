@@ -349,11 +349,13 @@ export function addItem(listId: ID, input: ListItemInput, createdBy: ID | null):
 
 /**
  * Add by text, the way the add bar does. On a shopping list, something already ticked off comes
- * back onto the list rather than gaining a twin. Returns the row key of the affected item.
+ * back onto the list rather than gaining a twin, unless it is waiting to be bought already: that
+ * one is added to, which the server does. Returns the row key of the affected item.
  */
 export function addOrRevive(list: ListWithItems, text: string, me: ID | null, onMerged?: (item: ListItem) => void): string {
   const wanted = text.trim().toLowerCase();
-  const twin = list.type === 'shopping' ? list.items.find((i) => i.done && i.text.trim().toLowerCase() === wanted) : undefined;
+  const same = list.type === 'shopping' ? list.items.filter((i) => i.text.trim().toLowerCase() === wanted) : [];
+  const twin = same.some((i) => !i.done) ? undefined : same[0];
   if (twin) {
     void toggleItem(list.id, twin.id, false, me);
     return rowKey(twin);
@@ -468,8 +470,10 @@ export function toggleItem(listId: ID, itemId: ID, done: boolean, me: ID | null)
 export async function removeItem(listId: ID, itemId: ID): Promise<string | null | false> {
   const prev = currentList(listId)?.items.find((i) => i.id === itemId) ?? null;
   if (isTempId(itemId)) {
-    // Added on this phone and not sent yet: simply take it back.
+    // Added on this phone and not confirmed yet: the outbox takes it back, or removes it once the server has it.
     if (!(await outbox.cancelTempAdd(itemId))) {
+      // The add is not in the outbox (still waiting its turn, or just saved): try again in a moment.
+      void outbox.retry();
       toast('Still saving that item — try again in a moment.');
       return false;
     }

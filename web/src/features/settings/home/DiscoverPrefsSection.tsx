@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Compass, Plus, X } from 'lucide-react';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, TextInput, toast } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { useOptimisticSettings, useSettingsQuery } from './data';
 import { Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
+import { isRefusal } from '../../../lib/api';
 
 const SUGGESTED = ['Musicals', 'Theatre', 'Live music', 'Comedy', 'Cinema', 'Walking', 'Cycling', 'Beaches', 'Castles & history', 'Museums', 'Gardens', 'Wildlife & zoos', 'Theme parks', 'Food & restaurants', 'Spa', 'Swimming', 'Football', 'Crafts', 'Festivals & markets'];
 
@@ -27,10 +28,16 @@ function distanceLabel(km: number, units: 'metric' | 'imperial'): string {
 export function DiscoverPrefsSection() {
   const { isAdmin } = useAuth();
   const settingsQ = useSettingsQuery();
-  const { patch } = useOptimisticSettings();
+  // One save at a time, so they reach the server in the order they were made.
+  const { patch } = useOptimisticSettings('discover-prefs');
   const settings = settingsQ.data;
 
-  const interests = useMemo(() => settings?.interests ?? [], [settings?.interests]);
+  // Several taps quickly are several saves. Until the last is back, the answer to an earlier one is out of date.
+  const latest = useRef<string[] | null>(null);
+  const saving = useRef(0);
+  /** The list to build on: what was last chosen, even before the screen has caught up with it. */
+  const chosen = () => latest.current ?? settings?.interests ?? [];
+  const interests = chosen();
   const [draft, setDraft] = useState('');
   /** Slider position while it is being dragged; null once saved. */
   const [radiusDraft, setRadiusDraft] = useState<number | null>(null);
@@ -38,31 +45,56 @@ export function DiscoverPrefsSection() {
   const savedRadius = clampRadius(settings?.searchRadiusKm ?? 40);
   const radius = radiusDraft ?? savedRadius;
 
+  /** The distance not yet saved, and the way to save it: also used when the page is left before the pause is over. */
+  const waiting = useRef<number | null>(null);
+  const saveRadius = useRef(() => undefined as void);
+  saveRadius.current = () => {
+    const km = waiting.current;
+    waiting.current = null;
+    if (km !== null && km !== settings?.searchRadiusKm) patch({ searchRadiusKm: km });
+  };
+  useEffect(() => () => saveRadius.current(), []);
+
   // Save the distance a moment after the slider comes to rest, not on every step of the drag.
   useEffect(() => {
     if (radiusDraft === null) return;
     const t = window.setTimeout(() => {
-      if (radiusDraft !== settings?.searchRadiusKm) patch({ searchRadiusKm: radiusDraft });
+      saveRadius.current();
       setRadiusDraft(null);
     }, 500);
     return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radiusDraft]);
 
-  const setInterests = (next: string[]) => patch({ interests: next });
+  const setInterests = (next: string[]) => {
+    latest.current = next;
+    saving.current += 1;
+    patch(
+      { interests: next },
+      {
+        onSuccess: () => {
+          if (--saving.current === 0) latest.current = null;
+        },
+        onError: () => {
+          saving.current -= 1;
+          latest.current = null;
+        },
+      },
+    );
+  };
 
   const add = (raw: string): boolean => {
+    const base = chosen();
     const additions: string[] = [];
     for (const part of raw.split(',')) {
       const value = part.trim().replace(/\s+/g, ' ').slice(0, MAX_LENGTH);
-      if (value && !interests.some((i) => same(i, value)) && !additions.some((a) => same(a, value))) additions.push(value);
+      if (value && !base.some((i) => same(i, value)) && !additions.some((a) => same(a, value))) additions.push(value);
     }
     if (!additions.length) return false;
-    if (interests.length + additions.length > MAX_INTERESTS) {
+    if (base.length + additions.length > MAX_INTERESTS) {
       toast(`That's plenty — ${MAX_INTERESTS} interests at most`, 'error');
       return false;
     }
-    setInterests([...interests, ...additions]);
+    setInterests([...base, ...additions]);
     return true;
   };
 
@@ -76,7 +108,7 @@ export function DiscoverPrefsSection() {
     }
   };
 
-  const remove = (interest: string) => setInterests(interests.filter((i) => i !== interest));
+  const remove = (interest: string) => setInterests(chosen().filter((i) => i !== interest));
 
   const suggestions = SUGGESTED.filter((s) => !interests.some((i) => same(i, s)));
   const units = settings?.units ?? 'metric';
@@ -93,7 +125,7 @@ export function DiscoverPrefsSection() {
       </SectionStack>
     );
   }
-  if (settingsQ.isError || !settings) {
+  if (!settings || isRefusal(settingsQ.error)) {
     return (
       <SectionStack>
         <SettingsSection title="Interests">
@@ -174,7 +206,10 @@ export function DiscoverPrefsSection() {
                 step={RADIUS_STEP}
                 value={radius}
                 style={{ '--fill': `${fill}%` } as CSSProperties}
-                onChange={(e) => setRadiusDraft(Number(e.target.value))}
+                onChange={(e) => {
+                  waiting.current = Number(e.target.value);
+                  setRadiusDraft(waiting.current);
+                }}
                 aria-label="Search distance"
                 aria-valuetext={distanceLabel(radius, units)}
               />

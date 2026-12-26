@@ -545,7 +545,8 @@ screen:
   stops children ticking them on their phones too. Tapping a medicine asks who is
   giving it and for their PIN.
 - **At home** — tap a light to switch it on or off. A scene asks for a family
-  member's PIN. Only the lights and scenes a grown-up has chosen for that display
+  member's PIN, and so does a light when **Anyone can tick things off** is
+  switched off. Only the lights and scenes a grown-up has chosen for that display
   are there, and none are to begin with.
 
 When something asks for a PIN, a touch screen shows a large number pad. The PIN

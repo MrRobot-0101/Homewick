@@ -3,7 +3,7 @@ import { draftFromEmail, linksFromText, providerFrom, restrictionsIn } from './o
 import { draftFromPage } from './offers/link.js';
 import { pageText } from './offers/prices.js';
 import { jsonLdObjects, metaContent } from './sources/events/jsonld.js';
-import { firstImageSrc, htmlToText, scriptBodies, truncate, unwrapCdata } from './text.js';
+import { firstImageSrc, htmlToText, plusEncode, scriptBodies, truncate, unwrapCdata } from './text.js';
 
 /**
  * Text from feeds, pages and pasted emails is cleaned with patterns that must take time in proportion to
@@ -133,5 +133,14 @@ describe('what the cleaning leaves is unchanged', () => {
     expect(firstImageSrc("&lt;img src='/b.png'&gt;")).toBe('/b.png');
     expect(scriptBodies('<script>a</script><script type="application/ld+json">{"a":1}</script>', /ld\+json/i)).toEqual(['{"a":1}']);
     expect(jsonLdObjects('<script type="application/ld+json">{"@graph":[{"@type":"Event"}]}</script>')).toEqual([{ '@graph': [{ '@type': 'Event' }] }, { '@type': 'Event' }]);
+  });
+});
+
+describe('two-part characters such as emoji', () => {
+  it('are not cut in half, and half of one still makes a search link', () => {
+    const cut = truncate(`${'a'.repeat(78)}\u{1F3A1} and more`, 80);
+    expect(cut).toBe(`${'a'.repeat(78)}…`);
+    expect(plusEncode('York \ud83c')).toBe('York+%EF%BF%BD');
+    expect(plusEncode('Fair \u{1F3A1}')).toBe('Fair+%F0%9F%8E%A1');
   });
 });

@@ -2,12 +2,13 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
 import { PLACEHOLDERS, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useUpdateSettings } from '../../lib/hooks';
 import { Button, Field, IconButton, LoadingBlock, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
 import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
 import { SettingsSection } from './SettingsSection';
+import { changedFields } from './draft';
 import { AdminOnlyNotice, ErrorNote, FormGroup, Panel, SaveRow, useDraft, useReportUnsaved } from './components';
 
 type Region = HouseholdSettings['bankHolidayRegion'];
@@ -72,7 +73,7 @@ export function HouseholdSection() {
   const { isAdmin } = useAuth();
   const settings = useSettingsQuery();
   if (settings.isLoading) return <LoadingBlock />;
-  if (settings.isError || !settings.data) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
+  if (!settings.data || isRefusal(settings.error)) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
   return isAdmin ? <HouseholdForm settings={settings.data} /> : <HouseholdSummary settings={settings.data} />;
 }
 
@@ -128,7 +129,10 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
 
   async function save(): Promise<boolean> {
     if (invalid) return false;
-    const patch: SettingsPatch = { ...d, householdName: d.householdName.trim(), postcode: d.postcode.trim().toUpperCase() };
+    // Only what was changed here, so a page left open does not put back what someone else has since changed.
+    const patch: SettingsPatch = changedFields(source, d);
+    if (patch.householdName !== undefined) patch.householdName = patch.householdName.trim();
+    if (patch.postcode !== undefined) patch.postcode = patch.postcode.trim().toUpperCase();
     try {
       const saved = await update.mutateAsync(patch);
       draft.replace(toDraft(saved));

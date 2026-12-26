@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalEvent, LocalEventShowing } from '@homewick/shared';
-import { asListing, listingsOf, placeCount, placeOf } from './format';
+import { asListing, listingsOf, localPrice, placeCount, placeOf } from './format';
 
 const showing = (id: string, venue: string, town: string, startDate: string, startTime: string): LocalEventShowing => ({
   id, title: `North Star (${id})`, format: id, venue, town, startDate, endDate: startDate, startTime, endTime: null, allDay: false, distanceKm: 3, distanceApprox: false,
@@ -26,5 +26,12 @@ describe('grouped cards', () => {
   it('leaves a card with one listing as it is', () => {
     const one = { id: 'x' } as LocalEvent;
     expect(listingsOf(one)).toEqual([one]);
+  });
+});
+
+describe('prices', () => {
+  it('are shown in the currency the listing gives', () => {
+    expect(localPrice({ free: false, priceMin: 30, priceMax: null, currency: 'EUR' })).toBe('From €30');
+    expect(localPrice({ free: false, priceMin: 12.5, priceMax: 30, currency: 'GBP' })).toBe('£12.50–£30');
   });
 });

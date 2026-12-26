@@ -274,7 +274,7 @@ export function AmountInput({ value, onChange, placeholder = '0.00', autoFocus, 
 }
 
 /** Choose people from a set of members (adults only by default). Empty = nobody chosen. */
-export function PeoplePicker({ value, onChange, adultsOnly = true, single, label }: { value: ID[]; onChange: (ids: ID[]) => void; adultsOnly?: boolean; single?: boolean; label: string }) {
+export function PeoplePicker({ value, onChange, adultsOnly = true, single, label, former = [] }: { value: ID[]; onChange: (ids: ID[]) => void; adultsOnly?: boolean; single?: boolean; label: string; former?: ID[] }) {
   const members = useMembers().filter((m) => !adultsOnly || m.role !== 'child');
   const toggle = (id: ID) => {
     if (single) onChange(value.includes(id) ? [] : [id]);
@@ -293,6 +293,13 @@ export function PeoplePicker({ value, onChange, adultsOnly = true, single, label
         >
           <Avatar member={m} size={36} />
           <span>{m.name}</span>
+        </button>
+      ))}
+      {/* People no longer in the list who are already part of what is being edited. */}
+      {former.map((id) => (
+        <button key={id} type="button" aria-pressed={value.includes(id)} className={clsx('h-memberpicker__item', value.includes(id) && 'is-selected')} onClick={() => toggle(id)}>
+          <Avatar member={null} size={36} />
+          <span>Former member</span>
         </button>
       ))}
     </div>

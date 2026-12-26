@@ -81,6 +81,20 @@ export function buildRRule(r: RepeatState, startDay: string): string | null {
     .replace(/^RRULE:/, '');
 }
 
+/**
+ * How many of a rule's dates come before the one at `before`, for a series starting at `first` (both wall-clock times
+ * written as if UTC). Excluded dates count: they were part of the number it stops after.
+ */
+export function datesBeforeOccurrence(rrule: string, first: Date, before: Date): number {
+  try {
+    const rule = new RRule({ ...RRule.parseString(rrule), dtstart: first });
+    // Dates are at least a day apart, so half a day's room allows for a series that repeats by another zone's clock.
+    return datesBetween(rule, first, new Date(before.getTime() - 43_200_000)).length;
+  } catch {
+    return 0;
+  }
+}
+
 /** Read an RRULE value into the editor's model; anything it cannot express becomes "custom" and is kept verbatim. */
 export function parseRepeat(rrule: string | null, startDay: string): RepeatState {
   const base = noRepeat();

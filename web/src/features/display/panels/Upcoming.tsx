@@ -9,7 +9,7 @@ import { daysUntilText } from '../eventText';
 import { hasTouch } from '../../auth/PinPad';
 import { useFitSteps } from '../fit';
 import { useOpenEvent } from '../openEvent';
-import { addDaysIso, coversWholeDay, minutesAt, occStart, occursOn, parseHm, sortForDay, useZone } from '../time';
+import { addDaysIso, coversWholeDay, minutesAt, occDays, occEnd, occStart, occursOn, parseHm, sortForDay, useZone } from '../time';
 import { EventDetails, OpenButton, openNearest } from './EventDetails';
 import { Panel, Quiet } from './Panel';
 
@@ -196,12 +196,14 @@ export function UpcomingPanel({
         .map((ev): Entry & { at: number } => {
           const whole = coversWholeDay(ev, date, zone);
           const start = occStart(ev);
+          // On a later day of something that runs past midnight, what matters is when it ends (as in Today).
+          const startedEarlier = occDays(ev, zone).first < date;
           return {
             key: ev.occurrenceId,
             title: ev.title,
-            time: whole ? null : fmt(start),
+            time: whole ? null : startedEarlier ? `until ${fmt(occEnd(ev))}` : fmt(start),
             color: (ev.categoryId ? categories.get(ev.categoryId)?.color : undefined) ?? 'var(--text-3)',
-            at: whole ? -1 : minutesAt(start.getTime(), zone),
+            at: whole ? -1 : startedEarlier ? 0 : minutesAt(start.getTime(), zone),
             ev,
           };
         });

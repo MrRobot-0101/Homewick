@@ -97,3 +97,35 @@ it('drops the files of a person who signs out, the one on its way included', asy
   expect(shown.names).toEqual([]);
   expect(Upload.sent).toHaveLength(1);
 });
+
+it('tries a file again under the same id, so a lost answer does not add it twice', async () => {
+  const { uploads, act } = await open();
+  await act(async () => uploads.enqueueUploads('trips.booking', 'b1', [file('tickets.pdf')], null));
+  await act(async () => {
+    Upload.sent[0]!.onerror!();
+    await settle();
+  });
+  await act(async () => uploads.retryUpload(1));
+  // Still being saved from the first try: it can be tried once more.
+  await act(async () => {
+    Upload.sent[1]!.answer(409, { error: 'request_in_progress', message: 'This change is already being saved' });
+    await settle();
+  });
+  await act(async () => uploads.retryUpload(1));
+  expect(Upload.sent).toHaveLength(3);
+  expect(new Set(Upload.sent.map((u) => u.headers['X-Homewick-Request-Id'])).size).toBe(1);
+  expect(Upload.sent[0]!.headers['X-Homewick-Request-Id']).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+});
+
+it('holds a new version of the app back while files are going up, and not once they have failed', async () => {
+  const { uploads, act } = await open();
+  const { workInHand } = await import('../../pwa/busy');
+  expect(workInHand()).toBe(false);
+  await act(async () => uploads.enqueueUploads('trips.booking', 'b1', [file('tickets.pdf')], null));
+  expect(workInHand()).toBe(true);
+  await act(async () => {
+    Upload.sent[0]!.answer(507, { error: 'error', message: 'No room' });
+    await settle();
+  });
+  expect(workInHand()).toBe(false);
+});

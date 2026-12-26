@@ -113,6 +113,23 @@ export function viaEnvProxy(): boolean {
   return process.env.NODE_USE_ENV_PROXY === '1' && Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
 }
 
+/**
+ * Would the environment proxy carry this request? Node sends https: through `HTTPS_PROXY` and http: through
+ * `HTTP_PROXY`, and connects directly to what `NO_PROXY` names (a port on an entry is not looked at).
+ */
+function proxiedByEnv(url: URL): boolean {
+  const env = process.env;
+  if (!viaEnvProxy() || (url.protocol === 'http:' && !(env.http_proxy || env.HTTP_PROXY))) return false;
+  const host = hostOf(url);
+  return !(env.no_proxy || env.NO_PROXY || '')
+    .split(/[,\s]+/)
+    .filter(Boolean)
+    .some((entry) => {
+      const name = entry.toLowerCase().replace(/:\d+$/, '').replace(/^\*?\./, '');
+      return name === '*' || host === name || host.endsWith(`.${name}`);
+    });
+}
+
 /* ───────────────────────────── Resolving and pinning ───────────────────────────── */
 
 export interface ResolvedAddress {
@@ -355,15 +372,25 @@ export function setOutboundTransport(next: Transport | null): void {
   transport = next ?? realTransport;
 }
 
+/** `work`, or an `AbortError` as soon as `signal` aborts. A name lookup cannot be cancelled: its answer is then ignored. */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((done, fail) => {
+    const abort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    work.then(done, fail).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /**
  * Send ONE request (no redirects are followed) to a host that has been checked: the name is resolved here, every
  * answer must be public, and the connection goes to those very answers. Rejects with `OutboundBlockedError`
  * when the address is refused, `DemoNetworkBlockedError` in the demo (which never contacts anything).
  *
- * Known limit: when Node is told to use an environment proxy (`NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY`) and
- * the local lookup of a name fails, the request goes to the proxy on the strength of the checks on the
- * address as written (literal addresses and local names are still refused by callers). The proxy then
- * resolves the name, outside this process, so the check cannot be repeated there: the proxy must apply its own
+ * With an environment proxy (`NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY`): when the proxy would carry the request
+ * (`proxiedByEnv`) and the local lookup of a name fails, the request goes to the proxy with the address checked as
+ * written (callers refuse literal addresses and local names). The proxy then resolves the name and applies its own
  * egress rules. A lookup that succeeds is always checked and pinned.
  */
 export async function outboundRequest(url: URL, init: OutboundInit = {}): Promise<Response> {
@@ -377,9 +404,9 @@ export async function outboundRequest(url: URL, init: OutboundInit = {}): Promis
   }
   let pinned: ResolvedAddress[] | null;
   try {
-    pinned = await resolveChecked(host, { allowPrivate: init.allowPrivate, allowAddress: init.allowAddress, resolver: init.resolver });
+    pinned = await unlessAborted(resolveChecked(host, { allowPrivate: init.allowPrivate, allowAddress: init.allowAddress, resolver: init.resolver }), init.signal);
   } catch (err) {
-    if (err instanceof OutboundBlockedError && err.kind === 'unresolved' && !init.allowPrivate && viaEnvProxy()) pinned = null;
+    if (err instanceof OutboundBlockedError && err.kind === 'unresolved' && !init.allowPrivate && proxiedByEnv(url)) pinned = null;
     else throw err;
   }
   return transport(url, init, pinned);

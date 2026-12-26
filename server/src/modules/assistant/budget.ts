@@ -57,6 +57,11 @@ export interface Reservation {
 export type Refusal = { ok: false; code: 'messages' | 'member_messages' | 'background' | 'budget' | 'price' | 'tokens' | 'busy'; message: string };
 export type ReserveResult = { ok: true; reservation: Reservation } | Refusal;
 
+/** Usage is taken from a provider only when a real call could have had those figures. */
+const MAX_REPORTED_TOKENS = 100_000_000;
+const MAX_REPORTED_COST_USD = 1_000;
+const inRange = (n: number, max: number): boolean => Number.isFinite(n) && n >= 0 && n <= max;
+
 const SPENT_MESSAGE = "Ember has reached this household's AI spending limit for now. Built-in answers still work, and an admin can change the limit in Settings → Ember.";
 
 export class Budget {
@@ -105,8 +110,17 @@ export class Budget {
     this.inFlight = Math.max(0, this.inFlight - 1);
   }
 
-  /** Reserve one model call's worst case. Atomic with the cap checks. */
-  reserve(input: { config: EmberConfig; memberId: ID | null; kind: UsageKind; tier: UsageTier; call: ModelCall; request: ChatRequest }): ReserveResult {
+  /** Reserve one model call's worst case. Atomic with the cap checks, and for a person's message with the message allowances. */
+  reserve(input: {
+    config: EmberConfig;
+    memberId: ID | null;
+    kind: UsageKind;
+    tier: UsageTier;
+    call: ModelCall;
+    request: ChatRequest;
+    /** The member's own daily message allowance, when they have one. */
+    memberDaily?: number | null;
+  }): ReserveResult {
     const { config, call, request } = input;
     const pricing = pricingFor(call);
     const inputEstimate = estimateRequestTokens(request);
@@ -138,6 +152,11 @@ export class Budget {
     }
     const worst = costOf(pricing, inputEstimate, request.maxOutputTokens);
     return this.ember.transaction((): ReserveResult => {
+      // Counted together with the row that uses them up, so each message takes its own place.
+      if (input.kind === 'chat' && input.memberId !== null) {
+        const used = this.checkMessage(config, input.memberId, input.memberDaily ?? null);
+        if (used) return used;
+      }
       const over = (cap: number | null, spent: number) => cap !== null && spent + worst > cap;
       if (over(config.limits.dailySpend, this.ember.committed({ localDate: day })) || over(config.limits.monthlySpend, this.ember.committed({ month }))) {
         this.ember.insertUsage({ ...base, status: 'blocked', reservedCost: 0, reason: 'spending limit' });
@@ -148,20 +167,25 @@ export class Budget {
     });
   }
 
-  /** Settle a reservation: the reported usage when there is one, otherwise the estimate. */
-  settle(res: Reservation, outcome: { ok: boolean; usage: Usage | null; outputText: string; config: EmberConfig }): UsageRow['estimatedCost'] {
-    const inputTokens = outcome.usage?.inputTokens ?? res.inputEstimate;
-    const outputTokens = outcome.usage?.outputTokens ?? estimateTokens(outcome.outputText);
+  /**
+   * Settle a reservation: the reported usage when there is one, otherwise the estimate. `unheard` is for a call cut
+   * off while the model was answering: what it wrote is not known, so the most it could have written is counted.
+   */
+  settle(res: Reservation, outcome: { ok: boolean; usage: Usage | null; outputText: string; config: EmberConfig; unheard?: number }): UsageRow['estimatedCost'] {
+    const usage = outcome.usage && inRange(outcome.usage.inputTokens, MAX_REPORTED_TOKENS) && inRange(outcome.usage.outputTokens, MAX_REPORTED_TOKENS) ? outcome.usage : null;
+    const inputTokens = usage?.inputTokens ?? res.inputEstimate;
+    const outputTokens = usage?.outputTokens ?? outcome.unheard ?? estimateTokens(outcome.outputText);
     const estimated = costOf(res.pricing, inputTokens, outputTokens);
     // Only OpenRouter reports a price, and in US dollars: used as-is only when Ember counts in dollars.
-    const reported = outcome.usage?.reportedCostUsd !== undefined && outcome.config.currency === 'USD' ? outcome.usage.reportedCostUsd : null;
+    const cost = usage?.reportedCostUsd;
+    const reported = cost !== undefined && inRange(cost, MAX_REPORTED_COST_USD) && outcome.config.currency === 'USD' ? cost : null;
     this.ember.settleUsage(res.id, {
       status: outcome.ok ? 'ok' : 'failed',
       estimatedCost: estimated,
       reportedCost: reported,
       inputTokens,
       outputTokens,
-      usageReported: Boolean(outcome.usage),
+      usageReported: Boolean(usage),
     });
     this.warn(outcome.config);
     return estimated;

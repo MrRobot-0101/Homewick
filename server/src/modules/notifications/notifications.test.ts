@@ -222,6 +222,73 @@ describe('push keys and subscriptions', () => {
     expect(t.app.db.prepare("SELECT COUNT(*) AS n FROM push_subscriptions WHERE id = 'old1'").get()).toEqual({ n: 0 });
   });
 
+  it('accepts a host only when it is written plainly', async () => {
+    const save = (endpoint: string) => as(sam.cookie, 'POST', '/api/push/subscriptions', { subscription: { ...subscription('x'), endpoint } });
+    for (const endpoint of ['https://192.168.1.10%2enotify.windows.com/x', 'https://push.example%2enotify.windows.com/x', 'https://push.example;a.notify.windows.com/x', 'https://fcm.googleapis.com\\x']) {
+      expect((await save(endpoint)).status, endpoint).toBe(400);
+    }
+    expect((await save('https://wns2-db5p.notify.windows.com/w/?token=BQYAAA%2bBz%3d')).status).toBe(200);
+    expect((await save('https://web.push.apple.com:443/QOb')).status).toBe(200);
+  });
+
+  it('keeps a limited number of subscriptions for one browser and for one person', async () => {
+    const mine = () => (t.app.db.prepare('SELECT endpoint FROM push_subscriptions WHERE member_id = ?').all(sam.member.id) as { endpoint: string }[]).map((r) => r.endpoint.split('/').pop());
+    for (const name of ['one', 'two', 'three', 'four', 'five']) expect((await subscribe(sam.cookie, name)).status).toBe(200);
+    expect(mine().sort()).toEqual(['five', 'four', 'three']);
+
+    const insert = t.app.db.prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, member_id, created_at, updated_at) VALUES (?, ?, 'p', 'a', ?, ?, ?)");
+    for (let i = 0; i < 30; i++) {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
+      insert.run(`old${i}`, `https://fcm.googleapis.com/fcm/send/old${i}`, sam.member.id, at, at);
+    }
+    await subscribe(sam.cookie, 'six');
+    expect(mine()).toHaveLength(20);
+    expect(mine()).toContain('six');
+    expect(mine()).not.toContain('old0');
+  });
+
+  it('sends a few pushes at a time, and all of them in the end', async () => {
+    const insert = t.app.db.prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, member_id, created_at, updated_at) VALUES (?, ?, 'p', 'a', ?, '2026-01-01', '2026-01-01')");
+    for (let i = 0; i < 15; i++) insert.run(`s${i}`, `https://fcm.googleapis.com/fcm/send/s${i}`, sam.member.id);
+    const waiting: (() => void)[] = [];
+    let most = 0;
+    push.sendNotification.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        most = Math.max(most, waiting.length);
+      });
+      return { statusCode: 201, body: '', headers: {} };
+    });
+    await send({ kind: 'system', title: 'Many', body: '', url: '/', memberIds: [sam.member.id] });
+    for (let i = 0; i < 100 && push.sendNotification.mock.calls.length < 15; i++) {
+      await new Promise((r) => setImmediate(r));
+      waiting.splice(0).forEach((done) => done());
+    }
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    waiting.splice(0).forEach((done) => done());
+    await settle();
+    expect(push.sendNotification).toHaveBeenCalledTimes(15);
+    expect(most).toBe(6);
+  });
+
+  it('sends nothing to a browser whose device is not trusted and confirmed', async () => {
+    await subscribe(sam.cookie, 'sam-phone');
+    const device = (t.app.db.prepare('SELECT x.device_id AS id FROM sessions x JOIN push_subscriptions s ON s.session_id = x.id').get() as { id: string }).id;
+    const set = (status: string, via: string, decided: string | null) => t.app.db.prepare('UPDATE devices SET status = ?, requested_via = ?, decided_at = ? WHERE id = ?').run(status, via, decided, device);
+    const reaches = async () => {
+      push.sendNotification.mockClear();
+      await send({ kind: 'system', title: 'News', body: '', url: '/', memberIds: [sam.member.id] });
+      await settle();
+      return pushedTo().length === 1;
+    };
+    set('approved', 'migrated', null);
+    expect(await reaches()).toBe(false);
+    set('pending', 'migrated', null);
+    expect(await reaches()).toBe(false);
+    set('approved', 'migrated', '2026-01-01T00:00:00.000Z');
+    expect(await reaches()).toBe(true);
+  });
+
   it('rejects malformed subscriptions', async () => {
     const insecure = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint: 'http://fcm.googleapis.com/x', keys: { p256dh: 'a', auth: 'b' } } });
     expect(insecure.status).toBe(400);
@@ -391,6 +458,20 @@ describe('notify.send', () => {
     expect((await as(display, 'GET', '/api/notifications/upcoming')).body).toEqual([]);
     expect((await as(display, 'PUT', '/api/notifications/prefs', { dailyDigest: true })).status).toBe(403);
     expect((await as(display, 'POST', '/api/notifications/test')).status).toBe(403);
+  });
+
+  it('keeps news of an area off a wall display that is not set up to show it', async () => {
+    await subscribe((await t.pairDisplay('Kitchen')).cookie, 'kitchen');
+    await subscribe((await t.pairDisplay('Porch', { areas: ['chores'] })).cookie, 'porch');
+    await send({ kind: 'list', title: 'Things were added', body: 'Milk', url: '/lists' });
+    await settle();
+    expect(pushedTo()).toEqual(['kitchen']);
+
+    push.sendNotification.mockClear();
+    await send({ kind: 'chore', title: 'A chore', body: '', url: '/chores' });
+    await send({ kind: 'system', title: 'For the house', body: '', url: '/' });
+    await settle();
+    expect(pushedTo()).toEqual(['kitchen', 'kitchen', 'porch', 'porch']);
   });
 });
 
@@ -613,6 +694,14 @@ describe('dueReminders', () => {
     expect(winter.map((r) => [r.memberId, r.fireAt])).toEqual([[t.admin.id, '2026-01-14T19:00:00.000Z']]); // 19:00 GMT
     expect(winter[0].title).toBe('Bins tonight: General waste');
     expect(winter[0].body).toContain('moved');
+  });
+
+  it('names the bins that have moved when only some on that day have', async () => {
+    const day = collection('2026-07-02', ['Recycling', 'Food waste'], true);
+    day.bins[0]!.moved = true;
+    stubBins([day]);
+    const due = dueReminders(t.app, '2026-07-01T00:00:00.000Z', '2026-07-02T00:00:00.000Z');
+    expect(due[0]!.body).toBe("Put them out ready for tomorrow's collection (Thursday). Recycling has moved this time.");
   });
 
   it('nudges members at 16:00 local about their own chores still to do that day', async () => {

@@ -221,7 +221,11 @@ export function registerPrefs(app: FastifyInstance, state: MealsState): PrefsSto
     const body = parse(prefsSchema, req.body);
     const before = one(member.id);
     if (!isAdult(req)) {
-      const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.some((y) => y.toLowerCase() === x.toLowerCase()));
+      // The same things, however often or in whatever order they are said.
+      const same = (a: string[], b: string[]) => {
+        const [sent, stored] = [a, b].map((list) => new Set(list.map((x) => x.toLowerCase())));
+        return sent.size === stored.size && [...sent].every((x) => stored.has(x));
+      };
       const ownDiet = (ageOn(member.birthday, state.today()) ?? 0) >= OWN_DIET_AGE;
       const health =
         (!ownDiet && body.diets && !same(body.diets, before.diets)) ||

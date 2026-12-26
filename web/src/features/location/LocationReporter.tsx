@@ -5,7 +5,7 @@ import { MapPin } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { sendLocation, useLocationPrefs, useNow } from './data';
 import './location.css';
-import { distanceM, geolocationAvailable, rememberPermission, toLocationUpdate, useDevicePermission } from './device';
+import { MAX_ACCURACY_M, distanceM, geolocationAvailable, rememberPermission, toLocationUpdate, useDevicePermission } from './device';
 
 /** Send at most this often while standing still… */
 const MIN_INTERVAL_MS = 2 * 60_000;
@@ -13,8 +13,6 @@ const MIN_INTERVAL_MS = 2 * 60_000;
 const MIN_MOVE_M = 150;
 /** …but never more often than this, however fast we are moving. */
 const FLOOR_INTERVAL_MS = 20_000;
-/** The server throws away anything vaguer than this, so do not bother sending it. */
-const MAX_ACCURACY_M = 1_500;
 
 /** Whether the signed-in member is sharing their location now: on, paused, or off. */
 function useSharingState() {

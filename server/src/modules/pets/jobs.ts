@@ -9,7 +9,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ID } from '@homewick/shared';
 import type { NotificationAbout } from '../../core/notification-subjects.js';
-import { FEED_LATE_MINUTES, LATE_MINUTES, daysBetween, listText, minutesOf } from './logic.js';
+import { FEED_LATE_MINUTES, LATE_MINUTES, chaseAfter, daysBetween, listText, minutesOf } from './logic.js';
 import { SYSTEM_VIEWER, type PetStore } from './store.js';
 import { doseAbout, endOfDay, mealAbout, overdueAbout, walkAbout } from './subjects.js';
 
@@ -50,7 +50,8 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
 
       for (const f of store.feedsOn(today, SYSTEM_VIEWER)) {
         const late = now - minutesOf(f.time);
-        if (f.state === 'fed' || late < FEED_LATE_MINUTES || late > FEED_LATE_MINUTES + CATCH_UP_MINUTES) continue;
+        const chase = chaseAfter(f.time, FEED_LATE_MINUTES);
+        if (f.state === 'fed' || late < chase || late > chase + CATCH_UP_MINUTES) continue;
         await send(`pets:feed:${f.petId}:${f.mealId}:${today}`, {
           title: `${f.petEmoji} Has ${f.petName} been fed?`,
           body: `${f.name} (${f.time}) has not been marked as fed yet.`,
@@ -67,7 +68,8 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
         const what = [d.dose, d.instructions].filter(Boolean).join(' · ');
         if (d.time) {
           const late = now - minutesOf(d.time);
-          if (late >= 0 && late < LATE_MINUTES) {
+          const chase = chaseAfter(d.time, LATE_MINUTES);
+          if (late >= 0 && late < chase) {
             await send(`pets:dose:${d.medicationId}:${today}:${d.time}`, {
               title: `💊 Time for ${d.petName}'s ${d.name}`,
               body: what || `Due at ${d.time}.`,
@@ -76,7 +78,7 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
               about: doseAbout(d.medicationId, today, d.time),
               expiresAt: endOfDay(store, today),
             });
-          } else if (late >= LATE_MINUTES && late <= LATE_MINUTES + CATCH_UP_MINUTES) {
+          } else if (late >= chase && late <= chase + CATCH_UP_MINUTES) {
             // An hour on and still not ticked: tell all the grown-ups, not only the usual giver.
             await send(`pets:dose-late:${d.medicationId}:${today}:${d.time}`, {
               title: `💊 ${d.petName}'s ${d.time} ${d.name} has not been marked`,

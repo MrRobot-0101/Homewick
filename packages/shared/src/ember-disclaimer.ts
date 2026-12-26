@@ -11,7 +11,7 @@
  * dropped. Admins who agreed to an older version are then shown the new text as a notice. Fixing a typo or
  * rewording without changing the meaning does not need a new version.
  */
-export const EMBER_DISCLAIMER_VERSION = '2026-12';
+export const EMBER_DISCLAIMER_VERSION = '2026-12.2';
 /**
  * Each grown-up's own yes to sharing their allergies and diets. 2026-12.2: per person (the household-wide 2026-12
  * yes an admin gave for everyone does not count, see server/src/modules/assistant/dietary-consent.ts).
@@ -58,7 +58,7 @@ export function emberDisclaimer(hosting: EmberHosting): EmberDisclaimer {
           'Your town (the home location name), your time zone and the family interests you have listed.',
           'Notes people have asked Ember to remember.',
           'The details needed to answer, from the calendar, lists, chores, meals and the other areas you use. For grown-ups that can include bills and renewals, vehicles, trips and the home.',
-          'If you let the AI write briefings: the day’s events, chores, bins and weather.',
+          'If you let the AI write briefings: what goes into them, which is events, holidays, birthdays, chores, bins, weather, list items that are due and ideas for things to do. A grown-up’s own briefing also has the bills and renewals coming up.',
         ],
       },
       {

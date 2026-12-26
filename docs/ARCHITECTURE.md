@@ -226,7 +226,7 @@ Cloud ignores it.
 - `DELETE /api/events/:id[?scope=all|one|following&occurrenceStart=]` → `{ ok: true }`
 - `GET /api/calendar/feeds` → `CalendarFeed[]` · `POST` (adult, `CalendarFeedInput`) · `PATCH /:id` · `DELETE /:id` · `POST /api/calendar/feeds/:id/sync` → `CalendarFeed`. Feeds re-sync hourly (once a day for one with more repeating events than can be worked through).
 - `POST /api/calendar/import` (multipart field `file`, an .ics) → `{ imported: number }`
-- `GET /api/calendar/export` (admin) → `CalendarExportInfo` (addresses null while switched off) · `POST /api/calendar/export/rotate` (admin, `parentPin`) → `CalendarExportInfo` · `DELETE /api/calendar/export` (admin, `parentPin`: switch off)
+- `GET /api/calendar/export` (admin) → `CalendarExportInfo` (addresses null while switched off, and until the first one is made) · `POST /api/calendar/export/rotate` (admin, `parentPin`) → `CalendarExportInfo` · `DELETE /api/calendar/export` (admin, `parentPin`: switch off)
 - Discover feeds (admin only, every plan for the security controls): `GET /api/discover/feeds/links` → `DiscoverFeedLinksView` (never makes a link) · `GET /api/discover/feeds` (Plus) → `DiscoverFeedsInfo`
 - `GET /ical/:token.ics` (public; secret token) → `text/calendar` of all local events — this is how Google Calendar on Android subscribes.
 - Service: `events.occurrences(from, to)`.
@@ -263,7 +263,7 @@ Cloud ignores it.
 - `GET /media/photos/:id/:variant` (`thumb|medium|display|original`, cookie-authenticated, long cache headers; `medium` is made from `display` when asked for and never stored)
 
 **home** (`modules/home`, topics `weather`, `bins`, `holidays`)
-- `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires`, `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
+- `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires` (waited for at most six hours), `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
 - `GET /api/geocode?q=` (public — the setup screen uses it) → `GeocodeResult[]` (Open-Meteo place search `geocoding-api.open-meteo.com` where non-commercial use is allowed, `customer-geocoding-api.open-meteo.com` with the subscription on commercial servers; GB postcodes via `api.postcodes.io`, which also answers town names (`/places`, OS Open Names) where Open-Meteo is not allowed, or as a fallback for a Great Britain household when Open-Meteo finds nothing; BT postcodes are not looked up unless `postcodes-io-ni` is licensed)
 - `GET /api/geocode/lookup?q=` (same access) → `GeocodeOutcome`: the same search with a status (`ok`, `no-match`, `invalid`, `disabled`, `offline`, `timeout`, `throttled`, `unavailable`); only `ok` and `no-match` are cached, and the first-run page (nobody signed in) has its own small cache
 - `GET /api/admin/providers` → `ProvidersOverview` · `PATCH /api/admin/providers/:id` `{ enabled }` (admin; 409 when the licence or deployment does not allow it). The provider registry is `core/providers`: every outbound data request asks `app.providers.permits(id)` first.
@@ -457,9 +457,10 @@ without a connection are kept too, and sent when it is back. Three parts; types 
 - Changes go one at a time, oldest first, each with a client-made request id in `X-Homewick-Request-Id`
   (the same id on every attempt). No answer, a 5xx, 408, 429 or `request_in_progress`: stop, keep the
   rest in order, try again after 5 s doubling to a minute, and at once on `online`, on the app becoming
-  visible and when the live stream reconnects. 401 / `pin_required`: wait for sign-in. 409
-  `edit_conflict`, 404 and other 4xx: kept aside as a problem and the queue carries on. A tick whose
-  record has gone is dropped quietly.
+  visible and when the live stream reconnects. A 404 without one of Homewick's error codes (a proxy
+  while Homewick restarts) is retried too. 401 / `pin_required`: wait for sign-in. 409
+  `edit_conflict`, Homewick's own 404 and other 4xx: kept aside as a problem and the queue carries on.
+  A tick whose record has gone is dropped quietly.
 - Joining the queue (`model.ts`, `enqueue`): an edit to an item still waiting to be added is folded into
   the add; a change with the same `mergeKey` as a waiting one merges into it (edits keep the oldest
   `base`) or replaces it (ticks). Items added offline have `tmp-…` ids; once the add is sent, later
@@ -490,8 +491,8 @@ own conflict rule) and the rest of the household modules. To queue another actio
 idempotent with the request id, safe to apply late, and given an `effect` plus an overlay.
 
 **Server: request ids (`core/idempotency.ts`).** A signed-in `POST|PUT|PATCH|DELETE` under `/api/` with
-`X-Homewick-Request-Id` (16–64 of `A-Za-z0-9_-`; anything else is `400`) has its successful (2xx) answer
-stored in `request_log` for 14 days (`REQUEST_ID_KEEP_DAYS`; pruned hourly as answers are stored). A
+`X-Homewick-Request-Id` (16–64 of `A-Za-z0-9_-`; anything else is `400`) to an address the offline outbox
+writes to, or a photo or file upload, has its successful (2xx) answer stored in `request_log` for 14 days (`REQUEST_ID_KEEP_DAYS`; pruned hourly as answers are stored). A
 repeat from the same member (or display session), method and URL gets the stored status and body plus
 `X-Homewick-Replayed: 1` without running the route; the same id for anything else is `422
 request_id_reused`; a copy still being handled is `409 request_in_progress`. Refused requests are not
@@ -668,7 +669,9 @@ app.post('/api/pets/:id/doses', { config: { displayWritable: true } }, async (re
      token from another session → `403 step_up_required` (the web shows the PIN
      dialog). A display whose admin turned step-up off → `403 step_up_off`.
    - Routes that never call it behave as before; the guard does not let a
-     display write to a route without `displayWritable`.
+     display write to a route without `displayWritable`. On a look-only display
+     (`allowTicks` off) every change needs a token and uses it up, whether or
+     not the route calls it.
    - `peekStepUp(req)` returns the same answer without using the token up (for
      a GET that wants to show "Signed in as Sam for this action").
 
@@ -715,7 +718,8 @@ own panels and pinned lists, and lists the areas it may not use in
 `disabledModules`, so the display screen needs nothing extra. A module that wants
 to know which display is asking uses `displayAccess(req)` from
 `core/devices.ts` (`null` for members). Displays are restricted devices: their
-settings have the location, postcode and every integration blanked, and a
+settings have the location, postcode and every integration blanked (the
+weather gives them the town without the postcode), and a
 module must never return adult-only or private fields to `role === 'display'`.
 
 ### Widgets and wall layouts

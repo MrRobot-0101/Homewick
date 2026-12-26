@@ -111,6 +111,11 @@ export const assistantMigrations: Migration[] = [
     id: 'assistant-007-bare',
     sql: `ALTER TABLE assistant_messages ADD COLUMN bare INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    // What a reply was written from, so it is left out once Ember may no longer be told that. Null when not noted.
+    id: 'assistant-009-drew',
+    sql: `ALTER TABLE assistant_messages ADD COLUMN drew TEXT;`,
+  },
 ];
 
 export const DEFAULT_PREFS: AssistantPrefs = {
@@ -141,6 +146,7 @@ interface MessageRow {
   composed?: number;
   bare?: number;
   unsent?: number;
+  drew?: string | null;
 }
 interface SafeguardingRow extends ConversationRow {
   hidden_at: string | null;
@@ -197,7 +203,15 @@ const toBriefing = (r: BriefingRow): Briefing => ({
 export type JobKeyKind = 'briefing' | 'nudge';
 
 /** A message as it is read back to be sent to an AI. */
+/** What a reply was written from: the tools whose records it could hold, and whose allergies and diets. */
+export interface Drew {
+  tools: string[];
+  diet: ID[];
+}
+
 export interface HistoryMessage extends ChatMessage {
+  /** Null: not noted (a built-in answer, or a reply with nothing stored about it). */
+  drew: Drew | null;
   /** It may go to a cloud provider without being checked again. */
   cleared: boolean;
   /** Put together by Homewick from household records, not written by a model. */
@@ -224,9 +238,13 @@ export interface AssistantStore {
   setWaiting(messageId: ID): void;
   /** The reply was written with no household text in front of its author. */
   setBare(messageId: ID): void;
+  setDrew(messageId: ID, drew: Drew): void;
   /** The message has passed moderation, or has been sent to a cloud provider. */
   setCleared(messageId: ID): void;
-  /** Every conversation of these members, hidden ones included, newest first (admins: safeguarding). */
+  /**
+   * These members' conversations, hidden ones included, newest first (admins: safeguarding): for each, the newest
+   * ones and every one with a marked message.
+   */
   safeguardingList(memberIds: ID[]): (SafeguardingConversation & { memberId: ID })[];
   /** One conversation, hidden or not, whoever it belongs to (admins: safeguarding). */
   safeguardingGet(id: ID): (SafeguardingConversation & { memberId: ID }) | null;
@@ -251,6 +269,9 @@ export interface AssistantStore {
   prune(beforeDate: IsoDate): void;
 }
 
+/** How many of each child's newest conversations the safeguarding list holds. Marked ones are listed however old. */
+const LISTED_PER_CHILD = 500;
+
 export function createStore(db: Database.Database): AssistantStore {
   const q = {
     listConversations: db.prepare(
@@ -270,6 +291,15 @@ export function createStore(db: Database.Database): AssistantStore {
     setCleared: db.prepare('UPDATE assistant_messages SET cleared = 1 WHERE id = ?'),
     setWaiting: db.prepare('UPDATE assistant_messages SET unsent = 2 WHERE id = ?'),
     setBare: db.prepare('UPDATE assistant_messages SET bare = 1 WHERE id = ?'),
+    setDrew: db.prepare('UPDATE assistant_messages SET drew = ? WHERE id = ?'),
+    safeguardingList: db.prepare(
+      `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
+        (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
+       FROM assistant_conversations c
+       WHERE c.member_id = ?
+         AND (flagged > 0 OR c.id IN (SELECT id FROM assistant_conversations WHERE member_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT ?))
+       ORDER BY c.updated_at DESC, c.rowid DESC`,
+    ),
     safeguardingGet: db.prepare(
       `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
         (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
@@ -283,7 +313,7 @@ export function createStore(db: Database.Database): AssistantStore {
     ),
     recentMessages: db.prepare(
       // unsent: 0 sent to an AI, 1 never, 2 once the moderation service has passed it.
-      'SELECT id, conversation_id, role, text, actions, created_at, cleared, composed, bare, unsent FROM assistant_messages WHERE conversation_id = ? AND unsent IN (0, 2) ORDER BY seq DESC LIMIT ?',
+      'SELECT id, conversation_id, role, text, actions, created_at, cleared, composed, bare, unsent, drew FROM assistant_messages WHERE conversation_id = ? AND unsent IN (0, 2) ORDER BY seq DESC LIMIT ?',
     ),
     insertMessage: db.prepare(
       'INSERT INTO assistant_messages (id, conversation_id, role, text, actions, created_at, composed) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -342,16 +372,13 @@ export function createStore(db: Database.Database): AssistantStore {
     setBare(messageId) {
       q.setBare.run(messageId);
     },
+    setDrew(messageId, drew) {
+      q.setDrew.run(JSON.stringify(drew), messageId);
+    },
     safeguardingList(memberIds) {
       if (!memberIds.length) return [];
-      const rows = db
-        .prepare(
-          `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
-            (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
-           FROM assistant_conversations c WHERE c.member_id IN (${memberIds.map(() => '?').join(', ')})
-           ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 500`,
-        )
-        .all(...memberIds) as SafeguardingRow[];
+      // Each child has their own share of the list.
+      const rows = memberIds.flatMap((memberId) => q.safeguardingList.all(memberId, memberId, LISTED_PER_CHILD) as SafeguardingRow[]);
       return rows.map(toSafeguarding);
     },
     safeguardingGet(id) {
@@ -362,7 +389,7 @@ export function createStore(db: Database.Database): AssistantStore {
       (q.flaggedMessages.all(conversationId) as MessageRow[]).map((r) => ({ ...toMessage(r), flag: (r.flag ?? null) as EmberMessageFlag | null })),
     messages: (conversationId) => (q.messages.all(conversationId) as MessageRow[]).map(toMessage),
     recentMessages: (conversationId, limit) =>
-      (q.recentMessages.all(conversationId, limit) as MessageRow[]).reverse().map((r) => ({ ...toMessage(r), cleared: r.cleared === 1, composed: r.composed === 1, bare: r.bare === 1, waiting: r.unsent === 2 })),
+      (q.recentMessages.all(conversationId, limit) as MessageRow[]).reverse().map((r) => ({ ...toMessage(r), cleared: r.cleared === 1, composed: r.composed === 1, bare: r.bare === 1, waiting: r.unsent === 2, drew: r.drew ? (JSON.parse(r.drew) as Drew) : null })),
     addMessage(conversationId, role, text, actions = [], composed = false) {
       const message: ChatMessage = { id: newId(), conversationId, role, text, actions, createdAt: nowIso() };
       q.insertMessage.run(message.id, conversationId, role, text, JSON.stringify(actions), message.createdAt, composed ? 1 : 0);

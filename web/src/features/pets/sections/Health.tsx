@@ -214,11 +214,12 @@ function HealthNoteEditor({ petId, petName, note, onClose }: { petId: ID; petNam
   const [notes, setNotes] = useState(note?.notes ?? '');
   const [tried, setTried] = useState(false);
   const titleError = title.trim() ? null : 'Give it a short title';
+  const dateError = date ? null : 'Pick a date';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (titleError || !date) return;
+    if (titleError || dateError) return;
     const input: PetHealthNoteInput = { title: title.trim(), type, date, notes: notes.trim() };
     act.mutate(() => (note ? petsApi.updateHealthNote(note.id, input) : petsApi.createHealthNote(petId, input)), { onSuccess: onClose });
   };
@@ -262,7 +263,7 @@ function HealthNoteEditor({ petId, petName, note, onClose }: { petId: ID; petNam
               ))}
             </Select>
           </Field>
-          <Field label="Date">
+          <Field label="Date" error={tried ? dateError : undefined}>
             <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>

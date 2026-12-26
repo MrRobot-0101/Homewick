@@ -4,7 +4,8 @@
  * interval as a belt-and-braces companion to realtime invalidation, and every
  * key starts with the Topic it depends on.
  */
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type {
   AgendaItem,
   BinCollection,
@@ -62,6 +63,16 @@ function asList<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+/**
+ * What a read that asks for a new range each day last brought. A board with no connection at midnight goes on showing
+ * the days it already has: the panels pick out today's from them.
+ */
+function useLastKnown<T>(q: UseQueryResult<T>): { data: T | undefined; isPending: boolean; isError: boolean } {
+  const last = useRef<T | undefined>(q.data);
+  if (q.data !== undefined) last.current = q.data;
+  return { data: last.current, isPending: q.isPending, isError: q.isError };
+}
+
 /* ───────── Settings ───────── */
 
 /** Same cache entry as `useSettings()`, but also says whether the first load has finished (so we don't flash panels). */
@@ -88,27 +99,27 @@ export function useDisplayEvents(today: IsoDate, enabled: boolean) {
   const from = today;
   const to = addDaysIso(today, 8);
   const path = `/api/events${qs({ from, to })}`;
-  return useQuery({
+  return useLastKnown(useQuery({
     queryKey: ['events', 'display', from, to],
     queryFn: async () => asList<EventOccurrence>(await api.get(path)),
     meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(2 * MIN),
-  });
+  }));
 }
 
 export function useDisplayHolidays(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 7);
-  return useQuery({
+  return useLastKnown(useQuery({
     queryKey: ['holidays', 'display', from, to],
     queryFn: async () => asList<Holiday>(await api.get(`/api/holidays${qs({ from, to })}`)),
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),
-  });
+  }));
 }
 
 /**
@@ -121,14 +132,14 @@ export function useDisplayAgenda(today: IsoDate, enabled: boolean) {
   const from = today;
   const to = addDaysIso(today, 7);
   const path = `/api/agenda${qs({ from, to })}`;
-  return useQuery({
+  return useLastKnown(useQuery({
     queryKey: ['agenda', 'display', from, to],
     queryFn: async () => asList<AgendaItem>(await api.get(path)),
     meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),
-  });
+  }));
 }
 
 /* ───────── Home ───────── */
@@ -153,14 +164,14 @@ export function useDisplayBins(enabled: boolean) {
   });
 }
 
-/** Tonight's meal. Null when the meals area has nothing to say (or is switched off). */
-export function useDisplayDinner(enabled: boolean) {
+/** Tonight's meal. Null when the meals area has nothing to say (or is switched off). Asked for afresh each day. */
+export function useDisplayDinner(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   return useQuery({
-    queryKey: ['meals', 'display', 'today'],
+    queryKey: ['meals', 'display', today],
     queryFn: async () => {
       const data = await api.get<MealsToday>('/api/meals/today');
-      return data && typeof data === 'object' ? data : null;
+      return data && typeof data === 'object' && data.date === today ? data : null;
     },
     enabled,
     ...poll(5 * MIN),
@@ -193,15 +204,15 @@ export function useDisplaySmartControls() {
 
 /* ───────── Pets ───────── */
 
-const PETS_KEY = ['pets', 'display', 'today'] as const;
+const petsKey = (day: IsoDate) => ['pets', 'display', day] as const;
 
-export function useDisplayPets(enabled: boolean) {
+export function useDisplayPets(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   return useQuery({
-    queryKey: PETS_KEY,
+    queryKey: petsKey(today),
     queryFn: async () => {
       const data = await api.get<PetsToday>('/api/pets/today');
-      return data && Array.isArray(data.feeds) && Array.isArray(data.walks) ? data : null;
+      return data && data.date === today && Array.isArray(data.feeds) && Array.isArray(data.walks) ? data : null;
     },
     enabled,
     ...poll(MIN),
@@ -216,8 +227,9 @@ export type PetTick =
  * "Fed" / "Walked" (or taking a tick back) straight from the wall, optimistically. These are the pets
  * area's own routes, which let a display tick these two things — and only for pets that let children.
  */
-export function usePetTick() {
+export function usePetTick(today: IsoDate) {
   const qc = useQueryClient();
+  const key = petsKey(today);
   return useMutation({
     mutationFn: async (v: PetTick): Promise<unknown> => {
       const who = v.memberId ? { memberId: v.memberId } : {};
@@ -227,10 +239,10 @@ export function usePetTick() {
       return v.walk.walk ? petsApi.undoWalked(v.walk.walk.id) : undefined;
     },
     onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: PETS_KEY });
-      const previous = qc.getQueryData<PetsToday | null>(PETS_KEY);
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<PetsToday | null>(key);
       const at = new Date().toISOString();
-      qc.setQueryData<PetsToday | null>(PETS_KEY, (old) => {
+      qc.setQueryData<PetsToday | null>(key, (old) => {
         if (!old) return old;
         if (v.kind === 'feed') {
           const feeds = old.feeds.map((f): PetFeed =>
@@ -254,7 +266,7 @@ export function usePetTick() {
       return { previous };
     },
     onError: (_err, _v, ctx) => {
-      if (ctx?.previous !== undefined) qc.setQueryData(PETS_KEY, ctx.previous);
+      if (ctx?.previous !== undefined) qc.setQueryData(key, ctx.previous);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['pets'] }),
   });
@@ -379,11 +391,11 @@ export function useDisplayNearby(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 14);
-  return useQuery({
+  return useLastKnown(useQuery({
     queryKey: ['discover', 'display', 'events', from, to],
     queryFn: async () => asList<NearbyEvent>(await api.get(`/api/discover/events${qs({ from, to })}`)),
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),
-  });
+  }));
 }

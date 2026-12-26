@@ -15,7 +15,7 @@ import { COOKIE, LEGACY_COOKIE } from '../core/auth.js';
 import { DEVICE_COOKIE, LEGACY_DEVICE_COOKIE } from '../core/trust.js';
 import { buildIcs } from '../modules/calendar/ics.js';
 import { buildFeed } from '../modules/discover/feeds/ics.js';
-import { createTestApp, type TestApp } from './helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from './helpers.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(repo, rel), 'utf8');
@@ -53,7 +53,7 @@ describe('calendar feeds use Homewick names', () => {
       memberIds: [t.admin.id],
     });
     expect(made.status).toBe(200);
-    const info = await t.api<{ icsUrl: string }>('GET', '/api/calendar/export');
+    const info = await t.api<{ icsUrl: string }>('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN });
     const res = await t.app.inject({ method: 'GET', url: new URL(info.body.icsUrl).pathname });
     expect(res.statusCode).toBe(200);
     const lines = unfold(res.body);

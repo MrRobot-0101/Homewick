@@ -81,8 +81,9 @@ export function normaliseRRule(input: string, startDate: IsoDate): string {
   if (options.until instanceof Date && Number.isNaN(options.until.getTime())) throw new Error('The repeat end date is not valid');
   let first: Date | null;
   try {
-    // Looked for with a limit first: some rules never land (30 February).
-    if (!hasAnyOccurrence(value, toUtc(startDate).getTime())) throw new Error('never lands');
+    // Looked for with a limit first: some rules never land (30 February). Without the time-of-day parts, which a
+    // chore never uses: they change which dates BYSETPOS picks.
+    if (!hasAnyOccurrence(ruleOf(partsOf(value)), toUtc(startDate).getTime())) throw new Error('never lands');
     // Building the rule surfaces any remaining nonsense (bad BYDAY values and the like).
     // Asking for the first day also keeps rules that can never match out of the
     // table, where they would make every schedule read scan to the end of time.

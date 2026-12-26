@@ -10,6 +10,7 @@
 import type { AssistantAction, EmberPickPlan, Plan, PlanEditResult, PlanOption } from '@homewick/shared';
 import { priceWords } from '../discover/planner/costs.js';
 import { dayShort } from '../discover/planner/engine.js';
+import { windowFrom } from '../discover/planner/intent.js';
 import { oneLine } from './format.js';
 import { ToolError, call, need, registerTools, type ToolDef } from './tools.js';
 
@@ -45,17 +46,44 @@ function safeLine(line: string, o: PlanOption): boolean {
   return true;
 }
 
+/**
+ * Step-free access asked for by someone's profile alone, not by anything said: the planner's words about it stay on the
+ * household server.
+ */
+function fromProfileOnly(p: Plan): boolean {
+  const needs = p.assumptions.find((a) => a.key === 'requirements');
+  const said = needs?.source === 'you' ? needs.said ?? needs.value : '';
+  return !!needs?.value.includes('step-free') && !said.includes('step-free');
+}
+const STEP_FREE = /step-free/i;
+
+/** How the planner ends the line naming a show at one of its stops (discover/planner/engine.ts). */
+const SHOW_LINE = ': check the time on the day';
+
+/**
+ * A "still to check" line the model may see: it names neither a stop kept from AI or kept as a surprise, nor a show
+ * at a stop unless that show's provider allows AI use.
+ */
+function safeCheck(line: string, o: PlanOption): boolean {
+  if (o.stops.some((s) => s.kind !== 'home' && (!s.details.aiAllowed || s.hidden) && line.includes(s.title))) return false;
+  return !line.endsWith(SHOW_LINE) || o.stops.some((s) => s.details.showAiAllowed === true && s.checks.includes(line));
+}
+
+/** The option's title is its main place's name: is that a stop still kept as a surprise? */
+const surpriseTitle = (o: PlanOption): boolean => o.stops.some((s) => s.hidden && s.title === o.title);
+
 /** What the model may see of one option: listing details only where the provider allows AI use. */
-export function forModel(o: PlanOption, people = 0) {
+export function forModel(o: PlanOption, people = 0, noStepFree = false) {
+  const tell = (line: string) => !noStepFree || !STEP_FREE.test(line);
   const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
   // A picks-only listing is named by its kind only; its own card (under the reply and in the plan) shows the rest.
   const title = (s: PlanOption['stops'][number]) =>
     s.hidden ? 'a mystery stop' : s.details.aiAllowed ? oneLine(s.title, 80) : `a ${s.category && /^[a-z-]{2,20}$/.test(s.category) ? `${s.category} ` : ''}listing from local listings (its card shows the details)`;
   return {
     option: o.id,
-    title: restricted && !o.stops[0]?.details.aiAllowed ? 'A plan built round local listings' : oneLine(o.title, 80),
-    // A reason built from what the people going like stays on the household server.
-    ...(o.reasonFromTaste ? {} : { why: oneLine(o.reason, 160) }),
+    title: restricted ? 'A plan built round local listings' : surpriseTitle(o) ? 'A mystery day out' : oneLine(o.title, 80),
+    // A reason built from what the people going like stays on the household server (and one not marked either way).
+    ...(o.reasonFromTaste === false ? { why: oneLine(o.reason, 160) } : {}),
     leave: o.leaveAt,
     home: o.returnAt,
     stops: o.stops.filter((s) => s.kind !== 'home').map((s) => `${s.start}–${s.end} ${title(s)}${s.travelFromPrevious ? ` (about ${s.travelFromPrevious.minutes} min ${s.travelFromPrevious.basis === 'estimate' ? 'estimated ' : ''}travel)` : ''}`),
@@ -63,8 +91,8 @@ export function forModel(o: PlanOption, people = 0) {
     total: priceWords(o.money, people, o.stops.filter((s) => !s.details.aiAllowed).map((s) => s.title)).text,
     unknownCosts: o.money.unknown.length,
     withinBudget: o.money.withinBudget,
-    stillToCheck: o.checks.filter((c) => o.stops.every((s) => s.details.aiAllowed || !c.includes(s.title))).slice(0, 3),
-    uncertain: o.uncertainty.filter((u) => safeLine(u, o)).slice(0, 3),
+    stillToCheck: o.checks.filter((c) => tell(c) && safeCheck(c, o)).slice(0, 3),
+    uncertain: o.uncertainty.filter((u) => tell(u) && safeLine(u, o)).slice(0, 3),
   };
 }
 
@@ -93,7 +121,8 @@ export function planPick(p: Plan, o: PlanOption): AssistantAction {
     const sum = lines.reduce((a, l) => a + (l.amountMinor ?? 0), 0);
     return `${pounds(sum)}${lines.some((l) => l.status === 'estimate') ? ' (estimate)' : ''}`;
   };
-  const named = o.stops[0]?.details.aiAllowed !== false && !o.stops[0]?.hidden;
+  const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
+  const named = !restricted && !surpriseTitle(o);
   const plan: EmberPickPlan = {
     planId: p.id,
     optionId: o.id,
@@ -118,21 +147,38 @@ export function planPick(p: Plan, o: PlanOption): AssistantAction {
         hoursNote: s.hidden ? null : oneLine(s.details.hoursNote, 120) || null,
       })),
   };
-  return { kind: 'pick', label: named ? `Plan: ${oneLine(o.title, 80)}` : 'Plan with a local listing', url: `/discover/plan/${encodeURIComponent(p.id)}`, pick: { type: 'plan', plan, why: null } };
+  return { kind: 'pick', label: named ? `Plan: ${oneLine(o.title, 80)}` : restricted ? 'Plan with a local listing' : 'Plan: a mystery day out', url: `/discover/plan/${encodeURIComponent(p.id)}`, pick: { type: 'plan', plan, why: null } };
+}
+
+/** The times the model was told, with the other end filled in as the planner's own text reader would. */
+function toldWindow(input: Record<string, unknown>): { start: string; end: string } {
+  const minutes = (v: unknown): number | null => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(typeof v === 'string' ? v : '');
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const words = typeof input.words === 'string' ? input.words : '';
+  const modes = Array.isArray(input.modes) ? input.modes : [];
+  const dateNight = modes.includes('date-night') || /\bdate night\b/i.test(words);
+  const evening = dateNight || modes.includes('something-tonight') || /\b(?:tonight|evening)\b/i.test(words);
+  const filled = windowFrom(minutes(input.start), minutes(input.end), { evening, dateNight });
+  // A time that cannot be read is passed on as it is, for the planner to turn down.
+  return { start: (input.start as string | undefined) ?? hhmm(filled.start), end: (input.end as string | undefined) ?? hhmm(filled.end) };
 }
 
 function summary(p: Plan, members: { id: string; role: string }[]) {
+  const noStepFree = fromProfileOnly(p);
   return {
     plan: p.id,
     going: goingWords(p, members),
     // Only what the person said or the calendar showed: values taken from their profile or settings stay home.
-    assumptions: p.assumptions.filter((a) => a.source === 'you' || a.source === 'calendar').map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
+    assumptions: p.assumptions.filter((a) => a.source === 'you' || a.source === 'calendar').map((a) => `${a.label}: ${a.said ?? a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
     questions: p.questions.map((q) => q.question),
     // The day, in the app's words, and why if it was not chosen: the reply must say which day it planned.
     day: dayShort(p.request.date),
     ...(p.assumptions.find((a) => a.key === 'date' && a.source === 'default') ? { dayAssumed: (p.assumptions.find((a) => a.key === 'date')!.value.match(/\(assumed[^)]*\)/)?.[0] ?? '(assumed)').replace(/[()]/g, '') } : {}),
-    options: p.options.map((o) => forModel(o, headCount(p))),
-    ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => (f.kind === 'at-home' ? `${f.title} (at home)` : 'a lead from local listings (shown in the app)')) } : {}),
+    options: p.options.map((o) => forModel(o, headCount(p), noStepFree)),
+    ...(p.noFit ? { nothingFits: noStepFree ? p.noFit.reason.replace(', step-free', '') : p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => (f.kind === 'at-home' ? `${f.title} (at home)` : 'a lead from local listings (shown in the app)')) } : {}),
     note: 'Each option is shown as a card under your reply with these times, stops and totals. Use only these figures: the only £ amounts you may mention are these totals and a budget the person gave. Refer to a listing stop only as "the listing on the card" with its time; never describe it. Nothing is booked. The family reviews and adds it to the calendar in the app.',
   };
 }
@@ -169,7 +215,7 @@ export const PLANNER_TOOLS: ToolDef[] = [
       await allowed(ctx);
       const request: Record<string, unknown> = {};
       if (input.date) request.date = input.date;
-      if (input.start || input.end) request.window = { start: (input.start as string) ?? '09:30', end: (input.end as string) ?? '18:00' };
+      if (input.start || input.end) request.window = toldWindow(input);
       if (input.adults !== undefined || input.children !== undefined) {
         // The person asking goes; the rest are guests the planner prices as adults or children.
         request.memberIds = ctx.memberId ? [ctx.memberId] : [];
@@ -215,11 +261,14 @@ export const PLANNER_TOOLS: ToolDef[] = [
       if (input.option && !current.options.some((o) => o.id === input.option)) throw new ToolError('That option is not part of this plan.');
       const r = need(await call<PlanEditResult>(ctx, 'POST', `/api/discover/plans/${encodeURIComponent(input.plan)}/edit`, { body: { kind: input.change, version: current.version, optionId: input.option ?? current.chosenOptionId ?? undefined } }), 'change');
       const chosen = r.plan.options.find((o) => o.id === (input.option ?? r.plan.chosenOptionId)) ?? r.plan.options[0];
-      // The planner's message names stops; when any listing in the plan is kept from AI, the model gets a plain one.
-      const hidden = restrictedTitles([...current.options, ...r.plan.options]);
-      const result = hidden.some((t) => t && r.message.includes(t)) ? (r.changed ? 'The plan was changed.' : 'Nothing valid fits, so the plan is unchanged.') : oneLine(r.message, 240);
+      // The planner's message names stops, and on a rainy day another place to try; when it names one kept from AI, the model gets a plain one.
+      const rainy = current.options.flatMap((o) => (o.rainyAlternative && o.rainyAlternative.aiAllowed !== true ? [o.rainyAlternative.title] : []));
+      const hidden = [...restrictedTitles([...current.options, ...r.plan.options]), ...rainy];
+      const noStepFree = fromProfileOnly(r.plan);
+      const plain = hidden.some((t) => t && r.message.includes(t)) || (noStepFree && STEP_FREE.test(r.message));
+      const result = plain ? (r.changed ? 'The plan was changed.' : 'Nothing valid fits, so the plan is unchanged.') : oneLine(r.message, 240);
       return {
-        data: { changed: r.changed, result, plan: chosen ? forModel(chosen) : null },
+        data: { changed: r.changed, result, plan: chosen ? forModel(chosen, 0, noStepFree) : null },
         actions: [{ kind: 'link' as const, label: 'Open the plan', url: `/discover/plan/${encodeURIComponent(input.plan)}` }],
       };
     },

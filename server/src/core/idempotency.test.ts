@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { REPLAYED_HEADER, REQUEST_ID_KEEP_DAYS, type Chore, type List, type ListItem, type ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
-import { pruneRequestLog } from './idempotency.js';
+import { KEEP_PER_OWNER, pruneRequestLog } from './idempotency.js';
 import { localDate } from './util.js';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -138,6 +138,24 @@ describe('request ids', () => {
     expect((await send('PATCH', url, { done: true }, { id: ID_A, cookie })).status).toBe(200);
     expect((await send('PATCH', url, { done: true }, { id: ID_A, cookie })).replayed).toBe(true);
     expect((await send('PATCH', url, { done: true }, { id: ID_A })).status).toBe(422);
+  });
+
+  it('keeps only one person’s newest answers, and none for an address longer than the app sends', async () => {
+    const list = (await t.api<List>('POST', '/api/lists', { name: 'Shopping', type: 'shopping' })).body;
+    const url = `/api/lists/${list.id}/items`;
+    const put = t.app.db.prepare("INSERT INTO request_log (id, who, method, url, status, created_at) VALUES (?, ?, 'POST', ?, 200, ?)");
+    for (let i = 0; i < KEEP_PER_OWNER + 50; i++) put.run(`old-${String(i).padStart(16, '0')}`, t.admin.id, url, new Date().toISOString());
+    put.run('someone-else-0000000', 'another-member', url, new Date().toISOString());
+    const send = (path: string, id: string) => t.app.inject({ method: 'POST', url: path, headers: { cookie: t.cookie, 'x-homewick-request-id': id }, payload: { text: 'Milk' } });
+    const count = (who: string) => (t.app.db.prepare('SELECT COUNT(*) AS n FROM request_log WHERE who = ?').get(who) as { n: number }).n;
+
+    expect((await send(url, ID_A)).statusCode).toBe(200);
+    expect(count(t.admin.id)).toBe(KEEP_PER_OWNER);
+    expect(t.app.db.prepare('SELECT 1 FROM request_log WHERE id = ?').get(ID_A)).toBeTruthy();
+    expect(count('another-member')).toBe(1);
+
+    expect((await send(`${url}?x=${'y'.repeat(600)}`, ID_B)).statusCode).toBe(200);
+    expect(t.app.db.prepare('SELECT 1 FROM request_log WHERE id = ?').get(ID_B)).toBeUndefined();
   });
 
   it(`forgets ids after ${REQUEST_ID_KEEP_DAYS} days`, async () => {

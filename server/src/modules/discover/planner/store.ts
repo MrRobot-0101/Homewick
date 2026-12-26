@@ -235,7 +235,9 @@ export function plannerStore(db: Database.Database) {
     setting: db.prepare('SELECT value FROM planner_settings WHERE key = ?'),
     putSetting: db.prepare('INSERT INTO planner_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
     plan: db.prepare('SELECT * FROM planner_plans WHERE id = ?'),
-    plans: db.prepare('SELECT * FROM planner_plans ORDER BY updated_at DESC LIMIT 200'),
+    // The limit counts only this person's plans and those shared with them, so other people's never crowd them out.
+    plansFor: db.prepare(`SELECT * FROM planner_plans WHERE owner_id = @member OR EXISTS (SELECT 1 FROM json_each(planner_plans.shared_with) WHERE value = @member)
+      ORDER BY updated_at DESC LIMIT 200`),
     insertPlan: db.prepare(`INSERT INTO planner_plans (id, owner_id, status, title, plan_date, version, request, body, shared_with, private, event_id, confirmed_version, confirmed_option, created_at, updated_at)
       VALUES (@id, @owner_id, @status, @title, @plan_date, @version, @request, @body, @shared_with, @private, @event_id, @confirmed_version, @confirmed_option, @created_at, @updated_at)`),
     updatePlan: db.prepare(`UPDATE planner_plans SET status = @status, title = @title, plan_date = @plan_date, version = @version, request = @request, body = @body,
@@ -243,7 +245,9 @@ export function plannerStore(db: Database.Database) {
       WHERE id = @id AND version = @expected`),
     deletePlan: db.prepare('DELETE FROM planner_plans WHERE id = ?'),
     history: db.prepare('INSERT OR REPLACE INTO planner_plan_history (plan_id, version, request, body, created_at) VALUES (?, ?, ?, ?, ?)'),
-    lastHistory: db.prepare('SELECT * FROM planner_plan_history WHERE plan_id = ? AND version < ? ORDER BY version DESC LIMIT 1'),
+    /** The newest older version whose request or content differs from the one given. */
+    atVersion: db.prepare('SELECT request, body FROM planner_plan_history WHERE plan_id = ? AND version = ?'),
+    lastChange: db.prepare('SELECT * FROM planner_plan_history WHERE plan_id = ? AND version < ? AND (request <> ? OR body <> ?) ORDER BY version DESC LIMIT 1'),
     trimHistory: db.prepare('DELETE FROM planner_plan_history WHERE plan_id = ? AND version <= ?'),
     votes: db.prepare('SELECT member_id, option_id, vote FROM planner_votes WHERE plan_id = ?'),
     vote: db.prepare(`INSERT INTO planner_votes (plan_id, member_id, option_id, vote, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -301,8 +305,8 @@ export function plannerStore(db: Database.Database) {
     plan(id: ID): PlanRow | undefined {
       return q.plan.get(id) as PlanRow | undefined;
     },
-    plans(): PlanRow[] {
-      return q.plans.all() as PlanRow[];
+    plansFor(memberId: ID): PlanRow[] {
+      return q.plansFor.all({ member: memberId }) as PlanRow[];
     },
     request(row: PlanRow): PlanRequest {
       return JSON.parse(row.request) as PlanRequest;

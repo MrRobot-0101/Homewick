@@ -15,7 +15,7 @@ import type {
 import { addDays, localDate, localParts, weekday } from '../../core/util.js';
 import { CATALOGUE, UK_GETAWAYS, type Getaway, type IdeaTemplate } from './catalogue.js';
 import type { DayInfo } from './days.js';
-import { formatMoney, hash, normaliseKey, plusEncode, truncate } from './text.js';
+import { encodePart, formatMoney, hash, normaliseKey, plusEncode, truncate } from './text.js';
 import { haversineKm } from './ticketmaster.js';
 
 /**
@@ -771,7 +771,7 @@ function stayLinks(region: string, weekend: Weekend | null): { label: string; ur
     },
     {
       label: `${region} on Airbnb`,
-      url: `https://www.airbnb.co.uk/s/${encodeURIComponent(region)}/homes?${weekend ? `checkin=${weekend.checkin}&checkout=${weekend.checkout}&` : ''}adults=2`,
+      url: `https://www.airbnb.co.uk/s/${encodePart(region)}/homes?${weekend ? `checkin=${weekend.checkin}&checkout=${weekend.checkout}&` : ''}adults=2`,
     },
   ];
 }
@@ -864,6 +864,11 @@ function nightAwayCandidates(ctx: Ctx, weekends: Weekend[]): Candidate[] {
 
 /* ─────────────────────────────── Nearby events ─────────────────────────── */
 
+/* The ids of the suggestions made from what is on, and who each listed event is for. */
+export const eventSuggestionId = (ev: Pick<NearbyEvent, 'title' | 'venue'>): string => `event-${hash(`${normaliseKey(ev.title)}|${normaliseKey(ev.venue)}`, 14)}`;
+export const dealSuggestionId = (deal: Pick<Deal, 'id'>): string => `offer-${deal.id.replace(/^deal-/, '')}`;
+export const eventAudience = (ev: Pick<NearbyEvent, 'category'>): SuggestionAudience => (CATEGORY_INFO[ev.category] ?? CATEGORY_INFO.other).audience;
+
 const CATEGORY_INFO: Record<NearbyEventCategory, { label: string; icon: string; base: number; keywords: string[]; audience: SuggestionAudience }> = {
   musical: { label: 'Musical', icon: '🎭', base: 70, keywords: ['musicals', 'theatre', 'shows', 'west end', 'singing'], audience: 'anyone' },
   theatre: { label: 'Theatre', icon: '🎭', base: 64, keywords: ['theatre', 'plays', 'drama', 'shows', 'culture'], audience: 'anyone' },
@@ -882,7 +887,7 @@ function eventCandidates(ctx: Ctx): Candidate[] {
     const info = CATEGORY_INFO[ev.category] ?? CATEGORY_INFO.other;
     const audience: SuggestionAudience = info.audience;
     if (!audienceMatches(audience, ctx.input.audience)) continue;
-    const id = `event-${hash(`${normaliseKey(ev.title)}|${normaliseKey(ev.venue)}`, 14)}`;
+    const id = eventSuggestionId(ev);
     if (ctx.input.dismissed.has(id)) continue;
 
     const day = ctx.dayByDate.get(ev.date);
@@ -985,7 +990,7 @@ function dealCandidates(ctx: Ctx, weekends: Weekend[], attached: ReadonlySet<str
     const info = DEAL_INFO[deal.kind] ?? DEAL_INFO.other;
     const audience: SuggestionAudience = deal.kind === 'day-out' && !ctx.hasKids ? 'anyone' : info.audience;
     if (!audienceMatches(audience, ctx.input.audience)) continue;
-    const id = `offer-${deal.id.replace(/^deal-/, '')}`;
+    const id = dealSuggestionId(deal);
     if (ctx.input.dismissed.has(id)) continue;
     if (attached.has(deal.id)) continue; // already carried by a night-away suggestion
     const { score, interest } = scoreDeal(deal, ctx);

@@ -10,6 +10,7 @@ import { houseApi, useAct, useChecklist, useSummary } from './api';
 import { inDays, money, pounds, shortDate, timeLeft } from './format';
 import { MovingCard } from './MovingPage';
 import { HousePage, IconTile, LoadError, Progress, Stat, type Tone } from './parts';
+import { isRefusal } from '../../lib/api';
 
 const SEVERITY_TONE: Record<HouseAttentionItem['severity'], Tone> = { overdue: 'danger', soon: 'warning', info: 'info' };
 
@@ -231,7 +232,7 @@ export function OverviewPage() {
     <HousePage title="Our home">
       {query.isPending ? (
         <LoadingBlock label="Loading your home…" />
-      ) : query.isError || !s ? (
+      ) : !s || isRefusal(query.error) ? (
         <LoadError what="your home" error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>

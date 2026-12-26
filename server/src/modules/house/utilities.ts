@@ -149,9 +149,29 @@ const GAS_KWH_PER_100FT3 = 31.77;
 /** What the usage maths needs from a reading; everything else is carried through. */
 type RawReading = Pick<HouseReading, 'id' | 'date' | 'value'> & Partial<Omit<HouseReading, 'usage' | 'days' | 'perDay'>>;
 
-/** "YYYY-MM-DD HH:mm": readings sort by when they were read, then by when they were saved. */
+/**
+ * "YYYY-MM-DD HH:mm": readings sort by when they were read, then by when they were saved. A correction that
+ * keeps the day and time keeps the place of the reading it corrects (`sortAt`).
+ */
 const whenOf = (r: RawReading): string => `${r.date} ${r.time ?? '12:00'}`;
-const byWhen = (a: RawReading, b: RawReading): number => whenOf(a).localeCompare(whenOf(b)) || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id);
+const placeOf = (r: RawReading): string => r.sortAt ?? r.createdAt ?? '';
+const byWhen = (a: RawReading, b: RawReading): number => whenOf(a).localeCompare(whenOf(b)) || placeOf(a).localeCompare(placeOf(b)) || a.id.localeCompare(b.id);
+
+/** Give each correction the place of the first reading it stands for. Takes all of a meter's readings, corrected ones too. */
+export function inPlace(readings: RawReading[]): RawReading[] {
+  const byId = new Map(readings.map((r) => [r.id, r]));
+  return readings.map((r) => {
+    let first = r;
+    const seen = new Set([r.id]);
+    for (;;) {
+      const prev = first.corrects ? byId.get(first.corrects) : undefined;
+      if (!prev || seen.has(prev.id) || whenOf(prev) !== whenOf(r)) break;
+      seen.add(prev.id);
+      first = prev;
+    }
+    return first === r ? r : { ...r, sortAt: first.createdAt };
+  });
+}
 
 /** Minutes between two household-local times (ignores the hour the clocks go back or forward: fine for "a few minutes"). */
 export function minutesBetween(a: { date: IsoDate; time: string }, b: { date: IsoDate; time: string }): number {
@@ -416,7 +436,7 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
 
   function toMeter(r: MeterRow, readingRows: ReadingRow[], today: IsoDate): HouseMeter {
     const kind = (METER_KINDS as readonly string[]).includes(r.kind) ? (r.kind as HouseMeterKind) : 'electricity';
-    const raw = readingRows.map(toRaw);
+    const raw = inPlace(readingRows.map(toRaw));
     const readings = withUsage(raw.filter((x) => !x.correctedAt));
     const corrected = withUsage(raw.filter((x) => x.correctedAt)).map((x) => ({ ...x, usage: null, days: null, perDay: null }));
     const average = averagePerDay(readings);
@@ -592,7 +612,7 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
 
     // Check and save in one go, so two people saving the same reading at once end up with one.
     const result = db.transaction((): { duplicate: true } | { duplicate: false; id: string; corrected: RawReading | null } => {
-      const standing = readingsOf(m.id).map(toRaw).filter((r) => !r.correctedAt).sort(byWhen);
+      const standing = inPlace(readingsOf(m.id).map(toRaw)).filter((r) => !r.correctedAt).sort(byWhen);
       let target: RawReading | null = null;
       if (kind === 'correction') {
         target = input.corrects ? (standing.find((r) => r.id === input.corrects) ?? null) : (standing[standing.length - 1] ?? null);
@@ -601,7 +621,7 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
       }
       // A correction takes the place of the reading it corrects, unless a different day or time is given.
       const date = input.date ?? target?.date ?? today;
-      const time = input.time ?? (input.date === undefined && target ? (target.time ?? '12:00') : date === today ? now : '12:00');
+      const time = input.time ?? (target && date === target.date ? (target.time ?? '12:00') : date === today ? now : '12:00');
       if (date > today) throw badRequest('date: a reading cannot be dated in the future');
       if (date === today && time > now && minutesBetween({ date, time }, { date, time: now }) > 5) throw badRequest('time: a reading cannot be in the future');
 

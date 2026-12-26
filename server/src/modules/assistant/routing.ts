@@ -28,10 +28,11 @@ export function route(providers: ProviderService, config: EmberConfig, message: 
   const { economy, advanced, fallbacks, mode } = config.routing;
   let tier: 'economy' | 'advanced' = mode === 'advanced' ? 'advanced' : mode === 'economy' ? 'economy' : wantsAdvanced(message) ? 'advanced' : 'economy';
   let primary: EmberModelRef | null = tier === 'advanced' ? advanced : economy;
-  // Only one tier set up (or usable here): use it rather than fail.
+  // Only one tier set up (or usable here): use it rather than fail. Never a cloud model in place of a local one.
   if (!providers.usable(primary, allowCloud)) {
     const other = tier === 'advanced' ? economy : advanced;
-    if (providers.usable(other, allowCloud)) {
+    const call = providers.usable(other, allowCloud);
+    if (call && (call.row.location === 'local' || !providers.isLocal(primary))) {
       primary = other;
       tier = tier === 'advanced' ? 'economy' : 'advanced';
     }

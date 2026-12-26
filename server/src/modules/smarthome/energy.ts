@@ -161,13 +161,13 @@ export function solarSummary(f: Flows): string {
 /* ───────────── Sparkline ───────────── */
 
 /** Average samples into fixed buckets so the line has a steady number of points. */
-export function bucketSamples(samples: { ts: number; value: number }[], bucketMs: number): SmartSparkPoint[] {
+export function bucketSamples(samples: { ts: number; value: number }[], bucketMs: number, places = 0): SmartSparkPoint[] {
   const out: SmartSparkPoint[] = [];
   let bucket = -1;
   let sum = 0;
   let n = 0;
   const flush = () => {
-    if (n) out.push({ t: new Date(bucket * bucketMs).toISOString(), w: Math.round(sum / n) });
+    if (n) out.push({ t: new Date(bucket * bucketMs).toISOString(), w: roundTo(sum / n, places) });
   };
   for (const s of samples) {
     const b = Math.floor(s.ts / bucketMs);

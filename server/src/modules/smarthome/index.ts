@@ -353,10 +353,21 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     return { added };
   });
 
-  /** Throw the set-up away and propose a fresh one. */
-  app.post('/api/smarthome/setup/reset', { config: { admin: true } }, async () => {
+  /** Throw the set-up away and propose a fresh one. It deletes what was chosen, so it takes the admin's PIN. */
+  app.post('/api/smarthome/setup/reset', { config: { admin: true } }, async (req) => {
     if (!rt.client?.connected) throw httpError(503, 'unreachable', 'Home Assistant is not answering at the moment — try again shortly');
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    app.homewickAuth.confirmParent(req, body.parentPin);
     store.wipeSetup();
+    app.services.activity?.record({
+      module: 'admin',
+      action: 'home-assistant-setup-reset',
+      recordType: 'integration',
+      recordId: null,
+      summary: 'Deleted the Home Assistant set-up and started it again',
+      actor: req,
+      adminOnly: true,
+    });
     const added = rt.sync();
     rt.publishNow();
     return { added };
@@ -560,7 +571,9 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     const samples = store.samples(series, now - hours * 3_600_000);
     const bucket = Math.max(5 * 60_000, Math.ceil((hours * 3_600_000) / 300 / 60_000) * 60_000);
     const unit = thing.kind === 'temperature' || thing.kind === 'heating' ? (rt.client?.config?.temperatureUnit ?? '°C') : (HISTORY_UNIT[thing.kind] ?? '');
-    return { id: thing.id, name: thing.name, unit, keptHours: kept, points: (samples.length > 300 ? bucketSamples(samples, bucket) : samples.map((x) => ({ t: new Date(x.ts).toISOString(), w: x.value }))).map((p) => ({ t: p.t, v: p.w })) };
+    // Watts are whole numbers; a temperature or a kWh reading keeps its decimals when averaged.
+    const places = series === 'power' || series === 'solar' || thing.kind === 'power' ? 0 : thing.kind === 'energy' || thing.kind === 'gas' ? 3 : 2;
+    return { id: thing.id, name: thing.name, unit, keptHours: kept, points: (samples.length > 300 ? bucketSamples(samples, bucket, places) : samples.map((x) => ({ t: new Date(x.ts).toISOString(), w: x.value }))).map((p) => ({ t: p.t, v: p.w })) };
   });
 
   /* ───────────── Appliances (admin) ───────────── */

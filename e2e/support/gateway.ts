@@ -15,7 +15,8 @@ export interface Gateway {
   /**
    * Serve the service worker as a newer version of Homewick would: with different contents. `gone` are files that only
    * the old version had: they are answered 404 until the app has asked about one (HEAD) and the browser has then fetched
-   * the new worker. Browsers also look for a new worker by themselves, at moments a test cannot choose.
+   * the new worker. Browsers also look for a new worker by themselves, at moments a test cannot choose: until the app
+   * has asked, they get the old one, as a new one could not install without the files it names.
    * `takesOverAfterMs`: how long the new worker waits when the page asks it to take over, as on a slow device.
    * `failsFirst`: the first request for the new worker gets no useful answer.
    */
@@ -47,7 +48,7 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
       askedAbout ||= req.method === 'HEAD';
       return void res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not_found"}');
     }
-    const newer = req.url === '/sw.js' && workerNote !== '';
+    const newer = req.url === '/sw.js' && workerNote !== '' && (!gone || askedAbout);
     if (newer && askedAbout && refuseWorker) {
       refuseWorker = false;
       return void res.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');

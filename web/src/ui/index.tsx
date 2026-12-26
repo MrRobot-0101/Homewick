@@ -153,6 +153,26 @@ export function LoadingBlock({ label = 'Loading…' }: { label?: string }) {
 
 /* ───────── Modal (bottom sheet on phones, dialog on larger screens) ───────── */
 
+let scrollLocks = 0;
+let overflowBefore = '';
+
+/**
+ * Stop the page behind from scrolling while something covers it. Returns the release. Counted, so that things closing
+ * in any order (a question over an editor, both at once) leave the page as it was before the first one opened.
+ */
+export function lockScroll(): () => void {
+  if (scrollLocks++ === 0) {
+    overflowBefore = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--scrollLocks === 0) document.body.style.overflow = overflowBefore;
+  };
+}
+
 export function Modal({ open, onClose, title, children, footer, size = 'md' }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -199,12 +219,11 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
       }
     };
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      unlock();
       // Hand focus back to whatever opened the dialog. A dialog opened by a link from another page (Today's
       // "Add event") has no opener left: start from the page's own content rather than the top of the menus.
       if (opener && opener !== document.body && document.contains(opener)) opener.focus({ preventScroll: true });

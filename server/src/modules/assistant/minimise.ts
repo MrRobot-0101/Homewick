@@ -71,5 +71,11 @@ export const dietaryPartlyShared = (names: string[]): string =>
 const HEALTH_WORDS =
   /allerg|intoleran|coeliac|celiac|anaphyla|epipen|diabet|vegan|vegetarian|pescatarian|halal|kosher|gluten|lactose|dairy[- ]free|nut[- ]free|fodmap|ibs\b|reflux|medical|doctor|diet\b|pregnan|eczema|hives|rash|sick|ill\b|migraine|asthma/i;
 
-/** A dislike such as "mushrooms" may be shared; one that reads like a health note ("gluten, coeliac") may not. */
-export const plainDislike = (text: string): boolean => !HEALTH_WORDS.test(text);
+/** A line that says nothing about anyone's health, belief or body. */
+export const plainLine = (text: string): boolean => !HEALTH_WORDS.test(text);
+
+/** Foods that are usually written down because of an allergy. */
+const ALLERGY_FOODS = /\b(?:(?:pea)?nuts?|shellfish|sesame)\b/i;
+
+/** A dislike such as "mushrooms" may be shared; one that reads like a health note ("gluten, coeliac", "no nuts") may not. */
+export const plainDislike = (text: string): boolean => plainLine(text) && !ALLERGY_FOODS.test(text);

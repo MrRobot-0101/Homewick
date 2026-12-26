@@ -3,7 +3,7 @@ import { Pencil, Plus, Trash2, UserPlus, UserRound } from 'lucide-react';
 import type { Guest } from '@homewick/shared';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../lib/api';
+import { api, readFailed } from '../../lib/api';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Panel } from '../settings/components';
 import { useGuestMutations } from './data';
@@ -41,8 +41,8 @@ export function GuestsSection() {
         <Panel>
           {query.isLoading ? (
             <LoadingBlock />
-          ) : query.isError ? (
-            <ErrorNote message={query.error.message} onRetry={() => query.refetch()} />
+          ) : readFailed(query) ? (
+            <ErrorNote message={query.error?.message} onRetry={() => query.refetch()} />
           ) : guests.length === 0 ? (
             <EmptyState
               icon={<UserPlus size={40} />}

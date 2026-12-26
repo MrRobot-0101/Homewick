@@ -69,7 +69,10 @@ export function standInPage() {
     const node = made.filter((n) => n.tagName === tag.toUpperCase()).at(-1)!;
     return node[Object.keys(node).find((k) => k.startsWith('__reactProps'))!] as P;
   };
-  return { window, document, saved, propsOf, container: () => element('div') as unknown as Element };
+  /** The same for every element of this kind React has made, oldest first. */
+  const allPropsOf = <P>(tag: string): P[] =>
+    made.filter((n) => n.tagName === tag.toUpperCase()).map((n) => n[Object.keys(n).find((k) => k.startsWith('__reactProps'))!] as P);
+  return { window, document, saved, propsOf, allPropsOf, container: () => element('div') as unknown as Element };
 }
 
 /** Let React and its timers run until `done()` is true (or give up after two seconds). */

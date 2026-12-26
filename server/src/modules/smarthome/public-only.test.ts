@@ -72,6 +72,25 @@ describe('Home Assistant on Homewick Cloud', () => {
     expect((sent.mock.calls[0][1] as { headers: Record<string, string> }).headers.authorization).toBe('Bearer x');
   });
 
+  it('refuses a local name as it is written, also where a proxy would be the one to look it up', async () => {
+    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
+    vi.stubEnv('HTTPS_PROXY', 'http://proxy.example:3128');
+    dns.lookup.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ENOTFOUND' }));
+    const sent = vi.fn();
+    setOutboundTransport(async (...args) => {
+      sent(...args);
+      return new Response('{}');
+    });
+    try {
+      for (const url of ['https://nas.lan/api/', 'https://homeassistant:8123/api/', 'https://db.internal/api/', 'https://10.0.0.5/api/']) {
+        await expect(publicOnlyFetch(url, { headers: { Authorization: 'Bearer x' } }), url).rejects.toThrow(/public address/);
+      }
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('only uses https: an address typed without it gets https, and http is refused before any request', async () => {
     (t.app.config as { cloud: unknown }).cloud = CLOUD;
     const sent = vi.fn();

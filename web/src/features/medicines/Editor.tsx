@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { ID, Medicine, MedicineInput, MedicineSchedule } from '@homewick/shared';
 import { Button, Field, IconButton, Modal, Select, Switch, TextArea, TextInput, confirmDialog } from '../../ui';
-import { numberFrom, todayIso } from '../pets/format';
+import { changedOnly, numberFrom, todayIso } from '../pets/format';
 import { medicinesApi, useMedicinesAction } from './api';
 
 const SCHEDULES: { value: MedicineSchedule; label: string }[] = [
@@ -63,14 +63,8 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
     low: lowStockAt.trim() && !whole(lowN, 0, 100000) ? 'A whole number' : null,
   };
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setTried(true);
-    if (Object.values(errors).some(Boolean)) {
-      if (errors.stock || errors.low) setMore(true);
-      return;
-    }
-    const input: MedicineInput = {
+  /** The form as it stands. */
+  const read = (): MedicineInput => ({
       name: name.trim(),
       strength: strength.trim(),
       dose: dose.trim(),
@@ -86,8 +80,18 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
       stock: stock.trim() ? stockN : null,
       lowStockAt: lowStockAt.trim() ? lowN : null,
       active,
-    };
-    act.mutate(() => (med ? medicinesApi.update(med.id, input) : medicinesApi.create(memberId, input)), { onSuccess: onClose });
+  });
+  const [opened] = useState(read);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (Object.values(errors).some(Boolean)) {
+      if (errors.stock || errors.low) setMore(true);
+      return;
+    }
+    const input = read();
+    act.mutate(() => (med ? medicinesApi.update(med.id, changedOnly(input, opened)) : medicinesApi.create(memberId, input)), { onSuccess: onClose });
   };
 
   const remove = async () => {

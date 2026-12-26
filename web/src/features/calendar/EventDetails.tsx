@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, PoundSterling, Repeat, Rss, Tag, TrainFront, Trash2, UserRound, Users } from 'lucide-react';
-import { mayDeleteEvent, type TravelMode } from '@homewick/shared';
+import { mayDeleteEvent, type EventPlace, type TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal, toastError } from '../../ui';
@@ -15,7 +15,7 @@ import { poundsShort, toPence } from '../costs/split';
 import { useGuestMap } from '../guests/data';
 import { useMapStatus } from '../places/data';
 import { LazyPlaceMap } from '../places/LazyPlaceMap';
-import { directionsLinks } from '../places/links';
+import { directionsLinks, locationFor } from '../places/links';
 import { isTempId, useEventMutations, useFeedName, useTravelEstimate, type Scope } from './data';
 import { describeWhen, joinList, parseDay, relativeDay, type Occ, type TimeFormatter } from './dates';
 import { reminderLabel } from './editorModel';
@@ -69,10 +69,69 @@ export function AlbumRow({ albumId, onOpen }: { albumId: string; onOpen: (path: 
   );
 }
 
+/**
+ * Where it is. The words can change after a spot was picked on the map (typed over, or changed in Google Calendar):
+ * they then lead, and the spot is shown as the one saved earlier.
+ */
+export function WhereRow({ location, place, mapStatus, children }: { location: string; place: EventPlace | null; mapStatus: ReturnType<typeof useMapStatus>; children?: ReactNode }) {
+  const same = (a: string) => a.trim().toLowerCase() === location.trim().toLowerCase();
+  const words = location.trim() && !(place && (same(locationFor(place)) || same(place.name) || same(place.address))) ? location : null;
+  return (
+    <DetailRow icon={<MapPin size={20} />} label="Where">
+      {words && (
+        <p className={place ? 'cal-detail__strong' : undefined}>
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(words)}`} target="_blank" rel="noopener noreferrer">
+            {words}
+          </a>
+        </p>
+      )}
+      {place && (
+        <>
+          {words ? <p className="muted">Spot saved on the map: {place.name}</p> : <p className="cal-detail__strong">{place.name}</p>}
+          {place.address && <p className="muted">{place.address}</p>}
+          {mapStatus?.tiles && (
+            <div className="place-detail">
+              <LazyPlaceMap pin={{ lat: place.lat, lon: place.lon }} status={mapStatus} className="place-map--small" label={`Map showing ${place.name}`} unavailableNote="The address above and the directions below still work." />
+            </div>
+          )}
+          <p className="place-directions">
+            <span className="muted">{words ? 'Directions to the saved spot:' : 'Directions:'}</span>
+            {directionsLinks(place.lat, place.lon).map((l) => (
+              <a key={l.label} href={safeHref(l.href)} target="_blank" rel="noopener noreferrer">
+                {l.label}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            ))}
+          </p>
+        </>
+      )}
+      {children}
+    </DetailRow>
+  );
+}
+
 /** Where a birthday on the calendar comes from, in words a child can follow. */
 function birthdayNote(name: string | undefined, grownUp: boolean): string {
   const whose = name ? `${name}’s birthday` : 'a birthday';
   return grownUp ? `From ${whose} in Settings → Family.` : `From ${whose}.`;
+}
+
+/**
+ * The sheet's buttons. An event from elsewhere is read-only, and someone who may not change this one (a child, on the
+ * grown-ups' plans) is offered neither Edit nor Delete: the server says the same.
+ */
+export function DetailsFooter({ mayChange, pending, onClose, onEdit, onDelete }: { mayChange: boolean; pending: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+  if (!mayChange) return <Button onClick={onClose}>Close</Button>;
+  return (
+    <>
+      <Button variant="ghost" className="cal-detail__delete" icon={<Trash2 size={18} />} onClick={onDelete} disabled={pending}>
+        Delete
+      </Button>
+      <Button variant="primary" icon={<Pencil size={18} />} onClick={onEdit} disabled={pending}>
+        Edit
+      </Button>
+    </>
+  );
 }
 
 interface EventDetailsProps {
@@ -121,26 +180,13 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
   const guests = (occ.guestIds ?? []).map((id) => guestMap.get(id)).filter((g): g is NonNullable<typeof g> => Boolean(g));
   const creator = occ.createdBy ? memberMap.get(occ.createdBy) : undefined;
   const readOnly = occ.source !== 'local';
-  // Children can delete only their own events or ones they are on (the server says the same).
-  const canDelete = role !== null && mayDeleteEvent(occ, { role, memberId: me?.id ?? null });
+  // Children can change and delete only their own events or ones they are on.
+  const mayChange = !readOnly && role !== null && mayDeleteEvent(occ, { role, memberId: me?.id ?? null });
   const pending = isTempId(occ.id);
   const imperial = settings?.units === 'imperial';
   const TravelIcon = travel ? TRAVEL[travel.mode]?.icon ?? Car : Car;
 
-  const footer = readOnly ? (
-    <Button onClick={onClose}>Close</Button>
-  ) : (
-    <>
-      {canDelete && (
-        <Button variant="ghost" className="cal-detail__delete" icon={<Trash2 size={18} />} onClick={() => onDelete(occ)} disabled={pending}>
-          Delete
-        </Button>
-      )}
-      <Button variant="primary" icon={<Pencil size={18} />} onClick={() => onEdit(occ)} disabled={pending}>
-        Edit
-      </Button>
-    </>
-  );
+  const footer = <DetailsFooter mayChange={mayChange} pending={pending} onClose={onClose} onEdit={() => onEdit(occ)} onDelete={() => onDelete(occ)} />;
 
   return (
     <Modal
@@ -170,33 +216,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
         )}
 
         {(occ.place || occ.location) && (
-          <DetailRow icon={<MapPin size={20} />} label="Where">
-            {occ.place ? (
-              <>
-                <p className="cal-detail__strong">{occ.place.name}</p>
-                {occ.place.address && <p className="muted">{occ.place.address}</p>}
-                {mapStatus?.tiles && (
-                  <div className="place-detail">
-                    <LazyPlaceMap pin={{ lat: occ.place.lat, lon: occ.place.lon }} status={mapStatus} className="place-map--small" label={`Map showing ${occ.place.name}`} unavailableNote="The address above and the directions below still work." />
-                  </div>
-                )}
-                <p className="place-directions">
-                  <span className="muted">Directions:</span>
-                  {directionsLinks(occ.place.lat, occ.place.lon).map((l) => (
-                    <a key={l.label} href={safeHref(l.href)} target="_blank" rel="noopener noreferrer">
-                      {l.label}
-                      <span className="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  ))}
-                </p>
-              </>
-            ) : (
-              <p>
-                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(occ.location)}`} target="_blank" rel="noopener noreferrer">
-                  {occ.location}
-                </a>
-              </p>
-            )}
+          <WhereRow location={occ.location} place={occ.place} mapStatus={mapStatus}>
             {travel && travel.minutes !== null && (
               <p className="cal-detail__travel muted">
                 <TravelIcon size={15} aria-hidden="true" />
@@ -207,7 +227,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
                 </span>
               </p>
             )}
-          </DetailRow>
+          </WhereRow>
         )}
 
         <DetailRow icon={<Users size={20} />} label="Who">

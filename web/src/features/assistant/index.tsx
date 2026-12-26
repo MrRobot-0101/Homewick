@@ -227,7 +227,7 @@ export default function AssistantFeature() {
               }
             />
           ) : !blank ? (
-            <Thread messages={messages} draft={draft} phase={phase} failure={failure} onRetry={chat.retry} cards={chat.cards} onConfirm={chat.confirm} onCancel={chat.cancel} />
+            <Thread messages={messages} draft={draft} phase={phase} failure={failure} onRetry={chat.retry} cards={chat.cards} onConfirm={chat.confirm} onCancel={chat.cancel} onCheck={chat.check} />
           ) : status.isPending ? (
             <LoadingBlock label="Waking Ember…" />
           ) : napping ? (
@@ -299,7 +299,8 @@ export default function AssistantFeature() {
                 <span>{status.data.cloud.message}</span>
               </div>
             )}
-            <Composer ref={composer} dictation={dictation} busy={busy} onSend={send} onStop={chat.stop} />
+            {/* Keyed by person: a message half typed goes with whoever typed it. */}
+            <Composer key={me?.id} ref={composer} dictation={dictation} busy={busy} onSend={send} onStop={chat.stop} />
             {status.data && <AiNotice chat={status.data.chat} cloud={status.data.cloudProvider} child={child} dictation={dictation && canDictate()} />}
           </>
         )}

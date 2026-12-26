@@ -11,6 +11,7 @@ import { countdown, dayMonth, fullDate, isDate, mediumDate, useOccasionTitle, on
 import { GiftEditor, type GiftEditorTarget } from './GiftEditor';
 import { GiftRow } from './GiftRow';
 import { FormError, IconTile, LoadError, MoneyInput, Pill, Tabs } from './parts';
+import { readFailed } from '../../lib/api';
 
 type PersonTarget = { person?: OccasionPerson } | null;
 
@@ -48,7 +49,7 @@ function PersonEditor({ target, onClose }: { target: PersonTarget; onClose: () =
   };
   const del = async () => {
     if (!editing) return;
-    if (!(await confirmDialog({ title: `Remove ${editing.name}?`, body: 'Their birthday and any gift ideas for them go too.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove ${editing.name}?`, body: 'Their birthday and every gift idea for them, including any that others are keeping from you, are deleted for good.', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: () => { toast(`${editing.name} removed`); onClose(); }, onError: toastError });
   };
 
@@ -152,7 +153,7 @@ function MoreOptions() {
           <span className="occ-row__text">
             <span className="occ-row__title">Children’s price limit</span>
             <span className="occ-row__meta">
-              {settings.isPending ? 'Loading…' : settings.isError ? 'Couldn’t load it just now' : `Children can add ideas up to ${pounds(limit ?? 0)}.`}
+              {settings.isPending ? 'Loading…' : readFailed(settings) ? 'Couldn’t load it just now' : `Children can add ideas up to ${pounds(limit ?? 0)}.`}
             </span>
           </span>
           <PlusButton feature="occasions.manage" size="sm" onClick={() => setOpen(true)} disabled={limit === undefined}>
@@ -223,7 +224,7 @@ export function GiftsPage() {
         <SectionTitle>Presents to sort out</SectionTitle>
         {occasions.isPending ? (
           <LoadingBlock />
-        ) : occasions.isError ? (
+        ) : readFailed(occasions) ? (
           <LoadError what="the occasions" onRetry={() => void occasions.refetch()} />
         ) : shopping.length === 0 ? (
           <p className="muted occ-hint">Nothing in the next few months.</p>

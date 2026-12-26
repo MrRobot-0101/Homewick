@@ -4,9 +4,9 @@
  */
 import type { IsoDate, MedicineDoseState } from '@homewick/shared';
 import { weekday } from '../../core/util.js';
-import { TIME_RE, isRealDate, limitProblem, minutesOf, nextAllowedAt, shortDay, waitText, type DoseLimits } from '../pets/logic.js';
+import { TIME_RE, chaseAfter, isRealDate, limitProblem, minutesOf, movedSlots, nextAllowedAt, shortDay, waitText, type DoseLimits } from '../pets/logic.js';
 
-export { TIME_RE, isRealDate, limitProblem, minutesOf, nextAllowedAt, shortDay, waitText, type DoseLimits };
+export { TIME_RE, chaseAfter, isRealDate, limitProblem, minutesOf, movedSlots, nextAllowedAt, shortDay, waitText, type DoseLimits };
 
 /** A second as-needed dose this soon after another is taken for a double tap (unless overridden). */
 export const DOUBLE_TAP_MINUTES = 2;

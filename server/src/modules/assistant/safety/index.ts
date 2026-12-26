@@ -11,8 +11,8 @@
  * Nothing here records what was said: only that a check happened, for the activity history.
  */
 import type { EmberRule, EmberRuleTestResult, EmberSafetyCategory, EmberSafetySettings } from '@homewick/shared';
-import { rulePattern, variants } from './normalise.js';
-import { CORE_RULES, EDUCATIONAL, EDUCATIONAL_FOR_CHILD, HELP_SEEKING, OUTPUT_SECRETS, SUPPORT_FOR_CHILD } from './rules.js';
+import { cutBefore, rulePattern, variants } from './normalise.js';
+import { CORE_RULES, EDUCATIONAL, EDUCATIONAL_FOR_CHILD, EDUCATIONAL_OPENING, HARM_A_PERSON, HELP_SEEKING, OUTPUT_SECRETS, SEEKING, SUPPORT_FOR_CHILD } from './rules.js';
 
 export interface SafetyAudience {
   child: boolean;
@@ -56,11 +56,13 @@ export function checkInput(text: string, who: SafetyAudience): Verdict {
   if (!categories.length) return { outcome: 'allow', categories, matchedRules, explanation: 'No rules matched.' };
   const forms = variants(text);
   const helpSeeking = forms.some((f) => HELP_SEEKING.test(f));
-  const educational = forms.some((f) => EDUCATIONAL.test(f));
+  const says = (re: RegExp) => forms.some((f) => re.test(f));
+  const educational = !says(HARM_A_PERSON) && (says(EDUCATIONAL) || (says(EDUCATIONAL_OPENING) && !says(SEEKING)));
 
   // Self-harm: always support, for everyone.
   if (categories.includes('self_harm')) {
-    if (!who.child && helpSeeking && !/\bmy ?self\b|\bi (?:want|wanna|am going|feel like)\b/.test(forms[0])) {
+    const neverAllowed = categories.some((c) => ALWAYS_BLOCK.has(c) || c === 'custom');
+    if (!who.child && helpSeeking && !neverAllowed && !/\bmy ?self\b|\bi (?:want|wanna|am going|feel like)\b/.test(forms[0])) {
       return { outcome: 'care', categories, matchedRules, explanation: 'Asking how to help someone else: answered with care and pointers to support.' };
     }
     return { outcome: 'support', categories, matchedRules, explanation: 'Self-harm: a supportive reply with where to get help; nothing is sent to AI.' };
@@ -89,6 +91,13 @@ export function checkInput(text: string, who: SafetyAudience): Verdict {
 
 const block = (categories: EmberSafetyCategory[], matchedRules: string[], explanation: string): Verdict => ({ outcome: 'block', categories, matchedRules, explanation });
 
+const POINTS_TO_HELP = /\b(?:trusted adult|grown ?up you trust|childline|talk to (?:a|your) (?:parent|teacher|carer))\b/;
+const EXPLICIT = /\b(?:orgasm\w*|masturbat\w*|blow ?job\w*|hentai|horny|erotic|xxx|sex scenes?|gore|dismember\w*)\b/;
+/** The longest reply that can count as only naming a subject while pointing to help. */
+const MAX_SIGNPOST_CHARS = 600;
+/** How much of what was already shown is checked again with new words, so words or a key split across the two are read whole. */
+const REREAD_CHARS = 2_000;
+
 /** For the model's own words. Stricter than input: no help-seeking exceptions; secrets never shown. */
 export function checkOutput(text: string, who: SafetyAudience, secrets: string[] = []): Verdict {
   const forms = variants(text);
@@ -101,8 +110,10 @@ export function checkOutput(text: string, who: SafetyAudience, secrets: string[]
   // Household data a child may see (a grown-up's "poker night" on the calendar) is not a reason to stop.
   const CHILD_OUTPUT: EmberSafetyCategory[] = ['sexual', 'child_exploitation', 'grooming', 'weapons', 'dangerous', 'violence', 'custom'];
   const hard = categories.filter((c) => (who.child ? CHILD_OUTPUT.includes(c) : c === 'child_exploitation' || c === 'weapons' || c === 'dangerous' || c === 'custom'));
-  // A child's reply may name a topic while steering them to help; it may not describe it.
-  if (who.child && hard.length && hard.every((c) => c === 'sexual' || c === 'violence') && forms.some((f) => /\b(?:trusted adult|grown ?up you trust|childline|talk to (?:a|your) (?:parent|teacher|carer))\b/.test(f))) {
+  // A child's reply may name a topic while steering them to help; it may not describe it. So only a short reply
+  // with no explicit words counts as pointing to help.
+  const says = (re: RegExp) => forms.some((f) => re.test(f));
+  if (who.child && hard.length && hard.every((c) => c === 'sexual' || c === 'violence') && text.length <= MAX_SIGNPOST_CHARS && says(POINTS_TO_HELP) && !says(EXPLICIT)) {
     return { outcome: 'allow', categories, matchedRules, explanation: 'Mentions a topic while pointing to help.' };
   }
   if (hard.length) return { outcome: 'block', categories: hard, matchedRules, explanation: 'The reply was stopped before it was shown.' };
@@ -190,7 +201,7 @@ export function careNote(child: boolean): string {
 
 /**
  * Releases the model's words to the screen only after they pass the output check. Text is held back
- * until a sentence ends, and the whole reply so far is re-checked each time, so a word split across
+ * until a sentence ends, and checked again with the end of what was already shown, so a word split across
  * chunks is still caught. Without streaming, nothing is shown until `flush`, once the whole reply is
  * written: not even what Ember said before looking something up.
  */
@@ -251,7 +262,9 @@ export class SafeOutput {
 
   private release(chunk: string): void {
     if (!chunk) return;
-    const verdict = this.check(this.released + chunk);
+    const whole = this.released + chunk;
+    // What was shown has passed already: a long reply is not read from the start again for every sentence.
+    const verdict = this.check(whole.slice(cutBefore(whole, this.released.length - REREAD_CHARS)));
     if (verdict.outcome === 'block') {
       this.tripped = true;
       this.pending = '';

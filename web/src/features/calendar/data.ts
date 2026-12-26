@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClie
 import { addDays, differenceInCalendarDays } from 'date-fns';
 import type { CalendarLayerEvent } from '@homewick/shared';
 import type { BinCollection, CalendarEvent, CalendarFeed, EventInput, EventOccurrence, Holiday, ID, MoneyCalendarItem, OfferCalendarItem, TravelEstimate, WeatherDay, WeatherForecast } from '@homewick/shared';
-import { api, qs } from '../../lib/api';
+import { api, qs, isRefusal } from '../../lib/api';
 import { useCategories, useMemberMap } from '../../lib/hooks';
 import { dayKey, isDayString, parseDay, type ViewRange } from './dates';
 import { expandEvent } from './recurrence';
@@ -41,15 +41,19 @@ export function prefetchEvents(qc: QueryClient, range: ViewRange): void {
 export function useEvent(id: ID | null, enabled: boolean) {
   return useQuery({
     queryKey: ['events', 'one', id],
-    queryFn: () => api.get<CalendarEvent>(`/api/events/${pathId(id)}`),
+    queryFn: () => api.get<CalendarEvent & { nextStart?: string }>(`/api/events/${pathId(id)}`),
     enabled: enabled && Boolean(id),
     retry: false,
   });
 }
 
-/** Turn a bare event into an occurrence (its first, or the one starting at `occurrenceStart`). */
-export function asOccurrence(ev: CalendarEvent, occurrenceStart?: string | null): EventOccurrence {
-  const start = occurrenceStart || ev.start;
+/**
+ * Turn a bare event into an occurrence: the one starting at `occurrenceStart`, else the date the server says is next
+ * for a repeat, else its first.
+ */
+export function asOccurrence(event: CalendarEvent & { nextStart?: string }, occurrenceStart?: string | null): EventOccurrence {
+  const { nextStart, ...ev } = event;
+  const start = occurrenceStart || nextStart || ev.start;
   let end = ev.end;
   if (start !== ev.start) {
     if (ev.allDay) {
@@ -127,9 +131,9 @@ export function useDayDecor(range: ViewRange, todayKey: string): { get: DecorLoo
     ...QUIET,
   });
 
-  const holidays = holidaysQ.isError ? undefined : holidaysQ.data;
-  const bins = binsQ.isError || binDays === 0 ? undefined : binsQ.data;
-  const weather = weatherQ.isError ? undefined : weatherQ.data;
+  const holidays = isRefusal(holidaysQ.error) ? undefined : holidaysQ.data;
+  const bins = isRefusal(binsQ.error) || binDays === 0 ? undefined : binsQ.data;
+  const weather = isRefusal(weatherQ.error) ? undefined : weatherQ.data;
 
   const map = useMemo(() => {
     const m = new Map<string, DayDecor>();
@@ -190,7 +194,7 @@ export function useTravelEstimate(eventId: ID | null, occurrenceStart: string | 
     staleTime: 5 * 60_000,
     ...QUIET,
   });
-  if (q.isError || !q.data || !q.data.available || q.data.minutes === null || q.data.minutes === undefined) return null;
+  if (!q.data || isRefusal(q.error) || !q.data.available || q.data.minutes === null || q.data.minutes === undefined) return null;
   return q.data;
 }
 

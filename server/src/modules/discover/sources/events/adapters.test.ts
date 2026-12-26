@@ -45,6 +45,12 @@ describe('Ticketmaster Discovery API (needs a key: request shape and documented 
     expect(full).toMatchObject({ complete: false, items: { length: 1000 } });
   });
 
+  it('says which circle it asked for', async () => {
+    const fetch = fixtureFetch({ 'https://app.ticketmaster.com/': JSON.stringify({ page: { totalPages: 1 } }) });
+    const home = { latitude: 52.2049, longitude: -1.1951, label: 'Larkmoor' };
+    expect((await ticketmaster.fetch(testContext({ key: 'k', home, radiusKm: 39.6, fetch }))).area).toEqual({ latitude: 52.2, longitude: -1.2, radiusKm: 40 });
+  });
+
   it('is not verified live and needs a key before it runs', () => {
     expect(ticketmaster.verified).toBe(false);
     expect(ticketmaster.needsKey?.setting).toBe('ticketmasterApiKey');
@@ -90,6 +96,27 @@ describe('Skiddle affiliate XML feeds (SYNTHETIC feed: the real format is behind
     expect(b).toMatchObject({ allDay: true, start: '2027-03-01', status: 'cancelled' });
   });
 
+  const entry = (id: number, price: string, dates = '<startdate>2027-02-12</startdate>') =>
+    `<event><id>${id}</id><eventname>Show ${id}</eventname><link>https://www.skiddle.com/e/${id}</link>${dates}<entryprice>${price}</entryprice></event>`;
+
+  it('reads the separate prices in the feed’s words', () => {
+    const words = ['£5 - £10', '£5-10', 'TBC', 'Free', '10.00', '£8 adv / £10 door'];
+    const read = parseSkiddleFeed(`<events>${words.map((w, i) => entry(i, w)).join('')}</events>`).map((e) => [e.priceMin, e.priceMax]);
+    expect(read).toEqual([[5, 10], [5, 10], [null, null], [0, 0], [10, 10], [8, 10]]);
+  });
+
+  it('keeps a festival that is still going on, and does not call a cut-short feed complete', async () => {
+    const url = 'https://www.skiddle.com/affiliates/feed/abc.xml';
+    const run = (body: string) => skiddleFeed.fetch(testContext({ config: [url], fetch: fixtureFetch({ [url]: `<events>${body}</events>` }) }));
+    const ctx = testContext();
+    const day = (offset: number) => new Date(Date.parse(`${ctx.window.from}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+    const dates = (from: number, to: number) => `<startdate>${day(from)}</startdate><enddate>${day(to)}</enddate>`;
+    const out = await run(entry(1, '£5', dates(-1, 1)) + entry(2, '£5', dates(-3, -2)));
+    expect(out.items.map((e) => e.sourceEventId)).toEqual(['1']);
+    expect(out.complete).toBe(true);
+    expect((await run(Array.from({ length: 2001 }, (_, i) => entry(i, '£5', dates(1, 1))).join(''))).complete).toBe(false);
+  });
+
   it('reads only the operator’s feed addresses', async () => {
     const seen: { url: string }[] = [];
     const url = 'https://www.skiddle.com/affiliates/feed/abc.xml';
@@ -101,6 +128,13 @@ describe('Skiddle affiliate XML feeds (SYNTHETIC feed: the real format is behind
 
   it('finds no events in something that is not an event feed', () => {
     expect(parseSkiddleFeed('not xml at all')).toEqual([]);
+  });
+
+  it('reads a large feed quickly', () => {
+    const name = 'a'.repeat(1_000_000);
+    const began = performance.now();
+    expect(parseSkiddleFeed(`<${name}>${'<b/>'.repeat(40_000)}</${name}>`)).toEqual([]);
+    expect(performance.now() - began).toBeLessThan(3000);
   });
 });
 
@@ -290,5 +324,63 @@ describe('Community ICS feeds with very long ids and texts', () => {
     expect(seen[0]!.opts?.etag).toBeUndefined();
     expect(run.items.map((e) => e.title)).toEqual(['Class']);
     expect(run.cursor!.length).toBeLessThan(2000);
+  });
+});
+
+describe('Community ICS feeds: links, events that run over days, and unchanged feeds', () => {
+  const url = 'https://example.org/village.ics';
+  const calendar = (...events: string[][]) =>
+    ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Example//EN', ...events.flatMap((lines, i) => ['BEGIN:VEVENT', `UID:v${i}`, `SUMMARY:Event ${i}`, ...lines, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+  const day = (date: string, now = `${date}T09:00:00Z`) => {
+    const to = '2027-12-07';
+    return { now: new Date(now), window: { from: date, to, fromUtc: new Date(`${date}T00:00:00Z`), toUtc: new Date(`${to}T23:59:59Z`) } };
+  };
+
+  it.each([
+    ['<a href="https://example.org/fair">Details</a>', 'https://example.org/fair'],
+    ['<a href="https://example.org">Site</a>', 'https://example.org'],
+    ['See https://example.org/fair.', 'https://example.org/fair'],
+    ['Map (https://example.org/fair).', 'https://example.org/fair'],
+    ['https://example.org/wiki/Fair_(village)', 'https://example.org/wiki/Fair_(village)'],
+    ['<p>Tickets:<br>https://example.org/book?a=1&amp;b=2&nbsp;now</p>', 'https://example.org/book?a=1&b=2'],
+    ['Nothing to open here: https://', url],
+  ])('reads the link from %s', (description, expected) => {
+    const [event] = icsToEvents(calendar(['DTSTART;VALUE=DATE:20270410', `DESCRIPTION:${description.replace(/;/g, '\\;')}`]), url, testContext());
+    expect(event!.url).toBe(expected);
+  });
+
+  it('keeps a repeating event that started yesterday and is still going on', () => {
+    // A two-day market each Saturday and Sunday, and a Saturday night that ends early on Sunday.
+    const text = calendar(
+      ['DTSTART;VALUE=DATE:20261107', 'DTEND;VALUE=DATE:20261109', 'RRULE:FREQ=WEEKLY'],
+      ['DTSTART:20261107T220000Z', 'DTEND:20261108T020000Z', 'RRULE:FREQ=WEEKLY'],
+    );
+    const starts = icsToEvents(text, url, testContext(day('2026-12-13'))).map((e) => e.start);
+    expect(starts).toContain('2026-12-12');
+    expect(starts).toContain('2026-12-12T22:00:00.000Z');
+    expect(starts).not.toContain('2026-12-05');
+    expect(starts).not.toContain('2026-12-05T22:00:00.000Z');
+  });
+
+  it('reads an unchanged feed afresh after a week, so a repeating event does not run out', async () => {
+    const text = calendar(['DTSTART:20261207T180000Z', 'DTEND:20261207T190000Z', 'RRULE:FREQ=DAILY']);
+    const seen: { url: string; opts?: { etag?: string | null } }[] = [];
+    const answer = fixtureFetch({ [url]: { text, etag: '"v1"' } }, seen);
+    const unchanged = fixtureFetch({ [url]: { status: 304 } }, seen);
+    const first = await icsFeeds.fetch(testContext({ config: [url], fetch: answer }));
+    expect(first.items).toHaveLength(60);
+    const soon = await icsFeeds.fetch(testContext({ ...day('2026-12-13'), config: [url], cursor: first.cursor!, fetch: unchanged }));
+    expect(seen.at(-1)!.opts?.etag).toBe('"v1"');
+    const later = await icsFeeds.fetch(testContext({ ...day('2026-12-14'), config: [url], cursor: soon.cursor!, fetch: answer }));
+    expect(seen.at(-1)!.opts?.etag).toBeUndefined();
+    expect(later.items.at(-1)!.start).toBe('2027-02-11T18:00:00.000Z');
+  });
+
+  it('knows which stored listings belong to the addresses now listed', () => {
+    const [mine] = icsToEvents(calendar(['DTSTART;VALUE=DATE:20270410']), url, testContext());
+    const keeps = (lines: string[]) => icsFeeds.stillListed!(lines)(mine!.sourceEventId);
+    expect(keeps(['webcal://example.org/village.ics'])).toBe(true);
+    expect(keeps(['https://example.org/other.ics'])).toBe(false);
+    expect(keeps([])).toBe(false);
   });
 });

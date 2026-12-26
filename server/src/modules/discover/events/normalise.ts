@@ -52,18 +52,21 @@ function validTz(tz: string | null | undefined, fallback: string): string {
   }
 }
 
+/** A year no real listing has is a placeholder ("9999-12-31"), and date sums cannot be done on it. */
+const plausibleYear = (date: string): boolean => /^(19[7-9]|2[01])\d/.test(date);
+
 /** A source time → UTC instant plus local date/time, or null when unusable. */
 export function parseWhen(value: string, tz: string): { utc: Date; date: string; time: string } | null {
   const v = value.trim();
   if (OFFSET_DT.test(v)) {
     const d = new Date(v);
-    if (Number.isNaN(d.getTime())) return null;
+    if (Number.isNaN(d.getTime()) || !plausibleYear(v)) return null;
     return { utc: d, date: localDate(tz, d), time: localTime(tz, d) };
   }
   const m = LOCAL_DT.exec(v);
   if (m) {
     const [, date, hh, mm] = m;
-    if (addDays(date, 0) !== date || Number(hh) > 23 || Number(mm) > 59) return null;
+    if (!plausibleYear(date) || addDays(date, 0) !== date || Number(hh) > 23 || Number(mm) > 59) return null;
     const utc = zonedToUtc(tz, date, `${hh}:${mm}`);
     return { utc, date, time: `${hh}:${mm}` };
   }
@@ -107,9 +110,10 @@ export function normaliseEvent(e: SourcedEvent, householdTz: string): { event: N
   if (allDay || isIsoDate(e.start.trim())) {
     allDay = true;
     const s = e.start.trim().slice(0, 10);
-    if (!isIsoDate(s) || addDays(s, 0) !== s) return { event: null, reason: 'bad date' };
+    if (!isIsoDate(s) || !plausibleYear(s) || addDays(s, 0) !== s) return { event: null, reason: 'bad date' };
     let last = (e.end ?? '').trim().slice(0, 10);
-    if (!isIsoDate(last) || addDays(last, 0) !== last || last < s) last = s;
+    // A placeholder end (31 December 9999, meaning "no end") is left out, like any other end that cannot be used.
+    if (!isIsoDate(last) || !plausibleYear(last) || addDays(last, 0) !== last || last < s) last = s;
     startDate = s;
     endDate = last;
     startUtc = zonedToUtc(tz, s, '00:00');
@@ -126,8 +130,10 @@ export function normaliseEvent(e: SourcedEvent, householdTz: string): { event: N
       endUtc = end.utc;
       endDate = end.date;
       endTime = end.time;
-      // An end at local midnight belongs to the day before.
-      if (end.time === '00:00' && end.date > start.date) endDate = addDays(end.date, -1);
+      // An end at local midnight belongs to the day before. So does an evening that runs into the small hours.
+      const overnight = end.date === addDays(start.date, 1) && end.time <= '06:00' && end.utc.getTime() - start.utc.getTime() < 86_400_000;
+      if (overnight) endDate = start.date;
+      else if (end.time === '00:00' && end.date > start.date) endDate = addDays(end.date, -1);
     }
   }
 
@@ -167,7 +173,8 @@ export function normaliseEvent(e: SourcedEvent, householdTz: string): { event: N
       currency: (e.currency ?? 'GBP').toUpperCase().slice(0, 3) || 'GBP',
       free: typeof e.free === 'boolean' ? e.free : null,
       priceText: e.priceText ? cleanText(e.priceText, 200) || null : null,
-      status: e.status ?? fromTitle.status ?? 'scheduled',
+      // A status word in the title counts when the source only says "scheduled"; otherwise the source's status stands.
+      status: (e.status && e.status !== 'scheduled' ? e.status : fromTitle.status) ?? 'scheduled',
       tags: (e.tags ?? []).map((t) => cleanText(t, 60)).filter(Boolean).slice(0, 20),
       organiser: e.organiser ? cleanText(e.organiser, 120) || null : null,
       ...(Number.isInteger(e.ageMin) && e.ageMin! >= 0 && e.ageMin! <= 21 ? { ageMin: e.ageMin! } : {}),

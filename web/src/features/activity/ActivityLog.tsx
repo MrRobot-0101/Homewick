@@ -8,6 +8,7 @@ import { Avatar, Button, EmptyState, LoadingBlock, Select } from '../../ui';
 import { areaInfo } from '../search/areaInfo';
 import { useActivity, whenAgo } from './api';
 import { RetentionOptions } from './RetentionOptions';
+import { readFailed } from '../../lib/api';
 import './activity.css';
 
 /** Settings → Activity: "Kate marked Boiler service done · 2 hours ago", newest first, with filters. */
@@ -55,7 +56,7 @@ export function ActivityLog() {
 
       {q.isLoading ? (
         <LoadingBlock label="Loading activity…" />
-      ) : q.isError ? (
+      ) : readFailed(q) ? (
         <EmptyState
           icon={<History size={28} />}
           title="Couldn’t load the activity"

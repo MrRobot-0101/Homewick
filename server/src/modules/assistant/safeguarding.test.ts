@@ -3,6 +3,7 @@ import type { AppNotification, AssistantStreamEvent, Conversation, SafeguardingC
 import { localDate } from '../../core/util.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { getRuntime } from '../notifications/index.js';
+import { emberMigrations } from './ember-store.js';
 import { pruneEmber } from './jobs.js';
 import { assistantState, type AssistantState } from './state.js';
 import type { ChatResult, ProviderAdapter } from './providers/types.js';
@@ -57,6 +58,8 @@ describe('Safeguarding: children’s chats', () => {
   });
   afterEach(() => t.close());
 
+  /** An admin approves Ember for someone as a child. */
+  const approve = (memberId: string) => state.ember.setAccess({ memberId, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: new Date().toISOString() });
   const req = (method: 'GET' | 'POST' | 'DELETE', cookie: string, url: string, payload?: object) =>
     t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
   const chat = async (cookie: string, message: string, conversationId?: string) => {
@@ -83,7 +86,9 @@ describe('Safeguarding: children’s chats', () => {
     expect((await open(before)).statusCode).toBe(404);
     expect((await open(carried)).statusCode).toBe(404);
 
-    // What they write from now on is there, in an old conversation too, without what came before.
+    // As a child they need a fresh approval. What they write from now on is there, in an old conversation too, without what came before.
+    expect((await req('POST', adult.cookie, '/api/assistant/chat', { message: 'When is swimming?' })).statusCode).toBe(403);
+    approve(adult.member.id);
     await new Promise((r) => setTimeout(r, 5));
     await chat(adult.cookie, 'When is swimming?', carried);
     const fresh = await chat(adult.cookie, 'Is it football today?');
@@ -136,6 +141,7 @@ describe('Safeguarding: children’s chats', () => {
     };
     const first = await chat(cookie, 'A surprise for the weekend');
     await role('child');
+    approve(adult.member.id);
     const asChild = await chat(cookie, 'When is swimming?');
     await role('adult');
     t.app.db.prepare("UPDATE members SET pin_status = 'ok' WHERE id = ?").run(adult.member.id);
@@ -148,6 +154,34 @@ describe('Safeguarding: children’s chats', () => {
     expect(((await open(asChild)).json() as SafeguardingTranscript).messages.map((m) => m.text)).toEqual(['When is swimming?', 'Swimming is at 5.']);
     expect((await open(first)).statusCode).toBe(404);
     expect((await open(second)).statusCode).toBe(404);
+  });
+
+  it('does not take access saved for a grown-up as a parent’s approval of a child', async () => {
+    const url = `/api/admin/ember/members/${adult.member.id}`;
+    expect((await t.api('PUT', url, { enabled: true, dailyMessages: 9 })).status).toBe(200);
+    expect(state.ember.access(adult.member.id)).toMatchObject({ enabled: true, approvedBy: null });
+    // A stored grown-up row with an approver on it.
+    approve(adult.member.id);
+    expect((await t.api('PATCH', `/api/members/${adult.member.id}`, { role: 'child', parentPin: TEST_PIN })).status).toBe(200);
+    expect(state.ember.access(adult.member.id)).toMatchObject({ enabled: true, approvedBy: null, approvedAt: null });
+    expect((await req('POST', adult.cookie, '/api/assistant/chat', { message: 'When is swimming?' })).statusCode).toBe(403);
+
+    // Changing a limit approves nothing; switching Ember on for them asks for the parent's PIN.
+    expect((await t.api('PUT', url, { dailyMessages: 5 })).body).toMatchObject({ enabled: false, approvedBy: null });
+    expect((await t.api('PUT', url, { enabled: true })).status).toBe(403);
+    expect((await t.api('PUT', url, { enabled: true, parentPin: TEST_PIN })).body).toMatchObject({ enabled: true, approvedBy: t.admin.id });
+    await chat(adult.cookie, 'When is swimming?');
+  });
+
+  it('drops, on upgrade, an approval saved while the child was a grown-up', async () => {
+    const grown = await t.addMember({ name: 'Lee', role: 'child' });
+    const approvedAt = (memberId: string, at: string) => state.ember.setAccess({ memberId, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: at });
+    t.app.db.prepare('INSERT INTO member_grown_up_times (member_id, since, until) VALUES (?, ?, ?)').run(grown.member.id, '', '2026-03-01T00:00:00.000Z');
+    approvedAt(grown.member.id, '2026-02-01T00:00:00.000Z');
+    approvedAt(kid.member.id, '2026-02-01T00:00:00.000Z');
+    t.app.db.exec(emberMigrations.find((m) => m.id === 'assistant-008-child-approvals')!.sql!);
+    expect(state.ember.access(grown.member.id)).toMatchObject({ approvedBy: null, approvedAt: null });
+    expect(state.ember.access(kid.member.id)).toMatchObject({ approvedBy: t.admin.id });
   });
 
   it('lets admins read a child’s conversation word for word, refused messages included', async () => {
@@ -170,6 +204,22 @@ describe('Safeguarding: children’s chats', () => {
     expect(activity).toHaveLength(1);
     expect(activity[0].summary).toContain('Sam');
     expect(activity[0].summary).not.toContain('pics');
+  });
+
+  it('lists each child’s newest chats, and every marked one, however many another child has', async () => {
+    const other = await t.addMember({ name: 'Ash', role: 'child' });
+    const marked = state.store.createConversation(kid.member.id, 'Marked', 'Marked');
+    state.store.flagMessage(state.store.addMessage(marked.id, 'user', 'x').id, 'blocked');
+    const quiet = state.store.createConversation(other.member.id, 'Quiet', 'Quiet');
+    t.app.db.prepare("UPDATE assistant_conversations SET updated_at = '2026-01-01T00:00:00.000Z'").run();
+    t.app.db.transaction(() => {
+      for (let i = 0; i < 510; i++) state.store.createConversation(kid.member.id, `Chat ${i}`, '');
+    })();
+    const children = (await req('GET', t.cookie, '/api/admin/ember/children')).json() as SafeguardingChild[];
+    const of = (id: string) => children.find((c) => c.memberId === id)!.conversations;
+    expect(of(other.member.id).map((c) => c.id)).toEqual([quiet.id]);
+    expect(of(kid.member.id)).toHaveLength(501);
+    expect(of(kid.member.id).find((c) => c.id === marked.id)).toMatchObject({ flagged: 1 });
   });
 
   it('keeps grown-ups’ chats private, from other adults and from admins', async () => {

@@ -8,11 +8,16 @@
  * Everything here throws on failure; the caller keeps the last good prices and carries on.
  */
 import type { AgileRate } from './charging.js';
+import { readCapped } from './fuelprices.js';
 
 export const OCTOPUS_API = 'https://api.octopus.energy/v1';
 const USER_AGENT = 'Homewick/0.1 (self-hosted family hub)';
 const TIMEOUT_MS = 8_000;
 const MAX_PAGES = 4;
+/** Far more than a page of prices or products needs. */
+const MAX_BODY_BYTES = 1024 * 1024;
+/** We ask for two days at most, which is about a hundred half hours. */
+const MAX_RATES = 200;
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -40,7 +45,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 async function getJson(fetch: FetchLike, url: string): Promise<unknown> {
   const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status} from Octopus`);
-  return (await res.json()) as unknown;
+  return JSON.parse(await readCapped(res, MAX_BODY_BYTES)) as unknown;
 }
 
 /** Only follow "next" links that stay on the Octopus API. */
@@ -91,5 +96,6 @@ export async function fetchAgileRates(fetch: FetchLike, product: string, region:
     url = safeNext(body.next);
   }
   const byStart = new Map(out.map((r) => [r.from, r]));
+  if (byStart.size > MAX_RATES) throw new Error('Too many prices from Octopus');
   return [...byStart.values()].sort((a, b) => a.from - b.from);
 }

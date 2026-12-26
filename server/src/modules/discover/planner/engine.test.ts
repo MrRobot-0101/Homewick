@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { PlanRequest } from '@homewick/shared';
+import type { LocalEvent, PlanRequest } from '@homewick/shared';
 import { entryCost, summarise } from './costs.js';
-import { buildTimeline, dayWord, plan, underRepresented, type EngineInput, type GroupTaste } from './engine.js';
+import { buildTimeline, dayWord, excludedBecause, plan, underRepresented, type EngineInput, type GroupTaste } from './engine.js';
 import { BLACKPOOL, fixturePlaces } from './fixtures.js';
 import { hoursOn } from './hours.js';
 import { partyFromIntent, readIntent } from './intent.js';
 import { modeEffects } from './modes.js';
 import { applyEdit } from './edits.js';
 import type { PlannerPlace } from './model.js';
-import { atHomeIdeas } from './places.js';
+import { atHomeIdeas, fromLocalEvent } from './places.js';
+import { isDayOutPlace } from './things.js';
+import { estimateLeg, KM_PER_MILE } from './travel.js';
 
 const SATURDAY = '2026-12-19';
 const TODAY = '2026-12-14';
@@ -82,6 +84,9 @@ describe('reading a request without AI', () => {
       expect(read(text).said.has('travel'), text).toBe(false);
       expect(read(text).distanceKm, text).toBeNull();
     }
+    expect(taken('no more than 1.5 hours each way', 'maxTravelMinutes')).toBe(90);
+    expect(taken('1.5 hours each way', 'maxTravelMinutes')).toBe(90);
+    expect(read('within 7.5 miles').distanceKm).toBeCloseTo(12.07, 1);
     // A journey time the form cannot take leaves a distance in the same sentence to be read.
     expect(read('under 900 minutes and within 10 miles').distanceKm).toBeCloseTo(16.09, 1);
 
@@ -95,6 +100,7 @@ describe('reading a request without AI', () => {
 
     expect(taken('home by 17:30', 'window')).toEqual({ start: '09:30', end: '17:30' });
     expect(taken('from 7pm', 'window')).toEqual({ start: '19:00', end: '22:30' });
+    expect(taken('from 5pm', 'window')).toEqual({ start: '17:00', end: '22:30' });
     for (const text of ['home by 17:99', 'until 24', 'back by half 24', 'from 8pm until 5pm', 'back by 8am', 'from 11pm']) {
       expect(taken(text, 'window'), text).toBeUndefined();
       expect(read(text).said.has('window'), text).toBe(false);
@@ -111,11 +117,102 @@ describe('reading a request without AI', () => {
     expect(many.patch.modes).toHaveLength(6);
   });
 
-  it('reads distances as an estimate and free as no spending', () => {
+  it('reads distances as an estimate, in the same minutes a journey that long is given', () => {
     const i = readIntent('somewhere within 10 miles for free', TODAY, [], null, 'car');
-    expect(i.patch.budgetMinor).toBe(0);
     expect(i.distanceKm).toBeCloseTo(16.09, 1);
     expect(i.patch.maxTravelMinutes).toBeGreaterThan(10);
+    for (const [text, miles, mode] of [['within 5 miles', 5, 'car'], ['within 2 miles', 2, 'car'], ['within 5 miles by bus', 5, 'public-transport']] as const) {
+      const minutes = readIntent(text, TODAY, [], null, 'car').patch.maxTravelMinutes!;
+      const north = { latitude: BLACKPOOL.latitude + (miles * KM_PER_MILE) / 111.2, longitude: BLACKPOOL.longitude };
+      const leg = estimateLeg(BLACKPOOL, north, mode).minutes;
+      expect(minutes, text).toBeGreaterThanOrEqual(leg);
+      expect(minutes, text).toBeLessThanOrEqual(leg + 2);
+    }
+  });
+
+  it('sets a £0 budget only for having nothing to spend; "free" alone means other things', () => {
+    const read = (text: string) => readIntent(text, TODAY, [], 'me', 'car');
+    for (const text of ['A free day out on Saturday', 'something free on Saturday', 'somewhere within 10 miles for free', 'free things to do']) {
+      expect(read(text).patch.budgetMinor, text).toBeUndefined();
+      expect(read(text).patch.modes, text).toContain('free-days-out');
+    }
+    for (const text of ['We are free on Saturday, something for the kids', 'gluten free lunch on Saturday', 'step-free places on Saturday', 'when are we free', 'some gluten free places']) {
+      expect(read(text).patch.budgetMinor, text).toBeUndefined();
+      expect(read(text).patch.modes ?? [], text).not.toContain('free-days-out');
+    }
+    for (const text of ['nothing to spend on Saturday', 'no spending this week', 'no money, something indoors']) expect(read(text).patch.budgetMinor, text).toBe(0);
+  });
+
+  it('reads "free" as a free day out, unless it is about time, something left out or one extra', () => {
+    const family = [{ id: 'jo', name: 'Jo', role: 'adult' as const }];
+    const free = (text: string) => readIntent(text, TODAY, family, 'me', 'car').patch.modes?.includes('free-days-out') ?? false;
+    for (const text of [
+      'a free family day out on Saturday', 'free events this weekend', 'free museums on Sunday', 'free stuff to do with the kids', 'free fun for the kids',
+      'a free outing', 'free days out', 'free activities this weekend', 'free outdoor activities', 'a free day trip', 'something free on Saturday',
+      'anything free tomorrow?', 'what’s free this weekend', 'what can we do for free on Saturday', 'museums that are free on Sunday', 'somewhere free of charge',
+      'free entry please', 'free-entry places', 'we are free on Saturday, any free events?', 'free weekend activities', 'it has to be free',
+      'What’s on free this weekend', 'free weekend ideas', 'free weekend ideas for the kids', 'free Saturday morning activities', 'days out free this weekend',
+      'free weekend walks', 'free Sunday afternoon family time', 'we have a free weekend walk in mind', 'got a free Saturday days out list?',
+    ]) expect(free(text), text).toBe(true);
+    for (const text of [
+      'We are free on Saturday, something for the kids', 'I’m free on Sunday', 'when are we all free', 'everyone is free on Sunday', 'everyone’s free tomorrow',
+      'Jo is free on Monday', 'is Jo free', 'are you free Saturday', 'we will be free all day', 'free on Saturday, ideas?', 'free this weekend', 'free next Friday',
+      'free from 2pm', 'free after school', 'we are totally free', 'free all of Saturday', 'free all weekend', 'I have a free day on Monday', 'we have a free Saturday', 'we have Saturday free',
+      'the afternoon is free', 'we’re not free on Sunday', 'it doesn’t have to be free', 'we have some free time', 'somewhere for free play', 'for free time',
+      'gluten free lunch on Saturday', 'dairy free cafe', 'nut-free lunch', 'sugar free treats', 'step-free places', 'a car-free day out', 'traffic free cycle ride',
+      'free-range farm', 'somewhere with free parking', 'feel free to surprise me', 'a walk where the dog can run free', 'somewhere kids eat free',
+      'we have a free Saturday morning', 'we’ve got a free weekend with the kids', 'Jo free Saturday with the kids', 'free Saturday, ideas?',
+      'free day tomorrow', 'free Saturday morning. What shall we do?', 'the next free Saturday we get', 'what to do with our free weekend in May',
+    ]) expect(free(text), text).toBe(false);
+  });
+
+  it('runs a late afternoon start to eight, when no end was said', () => {
+    const window = (text: string) => readIntent(text, TODAY, [], 'me', 'car').patch.window;
+    expect(window('Saturday from 2pm')).toEqual({ start: '14:00', end: '18:00' });
+    expect(window('Saturday from 3pm, me and the kids')).toEqual({ start: '15:00', end: '20:00' });
+    expect(window('from half past 4 on Saturday')).toEqual({ start: '16:30', end: '20:00' });
+    expect(window('Date night from 4pm')).toEqual({ start: '16:00', end: '23:00' });
+  });
+
+  it('reads "home by noon", "home by half five" and evening hours said without pm', () => {
+    const window = (text: string) => readIntent(text, TODAY, [], 'me', 'car').patch.window;
+    expect(window('Saturday, two of us, home by noon')).toEqual({ start: '09:30', end: '12:00' });
+    expect(window('back by midday')).toEqual({ start: '09:30', end: '12:00' });
+    expect(window('home by half five')).toEqual({ start: '09:30', end: '17:30' });
+    expect(window('need to be home for half past five')).toEqual({ start: '09:30', end: '17:30' });
+    expect(window('from half ten')).toEqual({ start: '10:30', end: '18:00' });
+    expect(window('Out on Saturday, home by 8')).toEqual({ start: '09:30', end: '20:00' });
+    expect(window('home by 5:30')).toEqual({ start: '09:30', end: '17:30' });
+    expect(window('Date night Saturday, home by 10')).toEqual({ start: '18:00', end: '22:00' });
+    expect(window('Dinner on Saturday from 7pm')).toEqual({ start: '19:00', end: '22:30' });
+    expect(window('from 5pm on Saturday')).toEqual({ start: '17:00', end: '22:30' });
+    expect(window('from 7 until 9')).toEqual({ start: '19:00', end: '21:00' });
+    expect(window('home by 11')).toEqual({ start: '09:30', end: '11:00' });
+    expect(window('this morning, home by 10')).toEqual({ start: '09:30', end: '10:00' });
+  });
+
+  it('plans "next weekend" as the weekend after this one, as Discover does', () => {
+    const next = readIntent('something next weekend', '2026-12-11', [], 'me', 'car');
+    expect(next.patch.date).toBe('2026-12-19');
+    expect(next.ambiguousDay).toEqual(['2026-12-19', '2026-12-20']);
+    expect(readIntent('something this weekend', '2026-12-11', [], 'me', 'car').patch.date).toBe('2026-12-12');
+    expect(readIntent('next saturday', '2026-12-11', [], 'me', 'car').patch.date).toBe('2026-12-12');
+  });
+
+  it('counts the children in the common ways of saying who is going', () => {
+    const family = [
+      { id: 'me', name: 'Alex', role: 'admin' as const }, { id: 'jo', name: 'Jo', role: 'adult' as const },
+      { id: 'k1', name: 'Bo', role: 'child' as const }, { id: 'k2', name: 'Cy', role: 'child' as const },
+    ];
+    const head = (text: string, members = family) => partyFromIntent(readIntent(text, TODAY, members, 'me', 'car'));
+    expect(head('2 adults, 2 kids')).toEqual({ adults: 2, kids: 2 });
+    expect(head('1 adult and 1 kid')).toEqual({ adults: 1, kids: 1 });
+    expect(head('Saturday, the two of us and the kids')).toEqual({ adults: 2, kids: 0, household: ['k1', 'k2'] });
+    expect(head('four of us with the kids')).toEqual({ adults: 2, kids: 0, household: ['k1', 'k2'] });
+    expect(head('2 adults and the kids')).toEqual({ adults: 2, kids: 0, household: ['k1', 'k2'] });
+    expect(head('two of us and 2 kids')).toEqual({ adults: 2, kids: 2 });
+    expect(head('the two of us and the kids', family.slice(0, 2))).toEqual({ adults: 2, kids: 0, household: [] });
+    expect(head('two of us')).toEqual({ adults: 2, kids: 0 });
   });
 });
 
@@ -160,6 +257,18 @@ describe('the £60 Saturday', () => {
     expect(labels).toContain('confirmed:Parking at Owlbrook Wildlife Park (fictional)');
     expect(labels.some((l) => l.startsWith('estimate:Fuel'))).toBe(true);
     expect(park.option.money.lines.find((l) => l.label.endsWith('2 adults'))!.amountMinor).toBe(2900);
+  });
+
+  it('notes whether the show at a stop, and the rainy-day place, may be named to an AI provider', () => {
+    for (const ai of [true, false]) {
+      const places = fixturePlaces().map((p) => ({ ...p, rights: { ...p.rights, aiSummaries: ai } }));
+      const planned = plan(input({ places }));
+      const visit = planned.pool.find((b) => b.main.id === 'fixture:owlbrook')!.option.stops.find((s) => s.placeId === 'fixture:owlbrook')!;
+      expect(visit.details.showAiAllowed).toBe(ai);
+      const rainy = planned.options.flatMap((o) => (o.rainyAlternative ? [o.rainyAlternative] : []));
+      expect(rainy.length).toBeGreaterThan(0);
+      expect(rainy.every((a) => a.aiAllowed === ai)).toBe(true);
+    }
   });
 
   it('never plans closed, out-of-season, too-far or over-budget places', () => {
@@ -240,6 +349,110 @@ describe('release-gate scenarios', () => {
     const kid = plan(input({ party: { adults: 2, childAges: [6] } }, { budgetMinor: null }));
     expect(kid.pool.map((b) => b.main.id)).not.toContain('fixture:crafty-kiln'); // ages 8 and over
   });
+});
+
+describe('a show that runs over the weekend', () => {
+  const show = (over: Partial<LocalEvent> = {}) =>
+    fromLocalEvent(
+      {
+        id: 'show', title: 'Village show', categories: ['community'], start: '2026-12-19T10:00:00.000Z', end: '2026-12-20T17:00:00.000Z', startDate: SATURDAY, endDate: '2026-12-20',
+        startTime: '10:00', endTime: '17:00', allDay: false, latitude: BLACKPOOL.latitude + 0.02, longitude: BLACKPOOL.longitude, town: 'Blackpool', priceMin: null, currency: 'GBP', free: true,
+        sources: [{ sourceId: 'ics', label: 'Town listings' }], status: 'scheduled', url: 'https://example.test/show', bookingUrl: null, updatedAt: '2026-12-01T00:00:00Z', distanceApprox: false, ...over,
+      } as unknown as LocalEvent,
+      { ai: true, speech: true, attribution: null },
+    )!;
+
+  it('is planned on either day, for an ordinary length of visit, between its opening times', () => {
+    for (const date of [SATURDAY, '2026-12-20']) {
+      const [option] = plan(input({ places: [show()] }, { date, window: { start: '09:30', end: '18:00' } })).options;
+      expect(option?.title, date).toBe('Village show');
+      const stop = option!.stops[0]!;
+      expect(stop.start >= '10:00' && stop.end <= '17:00', date).toBe(true);
+      expect(option!.checks).toContain('Check the times of Village show on the day');
+    }
+  });
+
+  it('never starts a longer run at the time it closes on its last day', () => {
+    const run = show({ startDate: '2026-12-01', start: '2026-12-01T19:30:00.000Z', startTime: '19:30', endTime: '22:00', end: '2026-12-20T22:00:00.000Z' });
+    expect(run.typicalMinutes.max).toBeLessThan(6 * 60);
+    expect(plan(input({ places: [run] }, { date: '2026-12-20', window: { start: '18:00', end: '23:59' } })).options).toEqual([]);
+  });
+});
+
+describe('ideas for home', () => {
+  const home = (date: string, over: Partial<EngineInput> = {}, req: Partial<PlanRequest> = {}) => input({ places: atHomeIdeas(), ...over }, { date, modes: ['stay-at-home'], budgetMinor: null, ...req });
+  const offered = (i: EngineInput) => plan(i).pool.map((b) => b.main.id);
+
+  it('keeps to their time of year, outdoors counted as outdoors', () => {
+    expect(offered(home('2026-12-05'))).toContain('idea:christmas-decorating');
+    for (const id of ['idea:barbecue', 'idea:garden-camp', 'idea:gardening']) expect(offered(home(SATURDAY))).not.toContain(id);
+    expect(offered(home('2027-06-19'))).not.toContain('idea:christmas-decorating');
+    const summer = plan(home('2027-06-19')).pool.find((b) => b.main.id === 'idea:barbecue')!;
+    expect(summer.option.stops[0]!.details.indoor).toBe(false);
+    const wet = offered(home('2027-06-19', {}, { requirements: { dog: false, stepFree: false, lessWalking: false, indoorOnly: true, avoidCrowds: false, meal: null } }));
+    expect(wet).not.toContain('idea:barbecue');
+    const fallback = plan(input({ places: atHomeIdeas() }, {})).noFit!.fallbacks;
+    expect(fallback.map((f) => f.title)).not.toContain('Barbecue in the garden');
+  });
+
+  it('gives one reason for everything left out by choice, without saying whose', () => {
+    const [idea] = atHomeIdeas();
+    const park = fixturePlaces().find((p) => p.id === 'fixture:owlbrook')!;
+    const vetoed = { ...emptyTaste(), vetoes: new Set([park.id, idea!.id]), foodDislikes: [park.name.slice(0, 5)] };
+    const reasons = [
+      excludedBecause(park, input({ taste: vetoed }), 'main'),
+      excludedBecause(park, input({ taste: { ...emptyTaste(), foodDislikes: vetoed.foodDislikes } }), 'meal'),
+      excludedBecause(park, input({}, { exclusions: [park.id] }), 'main'),
+      excludedBecause(idea!, home(SATURDAY, { taste: vetoed }), 'main'),
+    ];
+    expect(new Set(reasons)).toEqual(new Set(['not one for this plan']));
+  });
+});
+
+describe('words for the reason', () => {
+  it('gives the time of being home when the calendar set the end, not as the time of the next thing', () => {
+    const [option] = plan(input({ windowEndSource: 'calendar' }, { window: { start: '09:30', end: '13:30' }, budgetMinor: null })).options;
+    expect(option!.reason).toContain('you are home by 1:30 pm, before your next plans');
+  });
+});
+
+describe('when nothing fits late in the day', () => {
+  it('still offers tomorrow, with tomorrow’s own hours', () => {
+    const late = input({ dayName: 'Saturday', earliestStart: 16 * 60 + 45, nextDay: { window: { start: '09:30', end: '17:00' }, isBankHoliday: false } }, { budgetMinor: null });
+    const result = plan(late);
+    expect(result.options).toEqual([]);
+    expect(result.noFit!.suggestions.map((s) => s.label)).toContain('Try Sunday instead');
+  });
+});
+
+describe('a very long list of places', () => {
+  const many = (): PlannerPlace[] => {
+    const base = fixturePlaces().filter((p) => p.kind === 'place');
+    return Array.from({ length: 2000 }, (_, i) => ({
+      ...base[i % base.length]!, id: `many:${i}`, name: `${base[i % base.length]!.name} ${i}`,
+      latitude: BLACKPOOL.latitude + ((i % 100) - 50) / 1000, longitude: BLACKPOOL.longitude + ((i % 97) - 48) / 1000,
+    }));
+  };
+
+  it('lays out a limited number of days', () => {
+    const result = plan(input({ places: many() }, { budgetMinor: null }));
+    expect(result.options.length).toBe(3);
+    expect(result.pool.length).toBe(150);
+  }, 60_000);
+
+  it('does the same for a proper day out, and still leads with a major attraction far down the list', () => {
+    const ordinary = many().filter((p) => !isDayOutPlace(p));
+    expect(ordinary.length).toBeGreaterThan(500);
+    const zoo = fixturePlaces().find((p) => p.kind === 'place' && p.categories.includes('animals') && isDayOutPlace(p))!;
+    // The furthest away of them all.
+    const far = { ...zoo, id: 'many:zoo', latitude: BLACKPOOL.latitude + 0.15, longitude: BLACKPOOL.longitude };
+    // And everyone would rather have anything else.
+    const weights = Object.fromEntries(ordinary.flatMap((p) => p.categories).filter((c) => !far.categories.includes(c)).map((c) => [c, 40]));
+    const taste = { ...emptyTaste(), weights };
+    const result = plan(input({ places: [...ordinary, far], taste }, { budgetMinor: null, window: { start: '09:30', end: '19:00' }, modes: ['big-day-out'] }));
+    expect(result.pool.length).toBeLessThanOrEqual(400);
+    expect(result.pool[0]!.main.id).toBe('many:zoo');
+  }, 60_000);
 });
 
 describe('the 70/20/10 mix', () => {

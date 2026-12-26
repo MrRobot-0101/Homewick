@@ -70,6 +70,9 @@ export function pageSecurityPolicy(indexHtml: string, opts: { cloud?: boolean } 
 /** A %-escape of a character that never needs one (RFC 3986 unreserved: letters, digits, - . _ ~). */
 const ESCAPED_UNRESERVED = /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|2[de]|5f|7e)/i;
 
+/** How long what is sent with a request has to arrive when nobody is signed in: a few lines, for signing in or joining. */
+export const SIGNED_OUT_BODY_MS = 60_000;
+
 /**
  * Reads that hold health data, what was said to Ember, or where someone is: answered with `Cache-Control: no-store`.
  * The web app's offline cache leaves the same addresses out (web/src/pwa/cachePolicy.ts); this covers older apps
@@ -126,6 +129,17 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const ms = reply.elapsedTime;
     if (reply.statusCode >= 500) req.log.error({ req, statusCode: reply.statusCode, ms: Math.round(ms) }, 'request failed');
     else if (ms > 3_000 && !(req.url.split('?')[0] ?? '').startsWith('/api/stream')) req.log.warn({ req, statusCode: reply.statusCode, ms: Math.round(ms) }, 'slow request');
+  });
+  // The half hour above is for a signed-in member's upload. Anyone else is given a minute. This hook comes before the
+  // sign-in check, so it covers refused requests too; who is asking is looked at when the minute is up.
+  app.addHook('onRequest', async (req) => {
+    const sending = Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined;
+    if (!sending || req.raw.complete !== false) return;
+    const timer = setTimeout(() => {
+      if (!req.auth && !req.raw.complete) req.raw.socket.destroy();
+    }, SIGNED_OUT_BODY_MS);
+    timer.unref();
+    req.raw.once('close', () => clearTimeout(timer));
   });
   // One spelling per address. The router decodes %-escapes before it matches a route, but the sign-in,
   // licensing and area checks read the address as sent, so "/%61pi/members" would reach /api/members
@@ -232,6 +246,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
 
   const bus = createBus();
   const timers: NodeJS.Timeout[] = [];
+  const firstRuns: NodeJS.Timeout[] = [];
   const scheduler: Scheduler = {
     every(name, ms, fn, opts) {
       jobTable.push(name);
@@ -258,7 +273,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
       t.unref();
       timers.push(t);
       // Jobs that run at start are spread over the first half-minute rather than all firing together.
-      if (opts?.runAtStart) setTimeout(run, 2_000 + Math.floor(Math.random() * 28_000)).unref();
+      if (opts?.runAtStart) firstRuns.push(setTimeout(run, 2_000 + Math.floor(Math.random() * 28_000)).unref());
     },
   };
 
@@ -339,6 +354,10 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const recordAreas = patch.display ? watchDisplayAreas(app, req) : null;
     const next = app.settings.patch(patch);
     recordAreas?.();
+    // The Smart home area takes a Home Assistant address and token typed here as its new connection: leave a line.
+    if (patch.integrations?.homeAssistantToken && next.integrations.homeAssistantUrl) {
+      app.services.activity?.record({ module: 'admin', action: 'home-assistant-settings', recordType: 'integration', recordId: null, summary: 'Entered new Home Assistant details in Settings', actor: req, adminOnly: true });
+    }
     if (next.security?.childPinsRequired) app.homewickAuth.endChildSessionsWithoutPin();
     // Ember's Anthropic service uses this key unless it has its own: a new key is a change of service. Never the key itself.
     if (next.integrations.anthropicApiKey !== aiKeyBefore) {
@@ -410,9 +429,13 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     else if (!p.startsWith('/media/')) reply.header('content-security-policy', pagePolicy);
   });
 
-  app.addHook('onClose', async () => {
+  // Before the server waits for its open connections to end: a phone's or wall display's live stream never ends by itself.
+  app.addHook('preClose', async () => {
     timers.forEach(clearInterval);
+    firstRuns.forEach(clearTimeout);
     bus.close();
+  });
+  app.addHook('onClose', async () => {
     optimiseDb(db);
     db.close();
   });

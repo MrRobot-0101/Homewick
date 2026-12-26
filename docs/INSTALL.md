@@ -253,7 +253,8 @@ and that the code is in `/opt/homewick`. If either differs, edit the copy in
 `/etc/systemd/system/` and run `sudo systemctl daemon-reload` again.
 
 (For the demo family, run this once before step 4:
-`sudo -u homewick -H env DATA_DIR=/var/lib/homewick/data npm run seed`.)
+`sudo -u homewick -H env DATA_DIR=/var/lib/homewick/data npm run seed`. It
+shows the two made-up grown-ups' new PINs once, at the end: write them down.)
 
 ### Just trying it out
 
@@ -318,14 +319,13 @@ internet and you do not need a domain name. It is free for personal use.
 
    **Docker route only:** Tailscale on the host reaches the Homewick container
    through Docker's network, not as "this machine", so tell Homewick to
-   believe it: uncomment the `networks:` block at the bottom of
-   `compose.yaml` (it gives the Compose network the fixed range
-   `172.30.57.0/24`, whose gateway `172.30.57.1` is this machine), set
-   `HOMEWICK_TRUST_PROXY=172.30.57.1` in `.env`, and run
-   `docker compose down && docker compose up -d`. To keep plain `http://…:4000`
-   off your home network, change the `ports:` line in `compose.yaml` to
+   believe it. First change the `ports:` line in `compose.yaml` to
    `"127.0.0.1:4000:4000"` (Tailscale on this machine still reaches it; a wall
-   display on the home network then needs the Tailscale address too). (The Node.js route needs
+   display on the home network then needs the Tailscale address too). Then
+   uncomment the `networks:` block at the bottom of `compose.yaml` (it gives the
+   Compose network the fixed range `172.30.57.0/24`, whose gateway `172.30.57.1`
+   is this machine), set `HOMEWICK_TRUST_PROXY=172.30.57.1` in `.env`, and run
+   `docker compose down && docker compose up -d`. (The Node.js route needs
    nothing: Tailscale is on the same machine.)
 4. Put that address in `.env` as `PUBLIC_URL` and restart Homewick — see
    [below](#setting-public_url).
@@ -619,7 +619,7 @@ To see that it worked: **Settings → About Homewick** shows the version, and **
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.16`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.17`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 **`latest` is always the newest stable release.** It only moves when a stable release is published, and never

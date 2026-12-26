@@ -86,17 +86,20 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
   const countries = countriesQuery.data ?? [];
   const [draft, setDraft] = useState<Draft>(blank);
   const [showErrors, setShowErrors] = useState(false);
+  // What has been chosen by hand since the sheet opened.
   const [statusTouched, setStatusTouched] = useState(false);
+  const [peopleTouched, setPeopleTouched] = useState(false);
 
   // Filled in when the sheet opens (or once the country list arrives) — never again while it is
   // open, so someone ticking a packing item elsewhere does not wipe what is being typed here.
   const tripId = trip?.id ?? null;
-  const countriesReady = countriesQuery.isSuccess;
+  const countriesReady = countriesQuery.data !== undefined;
   useEffect(() => {
     if (!open) return;
     setDraft(trip ? fromTrip(trip, countries) : blank());
     setShowErrors(false);
-    setStatusTouched(Boolean(trip));
+    setStatusTouched(false);
+    setPeopleTouched(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, tripId, countriesReady]);
 
@@ -123,14 +126,16 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
       startDate: draft.startDate || null,
       endDate: draft.startDate ? draft.endDate || draft.startDate : null,
       memberIds: draft.memberIds,
-      // With no dates and nothing chosen, it is an idea for now.
-      status: !statusTouched && !draft.startDate ? 'idea' : draft.status,
+      // A new trip with no dates and nothing chosen is an idea for now.
+      status: !trip && !statusTouched && !draft.startDate ? 'idea' : draft.status,
       color: draft.color,
       notes: draft.notes.trim(),
     };
     if (trip) {
+      // Who is going is sent only when it was chosen here: a trip with nobody left on it is not one for everyone.
+      const { memberIds, ...others } = input;
       update.mutate(
-        { id: trip.id, patch: input },
+        { id: trip.id, patch: peopleTouched ? input : others },
         {
           onSuccess: () => {
             toast('Trip saved', 'success');
@@ -199,7 +204,9 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
               onChange={(e) => {
                 const startDate = e.target.value;
                 // Keep the end sensible as the start moves.
-                set({ startDate, endDate: draft.endDate && draft.endDate < startDate ? startDate : draft.endDate });
+                // Dates for an idea that had none make it a plan, shown below where it can be changed back.
+                const wasIdea = trip?.status === 'idea' && !trip.startDate && !statusTouched;
+                set({ startDate, endDate: draft.endDate && draft.endDate < startDate ? startDate : draft.endDate, ...(wasIdea ? { status: startDate ? 'planned' : 'idea' } : {}) });
               }}
             />
           </Field>
@@ -218,8 +225,15 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
             ))}
           </Select>
         </Field>
-        <Group label="Who’s going?" hint={draft.memberIds.length ? undefined : 'Blank means the whole family'}>
-          <MemberPicker multiple value={draft.memberIds} onChange={(memberIds) => set({ memberIds })} />
+        <Group label="Who’s going?" hint={trip?.unassigned && !peopleTouched ? 'Nobody is named at the moment. Pick who’s going.' : draft.memberIds.length ? undefined : 'Blank means the whole family'}>
+          <MemberPicker
+            multiple
+            value={draft.memberIds}
+            onChange={(memberIds) => {
+              setPeopleTouched(true);
+              set({ memberIds });
+            }}
+          />
         </Group>
         <Group label="How far along is it?">
           <SegmentedControl

@@ -25,6 +25,9 @@ test('the Dockerfile fetches it with that check and in no other way', () => {
   const dockerfile = read('Dockerfile').replace(/^#.*\n/gm, '');
   assert.match(dockerfile, /node \/mnt\/fetch-better-sqlite3\.mjs \/mnt\/better-sqlite3\.sha256 "\$\{cpu\}"/);
   assert.doesNotMatch(dockerfile, /prebuild-install/);
+  // When it is compiled instead, it is by the script that only compiles.
+  assert.match(dockerfile, /cd node_modules\/better-sqlite3 && npm run build-release\b/);
+  assert.doesNotMatch(dockerfile, /npm (rebuild|install|ci)[^&|;\n]* better-sqlite3/);
 });
 
 /** A made-up package folder and release archive. */

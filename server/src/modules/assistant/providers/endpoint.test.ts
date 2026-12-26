@@ -166,6 +166,62 @@ describe('redirects, streams and waiting', () => {
     expect(got).toEqual(['one', 'two', '[DONE]']);
   });
 
+  it('reads only the start of an error answer', async () => {
+    let parts = 0;
+    let cancelled = false;
+    setOutboundTransport(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (parts++ < 2000) c.enqueue(new Uint8Array(4096).fill(120));
+          else c.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(body, { status: 500 });
+    });
+    expect((await failure(ask({ baseUrl: 'http://192.168.1.20:11434/v1' }))).code).toBe('server');
+    expect(parts).toBeLessThan(10);
+    expect(cancelled).toBe(true);
+  });
+
+  it('puts events together however the pieces are cut', async () => {
+    const bytes = new TextEncoder().encode('data: one\r\n\r\ndata: two\ndata: more\n\ndata: three\n\ndata: last');
+    for (const size of [1, 2, 3, 5, bytes.length]) {
+      let at = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (at >= bytes.length) return c.close();
+          c.enqueue(bytes.slice(at, (at += size)));
+        },
+      });
+      const got: string[] = [];
+      for await (const data of sseEvents(new Response(body))) got.push(data);
+      expect(got, `pieces of ${size}`).toEqual(['one', 'two\nmore', 'three', 'last']);
+    }
+  });
+
+  it('reads a long streamed event quickly', async () => {
+    const piece = new TextEncoder().encode('x'.repeat(128));
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (sent === 0) c.enqueue(new TextEncoder().encode('data: '));
+        if (sent++ < 30_000) c.enqueue(piece);
+        else {
+          c.enqueue(new TextEncoder().encode('\n\n'));
+          c.close();
+        }
+      },
+    });
+    const started = Date.now();
+    const got: number[] = [];
+    for await (const data of sseEvents(new Response(body))) got.push(data.length);
+    expect(got).toEqual([30_000 * 128]);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
   it('stops part-way through a stream when the person stops it, and closes the connection', async () => {
     let closed: () => void;
     const gone = new Promise<void>((resolve) => (closed = resolve));

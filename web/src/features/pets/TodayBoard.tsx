@@ -130,7 +130,7 @@ export function FeedRow({ feed, showPet }: { feed: PetFeed; showPet: boolean }) 
 }
 
 export function DoseRow({ dose, showPet }: { dose: PetDoseDue; showPet: boolean }) {
-  const { me, isAdult } = useAuth();
+  const { isAdult } = useAuth();
   const tf = useSettings()?.timeFormat;
   const clock = useTimeFormatter();
   const act = usePetsAction();
@@ -139,7 +139,7 @@ export function DoseRow({ dose, showPet }: { dose: PetDoseDue; showPet: boolean 
   const tone = given ? 'good' : dose.state === 'late' ? 'warning' : dose.state === 'overdue' ? 'danger' : undefined;
   const what = [dose.dose, dose.instructions].filter(Boolean).join(' · ');
   // A grown-up puts a dose right from the medicine card (with a reason); a child may take back their own tick.
-  const mayUndo = given && dose.doseId && !isAdult && dose.givenBy !== null && dose.givenBy === me?.id;
+  const mayUndo = given && dose.doseId && !isAdult && dose.canMark;
 
   return (
     <>

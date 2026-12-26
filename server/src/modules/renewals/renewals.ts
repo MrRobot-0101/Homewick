@@ -4,7 +4,7 @@ import type { ID, IsoDate, Renewal, RenewalHistoryEntry, RenewalView } from '@ho
 import type { Migration, RenewedElsewhere } from '../../core/types.js';
 import { pickSameBill } from '../../core/same-bill.js';
 import { handleSubject } from '../../core/notification-subjects.js';
-import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { dayOfMonth, daysBetween, defaultReminders, isRealDate, rollForward, stageFor, tidyReminders, tipFor } from './advice.js';
 import { SUBJECT_BY_KIND, renewalsChanged, renewalsHooks } from './costs.js';
 import { KINDS, RENEWAL_KINDS } from './data.js';
@@ -420,13 +420,23 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
     return { ok: true };
   });
 
+  /**
+   * The last day a price change kept in Money can be dated and still belong to the term just started (or an earlier
+   * one). With a term of a year or more that is any day before the next renewal. A shorter term leaves later rises to
+   * come, so only those up to the date just renewed, or today when that is later.
+   */
+  function spentUpTo(row: RenewalRow, next: IsoDate): IsoDate {
+    if (row.repeat_months === null || row.repeat_months >= 12) return addDays(next, -1);
+    return row.renewal_date > today() ? row.renewal_date : today();
+  }
+
   /** "Done it": keep what was paid, then move on to the next date (or archive a one-off). */
   function markRenewed(req: FastifyRequest, id: string, input: z.infer<typeof renewedSchema>): RenewalView {
     const current = getRow(id);
     // A second "renewed" for a term that has already been rolled on (a double tap, two adults at once, a retry)
     // changes nothing. Opt-in: only a caller that says which term it meant can be told apart from a deliberate
     // second renewal.
-    if (input.renewing !== undefined && input.renewing !== current.renewal_date) return viewOf(current.id);
+    if (input.renewing !== undefined && input.renewing !== current.renewal_date) return { ...viewOf(current.id), alreadyRenewed: true };
     if (current.archived === 1) throw badRequest('This one is archived — restore it before marking it renewed');
     if (input.nextRenewalDate !== undefined && input.nextRenewalDate <= current.renewal_date) {
       throw badRequest('nextRenewalDate: the next date must be after the one just renewed');
@@ -464,7 +474,7 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
       q.update.run({ ...current, provider, price, renewal_date: renewalDate, anchor_day: anchorDay, archived });
     })();
     // A new term has started at a known price: quotes and rises tracked in Money for the old one are spent.
-    renewalsHooks(app).priceSet(current.id);
+    renewalsHooks(app).priceSet(current.id, archived ? undefined : spentUpTo(current, renewalDate));
     log(req, archived ? 'completed' : 'renewed', current.id, `${nameOf(req)} marked ${current.title} ${archived ? 'done' : 'renewed'}${price !== null ? ` at ${gbp(price)}` : ''}`, [
       { field: 'Next date', from: current.renewal_date, to: archived ? null : renewalDate },
     ]);
@@ -472,7 +482,8 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
     // The same bill kept in Vehicles or Our home (the car insurance, the MOT, the boiler service) moves on too.
     const subject = SUBJECT_BY_KIND[current.kind as Renewal['kind']];
     if (!archived && subject) {
-      const e: RenewedElsewhere = { subject, from: current.renewal_date, to: renewalDate, price: price !== null && current.price_period !== 'month' ? price : null, hint: current.title };
+      const otherDates = (q.active.all() as RenewalRow[]).filter((r) => r.id !== current.id && SUBJECT_BY_KIND[r.kind as Renewal['kind']] === subject).map((r) => r.renewal_date);
+      const e: RenewedElsewhere = { subject, from: current.renewal_date, to: renewalDate, price: price !== null && current.price_period !== 'month' ? price : null, hint: current.title, otherDates };
       app.services.vehicles?.followRenewal(e);
       app.services.house?.followRenewal(e);
     }
@@ -522,7 +533,7 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
       q.insertHistory.run({ id: newId(), renewal_id: current.id, date: current.renewal_date, provider: current.provider, price, saving: null, recorded_at: nowIso() });
       q.update.run({ ...current, price, renewal_date: e.to, anchor_day: dayOfMonth(e.to) });
     })();
-    if (price !== current.price) renewalsHooks(app).priceSet(current.id);
+    if (price !== current.price) renewalsHooks(app).priceSet(current.id, spentUpTo(current, e.to));
     renewalsChanged(app);
     return true;
   }

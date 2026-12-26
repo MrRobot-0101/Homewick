@@ -7,7 +7,7 @@ import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalView } fro
 import { Button, Card, IconButton, LoadingBlock, Modal, Page, SectionTitle, confirmDialog, toast, toastError } from '../../ui';
 import { useCreateRenewal, useDeleteManualReference, useEnergyComparison, useRefreshComparison, useRenewals, useUpdateRenewal } from './api';
 import { QuoteSheet, TariffForm, type QuoteTarget } from './EnergyForms';
-import { isDate, longDate, pence, pounds } from './format';
+import { cannotTell, isDate, longDate, pence, pounds, useToday } from './format';
 import { kindMeta } from './kinds';
 import { LinkList, LoadError, Pill } from './parts';
 import { CapStaleNote, PriceCapPanel, usePriceCap } from './PriceCap';
@@ -35,10 +35,8 @@ const kwh = (n: number): string => `${Math.round(n).toLocaleString('en-GB')} kWh
 
 function VerdictBanner({ comparison }: { comparison: EnergyComparison }) {
   const best = comparison.references.filter((r) => r.source !== 'price-cap').sort((a, b) => b.saving - a.saving)[0];
-  // Only an out-of-date price cap to compare with: say so, rather than "no need to do anything".
-  const onlyStaleCap = comparison.verdict === 'stay' && !best && comparison.references.some((r) => r.source === 'price-cap' && r.stale);
   const view =
-    onlyStaleCap
+    cannotTell(comparison)
       ? { tone: 'warning', icon: <TriangleAlert size={24} aria-hidden />, title: 'Homewick can’t tell just now' }
       : comparison.verdict === 'switch'
       ? { tone: 'accent', icon: <Search size={24} aria-hidden />, title: best && best.saving > 0 ? `You could save about ${pounds(best.saving)} a year` : 'You could save by switching' }
@@ -132,13 +130,15 @@ function TariffCard({ tariff, annualCost, onEdit }: { tariff: EnergyTariff; annu
  * the two do not agree. Derived from what is saved, so it also catches a
  * tariff that was edited elsewhere.
  */
-function FixReminder({ tariff, renewals }: { tariff: EnergyTariff; renewals: RenewalView[] }) {
+export function FixReminder({ tariff, renewals }: { tariff: EnergyTariff; renewals: RenewalView[] }) {
   const create = useCreateRenewal();
   const update = useUpdateRenewal();
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const today = useToday();
 
   const end = tariff.fixedUntil;
-  if (tariff.type !== 'fixed' || !end || !isDate(end)) return null;
+  // A deal that has ended needs new rates, not a reminder that is overdue the moment it is made.
+  if (tariff.type !== 'fixed' || !end || !isDate(end) || end < today) return null;
   const energy = renewals.filter((r) => r.kind === 'energy' && !r.archived);
   if (energy.some((r) => r.renewalDate === end)) return null;
   if (dismissed === end) return null;
@@ -223,6 +223,7 @@ function ReferenceCard({ reference: ref, currentAnnualCost, exitFee, onEdit, onR
             <Pill tone={source.tone}>{source.label}</Pill>
             {mine && ref.source === 'price-cap' && <Pill tone="good">Entered by you</Pill>}
             {ref.stale && <Pill tone="warning">Out of date</Pill>}
+            {ref.startsOn && <Pill tone="quiet">Starts {longDate(ref.startsOn)}</Pill>}
           </span>
         </div>
         <div className="rnw-ref__cost">
@@ -333,7 +334,7 @@ export function EnergyPage() {
   const cap = refs.find((r) => r.source === 'price-cap');
   const hasSupplier = refs.some((r) => r.source === 'supplier');
   const hasManual = refs.some((r) => r.id === 'manual');
-  const capStale = cap?.id === 'price-cap' && Boolean(cap.stale);
+  const capStale = Boolean(cap?.stale);
 
   const remove = async (ref: EnergyReference) => {
     const ok = await confirmDialog({ title: `Remove ${ref.name}?`, confirmLabel: 'Remove', danger: true });
@@ -376,7 +377,7 @@ export function EnergyPage() {
             What it’s compared with
           </SectionTitle>
 
-          {capStale && cap && priceCap.data ? (
+          {capStale && cap?.id === 'price-cap' && priceCap.data ? (
             <CapStaleNote cap={priceCap.data} onEnterQuote={() => setQuote({ priceCap: true, hasGas })} />
           ) : (
             capStale &&

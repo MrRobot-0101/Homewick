@@ -165,8 +165,8 @@ export const TRADES = ['Plumber', 'Electrician', 'Gas engineer', 'Roofer', 'Buil
  * display. The same rule as the server's (house/contacts.ts), which applies it when none is given.
  */
 export function looksPrivate(label: string): boolean {
-  if (/\b(smoke|fire|carbon|co)\b/i.test(label) && !/\b(codes?|passwords?|passcodes?|pins?|keys?)\b/i.test(label)) return false;
-  return /\b(alarms?|codes?|keys?|safe|passwords?|passcodes?|pins?|combinations?)\b/i.test(label);
+  const rest = label.replace(/\b(smoke|fire|heat|carbon(\s+monoxide)?|co)\s+(alarms?|detectors?|panels?)\b/gi, ' ');
+  return /\b(alarms?|codes?|keys?|key\s?safes?|key\s?box(es)?|lock\s?box(es)?|safes?|passwords?|passcodes?|pins?|combinations?)\b/i.test(rest);
 }
 
 /* ───────── Moving house ───────── */

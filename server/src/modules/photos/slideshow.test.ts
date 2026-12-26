@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Album, HouseholdSettings, Photo } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { pickSlideshow, seededDraw, SLIDESHOW_BLOCK_MS } from './selection.js';
+import { MEDIUM_WAITING_EACH } from './index.js';
 
 async function upload(t: TestApp, albumId: string, images: Buffer[]): Promise<Photo[]> {
   const boundary = 'slideshow-test';
@@ -101,6 +102,17 @@ describe('photos: the medium copy', () => {
     expect(await sharp(res.rawPayload).metadata()).toMatchObject({ format: 'webp', width: 1280, height: 853 });
     expect(await sharp((await get(small.mediumUrl!)).rawPayload).metadata()).toMatchObject({ width: 800, height: 600 });
     expect(fs.readdirSync(path.join(t.app.config.dataDir, 'photos', big.albumId)).filter((f) => f.startsWith(big.id))).toHaveLength(3);
+  });
+
+  it('sends the display copy as it is when too many medium copies are already waiting', async () => {
+    const asked = MEDIUM_WAITING_EACH + 10;
+    const all = await Promise.all(Array.from({ length: asked }, () => get(big.mediumUrl!)));
+    expect(all.every((r) => r.statusCode === 200)).toBe(true);
+    const widths = await Promise.all(all.map(async (r) => (await sharp(r.rawPayload).metadata()).width));
+    expect(widths.filter((w) => w === 1920).length).toBeGreaterThan(0);
+    expect(widths.filter((w) => w === 1280).length).toBeGreaterThanOrEqual(MEDIUM_WAITING_EACH);
+    // Once the line is clear, the medium copy is made again.
+    expect(await sharp((await get(big.mediumUrl!)).rawPayload).metadata()).toMatchObject({ width: 1280 });
   });
 
   it('is kept by the browser, and guarded like the other sizes', async () => {

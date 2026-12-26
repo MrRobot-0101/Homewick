@@ -101,8 +101,8 @@ export function catalogueEvent(item: RegionalItem): SourcedEvent | null {
     priceMax: amounts.length ? Math.max(...amounts) : null,
     currency: gbp[0]?.currency ?? 'GBP',
     free: item.fee === 'free' ? true : item.fee === 'paid' ? false : null,
-    status: STATUS[item.status as string] ?? 'scheduled',
-    tags: [...new Set(categories.map((c) => TAG_WORDS[c]).filter((w): w is string => !!w))],
+    status: (Object.hasOwn(STATUS, item.status as string) ? STATUS[item.status as string] : undefined) ?? 'scheduled',
+    tags: [...new Set(categories.filter((c) => Object.hasOwn(TAG_WORDS, c)).map((c) => TAG_WORDS[c]!))],
     updatedAt: typeof item.lastCheckedAt === 'string' ? item.lastCheckedAt : null,
     ageMin: Number.isInteger(item.ageMin) ? item.ageMin : null,
   };
@@ -151,11 +151,16 @@ export function catalogueEvents(app: FastifyInstance, deps: CatalogueEventsDeps)
     for (const sid of known) {
       const list = byProvider.get(sid) ?? [];
       const provider = sid.slice(CATALOGUE_SOURCE_PREFIX.length);
-      if (list.length) app.providers.setCatalogueSource(sid, combinedRights(list, on()));
-      const sourced = list.map(catalogueEvent).filter((e): e is SourcedEvent => e !== null);
-      const r = deps.ingest(sourced, { sourceId: sid, label: PROVIDER_LABEL[provider] ?? provider, priority: CATALOGUE_PRIORITY, complete: false, exact: true, notModified: false, at, window });
-      if (r.added + r.updated + r.cancelled + r.duplicatesRemoved > 0) changed = true;
-      if (!list.length) app.providers.setCatalogueSource(sid, null);
+      // One provider's trouble must not leave the others out of date.
+      try {
+        if (list.length) app.providers.setCatalogueSource(sid, combinedRights(list, on()));
+        const sourced = list.map(catalogueEvent).filter((e): e is SourcedEvent => e !== null);
+        const r = deps.ingest(sourced, { sourceId: sid, label: PROVIDER_LABEL[provider] ?? provider, priority: CATALOGUE_PRIORITY, complete: false, exact: true, notModified: false, at, window });
+        if (r.added + r.updated + r.cancelled + r.duplicatesRemoved > 0) changed = true;
+        if (!list.length) app.providers.setCatalogueSource(sid, null);
+      } catch (err) {
+        app.log.warn({ err: (err as Error).message, source: sid }, 'discover: catalogue listings not updated');
+      }
     }
     if (changed) app.bus.publish('discover');
     return changed;

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, repoRoot } from '../../core/config.js';
-import { createHelper, LAUNCHER, type HelperSettings } from './council/helper.js';
+import { createHelper, LAUNCHER, parseHelperOutput, type HelperSettings } from './council/helper.js';
 import type { CouncilEntry } from './council/list.js';
 
 const PYTHON = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim() ?? '';
@@ -158,19 +158,19 @@ describe.skipIf(!linuxWithPython)('the council helper is shut away from the hous
 
   it.skipIf(!canIsolate)('does not call it isolated where files can still be emptied (Linux 5.13 to 6.1)', () => {
     const db = path.join(dataDir, 'homewick.db');
-    const attack = `import os\ntry: open(${JSON.stringify(db)}).read(); print("read")\nexcept OSError: print("not read")\ntry: os.truncate(${JSON.stringify(db)}, 0); print("emptied")\nexcept OSError: print("kept")`;
+    const script = `import os\ntry: open(${JSON.stringify(db)}).read(); print("read")\nexcept OSError: print("not read")\ntry: os.truncate(${JSON.stringify(db)}, 0); print("emptied")\nexcept OSError: print("kept")`;
 
-    expect(launch(LAUNCHER, ['--require'], attack)).toEqual({ status: 0, out: 'not read\nkept', said: expect.stringMatching(/^isolated /) });
+    expect(launch(LAUNCHER, ['--require'], script)).toEqual({ status: 0, out: 'not read\nkept', said: expect.stringMatching(/^isolated /) });
     expect(fs.readFileSync(db, 'utf8')).toBe('the household');
-    expect(launch(launcherWithLandlock(3), ['--require'], attack)).toEqual({ status: 0, out: 'not read\nkept', said: 'isolated (Landlock 3)' });
+    expect(launch(launcherWithLandlock(3), ['--require'], script)).toEqual({ status: 0, out: 'not read\nkept', said: 'isolated (Landlock 3)' });
 
     for (const version of [1, 2]) {
       const older = launcherWithLandlock(version);
       const said = `partly (Landlock ${version}: files can still be emptied)`;
-      expect(launch(older, ['--require'], attack)).toEqual({ status: 77, out: '', said });
+      expect(launch(older, ['--require'], script)).toEqual({ status: 77, out: '', said });
       expect(fs.readFileSync(db, 'utf8')).toBe('the household');
       // Without --require it runs, with the limits that kernel does have. The file really is emptied: hence "partly".
-      expect(launch(older, [], attack)).toEqual({ status: 0, out: 'not read\nemptied', said });
+      expect(launch(older, [], script)).toEqual({ status: 0, out: 'not read\nemptied', said });
       fs.writeFileSync(db, 'the household');
     }
   });
@@ -210,12 +210,112 @@ for f in ("own.txt", ${JSON.stringify(path.join(dataDir, 'homewick.db'))}):
   });
 });
 
+/** A process that is still doing something: a stopped one may linger in the table until it is collected. */
+const stillRunning = (pid: number): boolean => {
+  try {
+    return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return false;
+  }
+};
+
+describe.skipIf(process.platform !== 'linux')('what a helper run leaves behind', () => {
+  /** A stand-in Python: installed, and on a lookup it does `lines`. */
+  const standIn = (lines: string) => {
+    const file = path.join(dir, 'python-stand-in');
+    fs.writeFileSync(file, `#!/bin/sh\necho 'isolated (stand-in)' >&3\ncase "$*" in *find_spec*) echo; exit 0;; esac\n${lines}\n`, { mode: 0o755 });
+    return file;
+  };
+
+  it('stops whatever the run left running, before clearing its folder away', async () => {
+    const pidFile = path.join(dir, 'left.pid');
+    const helper = makeHelper({ python: standIn(`sleep 30 </dev/null >/dev/null 2>&1 3>&- &\necho $! > '${pidFile}'\necho '{"bins":[]}'`) });
+    expect(await helper.run(COUNCIL, DETAILS, 'UTC')).toEqual([]);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    await vi.waitFor(() => expect(stillRunning(pid)).toBe(false));
+  });
+
+  it('gives up on time even when a process outside its group still holds its output open', async () => {
+    const pidFile = path.join(dir, 'away.pid');
+    const helper = makeHelper({ timeoutMs: 500, python: standIn(`setsid sh -c 'echo $$ > "${pidFile}"; exec sleep 30' &\nsleep 30`) });
+    const started = performance.now();
+    try {
+      await expect(helper.run(COUNCIL, DETAILS, 'UTC')).rejects.toMatchObject({ reason: 'timeout' });
+      expect(performance.now() - started).toBeLessThan(10_000);
+    } finally {
+      if (fs.existsSync(pidFile)) process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    }
+  }, 45_000);
+});
+
+describe('looking for the list among other lines', () => {
+  it('finds it after chatter, and reads a huge output only a limited number of times', () => {
+    expect(parseHelperOutput('Fetching…\n{\n  "bins": []\n}\ndone }')).toEqual([]);
+    // Many places to start and many to stop, round a value of about 3 MB, and no list anywhere.
+    const awkward = `${'{\n'.repeat(40)}[${'1,'.repeat(1_500_000)}1]\n${'}'.repeat(40)}`;
+    const parse = vi.spyOn(JSON, 'parse');
+    expect(parseHelperOutput(awkward)).toBeNull();
+    const read = parse.mock.calls.reduce((n, [text]) => n + String(text).length, 0);
+    parse.mockRestore();
+    expect(read).toBeLessThan(25 * 1024 * 1024); // the whole of it once, then a bounded search of its end
+  });
+});
+
 describe('COUNCIL_BINS_REQUIRE_ISOLATION', () => {
   it('is off unless it is exactly 1, so existing servers keep their bin days', () => {
     expect(loadConfig().councilBinsRequireIsolation).toBe(false);
     vi.stubEnv('COUNCIL_BINS_REQUIRE_ISOLATION', '1');
     expect(loadConfig().councilBinsRequireIsolation).toBe(true);
   });
+});
+
+describe.skipIf(process.platform !== 'linux')('the manual council check (server/scripts/council-smoke-check.ts)', () => {
+  /** Runs the real script with a stand-in for Python that notes how it was started. Nothing goes online. */
+  function check(isolation: string, extra: NodeJS.ProcessEnv) {
+    const started = path.join(dir, 'started.txt');
+    const fake = path.join(dir, 'fake-python');
+    fs.writeFileSync(
+      fake,
+      `#!/bin/sh
+printf '%s\\n' "$@" >> '${started}'
+echo '${isolation}' >&3
+case "$*" in
+  *collect_data*) echo '{"bins":[{"type":"Recycling","collectionDate":"01/01/2099"}]}' ;;
+  *) echo /nowhere ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const properties = path.join(dir, 'properties.json');
+    fs.writeFileSync(properties, JSON.stringify({ WyreCouncil: { uprn: '100000000001' } }));
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, DATA_DIR: dataDir, HOMEWICK_SMOKE_OK: '1' };
+    for (const name of ['CI', 'BACKUP_DIR', 'COUNCIL_BINS_REQUIRE_ISOLATION', 'COUNCIL_BINS_WEBDRIVER']) delete env[name];
+    Object.assign(env, extra);
+    const run = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'scripts/council-smoke-check.ts', '--council', 'WyreCouncil', '--properties', properties, '--python', fake, '--confirm-permitted'],
+      { cwd: path.join(repoRoot, 'server'), env, encoding: 'utf8', timeout: 60_000 },
+    );
+    const args = fs.existsSync(started) ? fs.readFileSync(started, 'utf8').split('\n') : [];
+    const hidden = args.flatMap((a, i) => (a === '--hide' ? [args[i + 1]!] : []));
+    return { status: run.status, out: `${run.stdout}${run.stderr}`, args, hidden, properties };
+  }
+
+  it('hides what the server hides, and the properties file, and says how well the helper is shut away', () => {
+    const { status, out, args, hidden, properties } = check('partly (Landlock 2: files can still be emptied)', {});
+    expect(status, out).toBe(0);
+    expect(out).toContain("can only partly shut it away from the household's data");
+    expect(hidden).toEqual(expect.arrayContaining([dataDir, path.join(dataDir, 'backups'), path.join(repoRoot, '.env'), path.join(repoRoot, 'server', '.env'), properties]));
+    expect(args).not.toContain('--require');
+  }, 90_000);
+
+  it('does not use the helper when COUNCIL_BINS_REQUIRE_ISOLATION is on and it cannot be fully shut away', () => {
+    const { status, out, args } = check('open (no Landlock here)', { COUNCIL_BINS_REQUIRE_ISOLATION: '1' });
+    expect(status, out).toBe(2);
+    expect(args).toContain('--require');
+    expect(out).toContain('council helper not used');
+    expect(args.join(' ')).not.toContain('collect_data');
+  }, 90_000);
 });
 
 describe('what the council helper is installed from', () => {

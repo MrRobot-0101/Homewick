@@ -577,6 +577,131 @@ describe('lists module', () => {
     expect((await get(todo.id)).items[0]).toMatchObject({ text: 'Fix bike', done: true, doneBy: null, assigneeId: null, createdBy: null });
   });
 
+  /* ─────────────────── Limits, notices and putting things back ─────────────────── */
+
+  /** Rows straight into the tables: thousands of requests would only test the clock. */
+  const fill = (listId: string, n: number, over: Record<string, unknown> = {}) => {
+    const insert = t.app.db.prepare(
+      `INSERT INTO list_items (id, list_id, text, text_key, done, assignee_id, due_date, sort_order, created_at)
+       VALUES (@id, @list_id, @text, @text, 0, @assignee_id, @due_date, @n, '2026-01-01T00:00:00.000Z')`,
+    );
+    t.app.db.transaction(() => {
+      for (let i = 0; i < n; i++) insert.run({ id: `${listId}-${String(over.assignee_id ?? '')}-${i}`, list_id: listId, text: `filler ${i}`, assignee_id: null, due_date: null, n: i, ...over });
+    })();
+  };
+
+  it('keeps a list, the number of lists and the remembered names to a size', async () => {
+    const milk = await add(shopping.id, 'Milk');
+    fill(shopping.id, 4999);
+    const full = await t.api('POST', `/api/lists/${shopping.id}/items`, { text: 'One more' });
+    expect(full.status).toBe(400);
+    expect(full.body.message).toBe('This list is full. Clear the ticked items to make room.');
+    // Topping up something already there adds no line, so it still works.
+    expect((await add(shopping.id, 'Milk')).id).toBe(milk.id);
+
+    const remember = t.app.db.prepare('INSERT INTO list_item_history (list_id, text_key, text, uses, last_used_at) VALUES (?, ?, ?, 1, ?)');
+    t.app.db.transaction(() => {
+      for (let i = 0; i < 1000; i++) remember.run(todo.id, `old ${i}`, `old ${i}`, new Date(Date.UTC(2020, 0, 1) + i * 60_000).toISOString());
+    })();
+    await add(todo.id, 'Newest');
+    const kept = (t.app.db.prepare('SELECT text_key FROM list_item_history WHERE list_id = ?').all(todo.id) as { text_key: string }[]).map((r) => r.text_key);
+    expect(kept).toHaveLength(1000);
+    expect(kept).toContain('newest');
+    expect(kept).not.toContain('old 0');
+
+    for (let i = 0; i < 198; i++) expect((await t.api('POST', '/api/lists', { name: `List ${i}` })).status).toBe(200);
+    expect((await t.api('POST', '/api/lists', { name: 'Too many' })).status).toBe(400);
+  });
+
+  it('shows everybody their own jobs on Today, however many somebody else has', async () => {
+    const sam = await t.addMember({ name: 'Sam' });
+    fill(todo.id, 205, { assignee_id: t.admin.id, due_date: '2026-01-01' });
+    await add(todo.id, { text: 'Feed the cat', assigneeId: sam.member.id, dueDate: '2026-06-01' });
+    const agenda = (await t.api<{ title: string }[]>('GET', '/api/agenda?from=2026-05-25&to=2026-06-05')).body;
+    expect(agenda.map((i) => i.title)).toContain('Feed the cat');
+  });
+
+  it('tells a person about a few jobs from one sender in a while, not an endless run', async () => {
+    const sam = await t.addMember({ name: 'Sam' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const send = vi.fn(async (_input: Record<string, unknown>) => {});
+    t.app.services.notify = { send };
+    const display = await displaySession();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const jobs = () => send.mock.calls.map((c) => c[0]).filter((n) => String(n.title).includes('gave you a job'));
+    const give = async (who: typeof display, to: string, n: number) => {
+      for (let i = 0; i < n; i++) expect((await who('POST', `/api/lists/${todo.id}/items`, { text: `Job ${i}`, assigneeId: to })).status).toBe(200);
+    };
+
+    await give(as(sam.cookie), kit.member.id, 14);
+    expect(jobs()).toHaveLength(10);
+    await give(display, kit.member.id, 8);
+    expect(jobs()).toHaveLength(15);
+    // Somebody else is still told, and so is this person a while later.
+    await give(as(sam.cookie), t.admin.id, 1);
+    expect(jobs()).toHaveLength(16);
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await give(as(sam.cookie), kit.member.id, 1);
+    expect(jobs()).toHaveLength(17);
+  });
+
+  it('has Today look again when a list with a dated job goes, changes or comes back', async () => {
+    const made = (await t.api<List>('POST', '/api/lists', { name: 'Garden' })).body;
+    const job = await add(made.id, { text: 'Cut the hedge', assigneeId: t.admin.id, dueDate: '2030-05-01' });
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const told = async (run: () => Promise<unknown>) => {
+      publish.mockClear();
+      await run();
+      return publish.mock.calls.some((c) => c[0] === 'agenda');
+    };
+    const trashed = () => (t.app.db.prepare('SELECT id FROM platform_trash ORDER BY rowid DESC LIMIT 1').get() as { id: string }).id;
+
+    expect(await told(() => t.api('PATCH', `/api/lists/${made.id}`, { archived: true }))).toBe(true);
+    expect(await told(() => t.api('PATCH', `/api/lists/${made.id}`, { archived: false }))).toBe(true);
+    expect(await told(() => t.api('PATCH', `/api/lists/${made.id}`, { type: 'shopping' }))).toBe(true);
+    expect(await told(() => t.api('PATCH', `/api/lists/${made.id}`, { type: 'todo', name: 'Outside' }))).toBe(true);
+    await t.api('DELETE', `/api/lists/${made.id}/items/${job.id}`);
+    const itemEntry = trashed();
+    expect(await told(() => t.api('POST', `/api/trash/${itemEntry}/restore`))).toBe(true);
+    expect(await told(() => t.api('DELETE', `/api/lists/${made.id}`))).toBe(true);
+    const listEntry = trashed();
+    expect(await told(() => t.api('POST', `/api/trash/${listEntry}/restore`))).toBe(true);
+  });
+
+  it('keeps the notes a wall display cannot see', async () => {
+    const display = await displaySession();
+    const item = await add(todo.id, { text: 'Parents evening', notes: 'Room 4, ask for the form' });
+    const url = `/api/lists/${todo.id}/items/${item.id}`;
+    const notes = async () => (await get(todo.id)).items[0]!.notes;
+
+    expect((await display('PATCH', url, { notes: 'Gone' })).status).toBe(403);
+    expect(await notes()).toBe('Room 4, ask for the form');
+    // A blank is what the display was sent: the rest of the change applies.
+    expect((await display('PATCH', url, { notes: '', done: true })).status).toBe(200);
+    expect(await notes()).toBe('Room 4, ask for the form');
+    // Where there are none yet, it may write some.
+    const bare = await add(todo.id, 'Bins');
+    expect((await display('PATCH', `/api/lists/${todo.id}/items/${bare.id}`, { notes: 'Green one' })).status).toBe(200);
+    expect((await get(todo.id)).items.find((i) => i.id === bare.id)!.notes).toBe('Green one');
+  });
+
+  it('keeps what "clear ticked" took off, to be put back in one go', async () => {
+    const kid = await t.addMember({ name: 'Robin', role: 'child' });
+    const one = await add(todo.id, { text: 'Tidy room', notes: 'Under the bed too', assigneeId: kid.member.id });
+    const two = await add(todo.id, 'Feed fish');
+    await add(todo.id, 'Still to do');
+    for (const i of [one, two]) await as(kid.cookie)('PATCH', `/api/lists/${todo.id}/items/${i.id}`, { done: true });
+    expect((await as(kid.cookie)('POST', `/api/lists/${todo.id}/clear-done`)).body).toEqual({ removed: 2 });
+    expect((await get(todo.id)).items.map((i) => i.text)).toEqual(['Still to do']);
+
+    const entries = (await t.api<{ id: string; title: string }[]>('GET', '/api/trash')).body;
+    expect(entries.map((e) => e.title)).toEqual(['2 ticked things (from To-do)']);
+    expect((await t.api('POST', `/api/trash/${entries[0]!.id}/restore`)).status).toBe(200);
+    const back = (await get(todo.id)).items;
+    expect(back.map((i) => i.text).sort()).toEqual(['Feed fish', 'Still to do', 'Tidy room']);
+    expect(back.find((i) => i.id === one.id)).toMatchObject({ done: true, doneBy: kid.member.id, notes: 'Under the bed too', assigneeId: kid.member.id });
+  });
+
   /* ─────────────────── Service, realtime, notifications ─────────────────── */
 
   it('exposes non-archived lists with their items to other modules', async () => {

@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Attachment, SearchHit, SessionRole, StorageUsage, Visibility } from '@homewick/shared';
+import type { Attachment, ID, SearchHit, SessionRole, StorageUsage, Visibility } from '@homewick/shared';
 import { handleSubject } from '../../core/notification-subjects.js';
 import { whoDid } from '../../core/platform/names.js';
 import type { Actor, HomewickModule } from '../../core/types.js';
@@ -238,8 +238,9 @@ const mod: HomewickModule = {
 
     /** Guards registered by other modules through `app.services.attachments.guard`. A guard that throws counts as "no". */
     type GuardCheck = (ownerType: string, ownerId: string, viewer: Viewer, access: 'read' | 'write') => boolean;
-    const guards: { prefix: string; check: GuardCheck; childrenMayChange: boolean }[] = [];
-    const guardsFor = (ownerType: string) => guards.filter((g) => ownerType === g.prefix || ownerType.startsWith(g.prefix));
+    const guards: { prefix: string; check: GuardCheck; childrenMayChange: boolean; onlyFor?: (ownerType: string, ownerId: string) => ID[] | null }[] = [];
+    /** A prefix ending in "." covers a whole area; any other names one kind of record exactly. */
+    const guardsFor = (ownerType: string) => guards.filter((g) => (g.prefix.endsWith('.') ? ownerType.startsWith(g.prefix) : ownerType === g.prefix));
     const guardsAllow = (viewer: Viewer, ownerType: string, ownerId: string, access: 'read' | 'write' = 'read'): boolean => {
       for (const g of guardsFor(ownerType)) {
         try {
@@ -260,14 +261,24 @@ const mod: HomewickModule = {
     /** The same rules as the routes, for one viewer and one file (search, activity, recently deleted). */
     const canRead = (viewer: Viewer, r: Pick<AttachmentRow, 'owner_type' | 'owner_id' | 'children_can_see'>): boolean => {
       if (viewer.role === 'display') return false;
-      if (!app.moduleEnabled(r.owner_type.split('.')[0] ?? '')) return false;
+      if (!app.moduleEnabled(r.owner_type.split('.')[0] ?? '') || !guardsFor(r.owner_type).length) return false;
       if (!grownUp(viewer.role) && (isGrownUpArea(r.owner_type) || !childMaySee(r))) return false;
       return guardsAllow(viewer, r.owner_type, r.owner_id);
+    };
+
+    /** The only people a file's record belongs to, when it is private to some (null: it is not). */
+    const onlyFor = (r: Pick<AttachmentRow, 'owner_type' | 'owner_id'>): ID[] | null => {
+      for (const g of guardsFor(r.owner_type)) {
+        const ids = g.onlyFor?.(r.owner_type, r.owner_id);
+        if (ids) return ids;
+      }
+      return null;
     };
 
     /**
      * Who may see a line about this file outside its record (activity log, recently deleted, search):
      * grown-ups only for grown-up areas and unshared paperwork, and never anyone a record guard hides it from.
+     * A private record's line names its own people, so that someone who joins the household later is left out too.
      */
     const visibilityOf = (r: Pick<AttachmentRow, 'owner_type' | 'owner_id' | 'children_can_see'>): Visibility => {
       const hiddenFrom = guardsFor(r.owner_type).length
@@ -276,7 +287,8 @@ const mod: HomewickModule = {
             .filter((m) => !guardsAllow({ role: m.role, memberId: m.id }, r.owner_type, r.owner_id))
             .map((m) => m.id)
         : [];
-      return { adultOnly: isGrownUpArea(r.owner_type) || (isPaperwork(r.owner_type) && r.children_can_see !== 1), hiddenFrom };
+      const only = onlyFor(r);
+      return { adultOnly: isGrownUpArea(r.owner_type) || (isPaperwork(r.owner_type) && r.children_can_see !== 1), hiddenFrom, ...(only ? { memberIds: only } : {}) };
     };
 
     /** …and the grown-up parts of the house are closed to children. */
@@ -378,6 +390,7 @@ const mod: HomewickModule = {
       /** Ids whose final files exist (or may exist) but have no row yet. */
       const written: string[] = [];
       let finished = false;
+      const arriving = quota.arriving();
       const cleanUp = async () => {
         await Promise.all([...received.map((r) => storage.removeTmp(r.id)), ...written.map((id) => storage.remove(id))]);
       };
@@ -422,6 +435,7 @@ const mod: HomewickModule = {
                   beforeOwner += chunk.length;
                   if (beforeOwner > BYTES_BEFORE_OWNER) throw badRequest('Send ownerType and ownerId before the files');
                 }
+                arriving.take(chunk.length);
                 yield chunk;
               }
             },
@@ -436,6 +450,10 @@ const mod: HomewickModule = {
             entry.refused = `is larger than ${MAX_FILE_MB} MB`;
           } else if (size === 0) {
             entry.refused = 'is empty';
+          }
+          if (entry.refused) {
+            await storage.removeTmp(id);
+            arriving.drop(size);
           }
         }
 
@@ -473,6 +491,9 @@ const mod: HomewickModule = {
           }
         }
         if (kept.length === 0) throw badRequest(nothingKeptMessage(skipped));
+        // Converting pictures takes a while: who is asking, and whether the record is still theirs to change, are looked up again.
+        app.homewickAuth.checkStillAllowed(req);
+        checkWrite(req, owner.ownerType, owner.ownerId);
 
         const createdAt = nowIso();
         const insert = db.prepare(
@@ -508,6 +529,7 @@ const mod: HomewickModule = {
         if (code === 'ERR_STREAM_PREMATURE_CLOSE' || req.raw.aborted) throw httpError(400, 'upload_interrupted', 'The upload was interrupted — please try again');
         throw err;
       } finally {
+        arriving.end();
         // Temp files always go; finished files only stay when their rows were saved.
         if (finished) await Promise.all(received.map((r) => storage.removeTmp(r.id)));
         else await cleanUp();
@@ -559,6 +581,8 @@ const mod: HomewickModule = {
       const updated = rowById(row.id);
       if (!updated) throw notFound('No such file');
       const who = whoDid(app, req);
+      // Taken back from the children: so are the lines already written about it.
+      if (sharing && !body.childrenCanSee) app.services.activity?.restrict?.({ module: 'attachments', recordIds: [row.id] }, { adultOnly: true });
       if (sharing) {
         // Logged for grown-ups, as the paperwork itself is: who opened which file to the children, and when.
         app.services.activity?.record({
@@ -612,9 +636,26 @@ const mod: HomewickModule = {
 
     app.services.trash?.handler(FILE_RECORD, {
       module: 'attachments',
-      restore(snapshot) {
+      // Its record may have become more private since (an expense marked private): its guard is asked again. A record
+      // that has gone too lets nobody through, and then what was saved with the file decides.
+      membersNow(snapshot) {
+        const { row } = (snapshot ?? {}) as Partial<FileSnapshot>;
+        if (!row) return null;
+        const only = onlyFor(row);
+        if (only) return only;
+        const members = app.listMembers();
+        const now = members.filter((m) => guardsAllow({ role: m.role, memberId: m.id }, row.owner_type, row.owner_id)).map((m) => m.id);
+        return now.length && now.length < members.length ? now : null;
+      },
+      restore(snapshot, by) {
         const { row } = snapshot as FileSnapshot;
         if (!row || typeof row.id !== 'string' || !ID_SHAPE.test(row.id)) throw badRequest('That file can’t be put back');
+        // A child puts back only a file on a record whose files they may change.
+        if (!grownUp(by.role) && (isAdultOnly(row.owner_type) || !guardsFor(row.owner_type).some((g) => g.childrenMayChange) || !guardsAllow(by, row.owner_type, row.owner_id, 'write'))) {
+          throw forbidden('Ask a grown-up to change these files');
+        }
+        // Where files waiting here are not counted (no server limit), putting one back needs room like a new one.
+        if (quota.operatorBytes() === null) quota.check(row.size);
         const uploader = row.uploaded_by && db.prepare('SELECT 1 FROM members WHERE id = ?').get(row.uploaded_by) ? row.uploaded_by : null;
         db.prepare(
           `INSERT INTO attachments (id, owner_type, owner_id, name, mime, size, label, has_thumb, uploaded_by, created_at, children_can_see, keep_location)
@@ -708,9 +749,10 @@ const mod: HomewickModule = {
       const file = storage.thumb(row.id);
       const size = await sizeOf(file);
 
-      // A thumbnail is written once and never changes (and, made by sharp, carries no metadata).
+      // A thumbnail is written once and never changes (and, made by sharp, carries no metadata), but who is asking
+      // can: the browser keeps its copy and checks with us before using it.
       const etag = `"${row.id}-thumb"`;
-      reply.header('Cache-Control', 'private, max-age=3600');
+      reply.header('Cache-Control', 'private, no-cache');
       reply.header('ETag', etag);
       reply.header('X-Content-Type-Options', 'nosniff');
       if (req.headers['if-none-match'] === etag) return reply.status(304).send();
@@ -792,7 +834,7 @@ const mod: HomewickModule = {
 
     app.services.attachments = {
       guard(prefix, check, opts) {
-        guards.push({ prefix, check, childrenMayChange: opts?.childrenMayChange === true });
+        guards.push({ prefix, check, childrenMayChange: opts?.childrenMayChange === true, onlyFor: opts?.onlyFor });
       },
       removeFor(ownerType, ownerId) {
         const ids = (db.prepare('SELECT id FROM attachments WHERE owner_type = ? AND owner_id = ?').all(ownerType, ownerId) as { id: string }[]).map((r) => r.id);

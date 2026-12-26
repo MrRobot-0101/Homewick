@@ -27,6 +27,7 @@ import { IntegrationsSection } from '../settings/IntegrationsSection';
 import { ErrorNote } from '../settings/components';
 import { useEmberAdmin } from '../ember-admin/data';
 import { EmberSwitch } from '../ember-admin/EmberConsent';
+import { isRefusal } from '../../lib/api';
 import '../ember-admin/ember-admin.css';
 import '../vehicles/vehicles.css';
 import '../pets/pets.css';
@@ -213,7 +214,7 @@ function HomeAssistantConnect() {
 export function EmberStep() {
   const q = useEmberAdmin();
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   return (
     <Card className="onb-area">
       <p>

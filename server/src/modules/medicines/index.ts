@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { HomewickModule } from '../../core/types.js';
 import { createMedicineJobs } from './jobs.js';
-import { createMedicinesPlatform } from './platform.js';
+import { createMedicinesPlatform, TRASH_MEDICINE } from './platform.js';
 import { registerRoutes } from './routes.js';
 import { medicineMigrations } from './schema.js';
 import { registerSubjects } from './subjects.js';
@@ -51,6 +51,11 @@ const mod: HomewickModule = {
       // Someone left the family: their medicines and logs go with them (ON DELETE CASCADE), and they come off
       // every carer list. A log they made for someone else keeps their id and reads as a former member.
       app.services.members?.onRemoved((memberId) => {
+        // Deleted ones too: nothing of theirs waits in Recently deleted.
+        if (app.services.trash) {
+          const gone = app.db.prepare(`DELETE FROM platform_trash WHERE record_type = ? AND json_extract(snapshot, '$.medicine.member_id') = ?`).run(TRASH_MEDICINE, memberId);
+          if (gone.changes) app.bus.publish('trash');
+        }
         const rows = app.db.prepare('SELECT member_id, carer_ids FROM medicines_people WHERE carer_ids LIKE ?').all(`%${JSON.stringify(memberId)}%`) as { member_id: string; carer_ids: string }[];
         for (const r of rows) {
           const ids = (JSON.parse(r.carer_ids) as string[]).filter((id) => id !== memberId);

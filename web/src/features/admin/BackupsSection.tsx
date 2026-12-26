@@ -314,10 +314,16 @@ function OpenBackup({ b, busy, error, onOpen, onClose }: { b: BackupRun; busy: b
   );
 }
 
+/**
+ * The restore commands with the folder's name in them; null when a renamed folder's name has characters a command line
+ * would not read as part of a name.
+ */
+export const commandFor = (template: string, name: string): string | null => (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) ? template.replace('{backup}', () => name) : null);
+
 /** Self-hosted, where restoring from here isn't switched on: the commands to restore this backup on the server. */
 function RestoreByHand({ b, home }: { b: BackupRun; home: HomeRestore }) {
   const [open, setOpen] = useState(false);
-  const command = home.command.replace('{backup}', b.name!);
+  const command = commandFor(home.command, b.name!);
   return (
     <>
       <Button size="sm" icon={<History size={16} />} onClick={() => setOpen(true)}>
@@ -325,25 +331,33 @@ function RestoreByHand({ b, home }: { b: BackupRun; home: HomeRestore }) {
       </Button>
       <Modal open={open} onClose={() => setOpen(false)} title={`Restore the backup from ${whenText(b.startedAt)}`}>
         <div className="adm-restore-body">
-          <p>
-            {command.startsWith('docker')
-              ? 'Run these on the computer that runs Homewick, in the folder that holds compose.yaml.'
-              : 'Run these on the computer that runs Homewick.'}{' '}
-            The backup is checked before anything changes, and the data it replaces is kept.
-          </p>
-          {isProtected(b) && (
+          {command === null ? (
             <p>
-              This backup is protected, so the restore command asks for {b.protection === 'earlier' ? 'the passphrase or recovery key that was in use when it was made' : 'its passphrase or recovery key'}.{b.protection === 'earlier' && ' New backups then use that one again, until you change it here.'}
+              This folder has been renamed to something that can’t go into a command. Give it back the name Homewick gave it (it starts “homewick-backup-” and ends with the date and time), then look here again.
             </p>
+          ) : (
+            <>
+              <p>
+                {command.startsWith('docker')
+                  ? 'Run these on the computer that runs Homewick, in the folder that holds compose.yaml.'
+                  : 'Run these on the computer that runs Homewick.'}{' '}
+                The backup is checked before anything changes, and the data it replaces is kept.
+              </p>
+              {isProtected(b) && (
+                <p>
+                  This backup is protected, so the restore command asks for {b.protection === 'earlier' ? 'the passphrase or recovery key that was in use when it was made' : 'its passphrase or recovery key'}.{b.protection === 'earlier' && ' New backups then use that one again, until you change it here.'}
+                </p>
+              )}
+              <pre className="adm-command" tabIndex={0} aria-label="Commands">
+                {command}
+              </pre>
+              <div>
+                <Button size="sm" icon={<Copy size={16} />} onClick={() => void copyText(command).then((ok) => (ok ? toast('Commands copied', 'success') : toast('Select the text to copy it', 'error')))}>
+                  Copy
+                </Button>
+              </div>
+            </>
           )}
-          <pre className="adm-command" tabIndex={0} aria-label="Commands">
-            {command}
-          </pre>
-          <div>
-            <Button size="sm" icon={<Copy size={16} />} onClick={() => void copyText(command).then((ok) => (ok ? toast('Commands copied', 'success') : toast('Select the text to copy it', 'error')))}>
-              Copy
-            </Button>
-          </div>
           <p>
             To restore from this page instead, set <code>HOMEWICK_RESTORE_IN_APP=1</code> on the server. Only do that if Docker or systemd starts Homewick again whenever it stops.
           </p>

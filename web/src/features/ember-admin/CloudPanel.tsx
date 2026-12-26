@@ -5,6 +5,7 @@ import { LoadingBlock } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { Notice, Panel, Pill } from '../settings/components';
 import { useCloudAllowance } from './data';
+import { readFailed } from '../../lib/api';
 
 const dateText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -66,7 +67,7 @@ export function CloudPanel({ state }: { state: EmberAdminState }) {
                 </div>
               )}
             </dl>
-            {(q.isError || (a && !a.available)) && (
+            {(readFailed(q) || (a && !a.available)) && (
               <p className="set-hint">{a?.message ?? 'Allowance unavailable right now.'}</p>
             )}
           </>

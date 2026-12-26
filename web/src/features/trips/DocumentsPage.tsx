@@ -10,6 +10,7 @@ import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useCountries, useCreateDocument, useDeleteDocument, useSetTraveller, useTravelDocuments, useTravellers, useTrips, useUpdateDocument } from './api';
 import { dateLabel, DOCUMENT_TYPES, documentName, isDate, timeLeft, useToday } from './format';
 import { DocumentCheckRow, LoadError, Pill, type Tone } from './parts';
+import { isRefusal } from '../../lib/api';
 
 interface Target {
   doc?: TravelDocumentView;
@@ -250,7 +251,7 @@ export function DocumentsPage() {
 
       {docs.isPending ? (
         <LoadingBlock label="Loading documents…" />
-      ) : docs.isError || !docs.data ? (
+      ) : !docs.data || isRefusal(docs.error) ? (
         <LoadError what="the documents" error={docs.error} onRetry={() => void docs.refetch()} />
       ) : (
         <>

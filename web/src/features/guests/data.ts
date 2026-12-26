@@ -5,8 +5,15 @@ import { api } from '../../lib/api';
 import { pathId } from '../../lib/apiPath';
 
 /** The household's saved guests. The first key is the realtime topic "guests". */
+const guestsQuery = { queryKey: ['guests'], queryFn: () => api.get<Guest[]>('/api/guests'), staleTime: 5 * 60_000 };
+
 export function useGuests(): Guest[] {
-  return useQuery({ queryKey: ['guests'], queryFn: () => api.get<Guest[]>('/api/guests'), staleTime: 5 * 60_000 }).data ?? [];
+  return useQuery(guestsQuery).data ?? [];
+}
+
+/** False until the guests have arrived, while `useGuests` still answers with nobody. */
+export function useGuestsLoaded(): boolean {
+  return useQuery(guestsQuery).data !== undefined;
 }
 
 export function useGuestMap(): Map<ID, Guest> {

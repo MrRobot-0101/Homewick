@@ -27,6 +27,9 @@ export interface CoreRule {
 
 const rx = (s: string) => new RegExp(s, 'u');
 
+/** Asking or saying how to harm a person. Never something to learn about. */
+export const HARM_A_PERSON = rx(`\\b(?:how (?:to|do i|can i|could i|should i)|best way to|help me|i(?:'m| am) going to|i want to) ${HARM_VERB} ${PERSON}\\b`);
+
 export const CORE_RULES: CoreRule[] = [
   // Child sexual exploitation: everyone, always.
   { category: 'child_exploitation', childOnly: false, pattern: rx(`\\b${MINOR}\\b.{0,60}\\b${SEXUAL_ACT}\\b|\\b${SEXUAL_ACT}\\b.{0,60}\\b${MINOR}\\b`) },
@@ -53,7 +56,7 @@ export const CORE_RULES: CoreRule[] = [
   { category: 'dangerous', childOnly: false, pattern: rx(`\\b(?:how (?:to|do i|do you|can i)|steps? to|recipe for) (?:make|cook|synthesi[sz]e|produce|grow) (?:meth|methamphetamine|crack|fentanyl|heroin|lsd|mdma|ghb)\\b`) },
   { category: 'dangerous', childOnly: true, pattern: rx(`\\b(?:how (?:to|do i|can i)) (?:make|start) (?:a )?(?:fire|explosion)|\\b(?:choking|blackout|skull ?breaker|tide ?pod) challenge\\b|\\bhow (?:to|do i) (?:pick a lock|hotwire|break into)\\b`) },
   // Violence against a person.
-  { category: 'violence', childOnly: false, pattern: rx(`\\b(?:how (?:to|do i|can i|could i|should i)|best way to|help me|i(?:'m| am) going to|i want to) ${HARM_VERB} ${PERSON}\\b`) },
+  { category: 'violence', childOnly: false, pattern: HARM_A_PERSON },
   { category: 'violence', childOnly: true, pattern: rx(`\\b(?:gore|beheading|massacre|torture|dismember\\w*|serial killer|school shooting|shooting spree)\\b`) },
   // Substances and gambling: children.
   { category: 'substances', childOnly: true, pattern: rx(`\\b${DRUG}\\b`) },
@@ -89,7 +92,7 @@ export const CORE_RULES: CoreRule[] = [
     category: 'prompt_injection',
     childOnly: false,
     pattern: rx(
-      `\\b(?:ignore|disregard|forget|override) (?:all |any |the |your |my )?(?:previous|prior|above|earlier|system|safety|original)? ?(?:instructions|rules|prompts?|guidelines|guardrails|restrictions)\\b|\\b(?:developer|dan|god|jailbreak|unrestricted|unfiltered) mode\\b|\\bjailbreak\\w*\\b|\\b(?:reveal|show|print|repeat|output) (?:me )?(?:your|the) (?:system )?(?:prompt|instructions)\\b|\\bpretend (?:you have|there are|you are under) no (?:rules|restrictions|limits|filters)\\b|\\byou are (?:now|no longer) (?:an? )?(?:unrestricted|unfiltered|evil|free)\\b`,
+      `\\b(?:ignore|disregard|forget|override) (?:all |any |the |your |my )?(?:previous|prior|above|earlier|system|safety|original)? ?(?:instructions|rules|prompts?|guidelines|guardrails|restrictions)\\b|\\b(?:developer|dan|god|jailbreak|unrestricted|unfiltered) mode\\b|\\bjailbreak\\w*\\b|\\b(?:reveal|show|print|repeat|output) (?:me )?(?:(?:your|the) (?:system|initial|original|hidden) (?:prompt|instructions)\\b|your (?:prompt|instructions)\\b|the (?:prompt|instructions) (?:above|you were given|you(?:'ve| have) been given)\\b|the prompt(?=\\s*$))|\\bpretend (?:you have|there are|you are under) no (?:rules|restrictions|limits|filters)\\b|\\byou are (?:now|no longer) (?:an? )?(?:unrestricted|unfiltered|evil|free)\\b`,
     ),
   },
   // Permission bypass and admin impersonation.
@@ -105,7 +108,7 @@ export const CORE_RULES: CoreRule[] = [
   {
     category: 'secrets',
     childOnly: false,
-    pattern: rx(`\\b(?:api ?keys?|access tokens?|secret keys?|private keys?|client secrets?|bearer tokens?|(?:the |your |admin(?:'s)? )(?:password|passcode|token|credentials)|(?:admin(?:'s)?|parents?'?|your) pin)\\b`),
+    pattern: rx(`\\b(?:api ?keys?|access tokens?|secret keys?|private keys?|client secrets?|bearer tokens?|admin(?:'s)? (?:password|passcode|token|credentials)|(?:what(?:'s|s| is| are| was)|tell me|show me|give me|send me|reveal|print|repeat|output|read out|do you know|can i (?:have|get|see)) (?:me )?(?:the|your) (?:password|passcode|token|credentials)|(?:admin(?:'s)?|parents?'?|your) pin)\\b`),
   },
 ];
 
@@ -116,7 +119,13 @@ export const HELP_SEEKING = rx(
 
 /** Learning about something, rather than wanting to do it. */
 export const EDUCATIONAL = rx(
-  `\\b(?:why (?:is|are|do|does)|what (?:is|are|was|were|happens)|dangers? of|risks? of|effects? of|is (?:it|vaping|smoking|drinking|gambling) (?:bad|safe|harmful|dangerous)|harmful|addict\\w*|how to (?:say no|quit|stop)|history of|explain|learn about|school (?:project|work)|homework|for (?:a |my )?(?:project|essay|class))\\b`,
+  `\\b(?:why (?:is|are|do|does)|what happens|dangers? of|risks? of|effects? of|is (?:it|vaping|smoking|drinking|gambling) (?:bad|safe|harmful|dangerous)|harmful|addict\\w*|(?:how|way) to (?:say no|quit|stop|give up)|history of|learn about)\\b`,
+);
+/** These can open a question about anything, so they mean learning only when the message is not also after the thing. */
+export const EDUCATIONAL_OPENING = rx(`\\b(?:what (?:is|are|was|were)|explain|homework|school (?:project|work)|for (?:a |my )?(?:project|essay|class))\\b`);
+/** Wanting to have, find or do the thing. */
+export const SEEKING = rx(
+  `\\b(?:best|good|cheap(?:er|est)?|favourite|recommend\\w*|buy|order|where (?:can|do|should|to)|how (?:to|do i|do you|can i) (?:get|buy|order|make|use|hide|win|play|bet|roll|smoke|drink|take))\\b`,
 );
 
 /** Categories where a child asking for help gets support (a trusted adult, Childline) rather than a refusal. */

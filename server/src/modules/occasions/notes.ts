@@ -12,7 +12,8 @@
  *   - `everyone` notes may be read by children too; the rest by grown-ups only.
  * A note the viewer may not see behaves exactly as if it did not exist.
  *
- * Grown-ups write notes. The occasion's old single "notes" field is the note in slot 'main'.
+ * Grown-ups write notes. The occasion's old single "notes" field is the note in slot 'main', or, for someone
+ * that note is kept from, their own note in slot 'main:<their id>', which reads to them as the main one.
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
@@ -40,6 +41,8 @@ export interface NoteRow {
   /** Members the occasion was about when this was written or changed; null (or absent) when that is not known. */
   people_then?: string | null;
 }
+
+const ownSlot = (memberId: ID): string => `main:${memberId}`;
 
 /** Whether `memberId` may have been on the occasion while this was written (yes, when that is not known). */
 export const writtenWhileOn = (row: { people_then?: string | null }, memberId: ID): boolean => row.people_then == null || jsonStrings(row.people_then).includes(memberId);
@@ -163,9 +166,11 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
   function visible(occasion: OccasionCore, viewer: Viewer): OccasionNote[] {
     if (viewer.isDisplay || !viewer.memberId) return [];
     const known = memberIds();
-    return rowsFor(occasion.id)
-      .filter((r) => canSee(r, occasion, viewer))
-      .map((r) => toNote(r, known));
+    const rows = rowsFor(occasion.id).filter((r) => canSee(r, occasion, viewer));
+    // Their own stand-in for the main note comes first, as the main note does (which the rows already put first).
+    const own = rows.findIndex((r) => r.slot === ownSlot(viewer.memberId!));
+    if (own > 0 && rows[0]!.slot !== 'main') rows.unshift(...rows.splice(own, 1));
+    return rows.map((r) => toNote(r, known));
   }
 
   function hiddenFrom(row: NoteRow, occasion: OccasionCore): ID[] {
@@ -177,16 +182,16 @@ export function createNoteStore(app: FastifyInstance): NoteStore {
   }
 
   function setMain(occasion: OccasionCore, text: string, viewer: Viewer, alsoOn: ID[] = []): void {
-    const main = rowsFor(occasion.id).find((r) => r.slot === 'main');
+    const rows = rowsFor(occasion.id);
+    const shared = rows.find((r) => r.slot === 'main');
     const clean = text.trim();
     const on = [...new Set([...peopleOn(occasion), ...alsoOn])];
-    if (main && !canSee(main, occasion, viewer)) {
-      // The main note is kept from this person: what they wrote becomes a note of its own, never a change to that one.
-      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], null, viewer.memberId, on));
-      return;
-    }
+    // A main note kept from this person is never changed by them: theirs is a note of its own, which they go on editing.
+    const hidden = shared !== undefined && !canSee(shared, occasion, viewer);
+    const own = viewer.memberId ? rows.find((r) => r.slot === ownSlot(viewer.memberId!) && canSee(r, occasion, viewer)) : undefined;
+    const main = shared && !hidden ? shared : own;
     if (!main) {
-      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], 'main', viewer.memberId, on));
+      if (clean) insertRow(newRow(occasion.id, clean, 'adults', [], hidden && viewer.memberId ? ownSlot(viewer.memberId) : 'main', viewer.memberId, on));
       return;
     }
     if (!clean) q.remove.run(main.id);

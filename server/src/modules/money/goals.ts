@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import type { IsoDate, SavingsGoal, SavingsGoalContribution, SavingsGoalDetail } from '@homewick/shared';
-import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { badRequest, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { Engine } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';
 import { gbp, goalProgress, toPence, toPounds } from './maths.js';
@@ -229,6 +229,9 @@ export function registerGoals(engine: Engine): Goals {
     if (!row) throw notFound('No such entry');
     q.removeContribution.run(row.id);
     checkReached(goal.id);
+    const what = `${gbp(Math.abs(row.amount_pence))} ${row.amount_pence < 0 ? 'taken out of' : 'put towards'} ${goal.name}`;
+    keepDeleted(app, req, { recordType: 'money.contribution', recordId: row.id, title: `Savings entry: ${what}`, snapshot: row });
+    logActivity(app, req, { action: 'deleted', recordType: 'money.goal', recordId: goal.id, summary: `${nameOf(app, req)} removed a savings entry: ${what}`, url: `/money/goals/${goal.id}` });
     engine.changed();
     return detail(goal.id);
   });
@@ -239,6 +242,17 @@ export function registerGoals(engine: Engine): Goals {
       const snap = snapshot as { goal: GoalRow; contributions: ContributionRow[] };
       q.insert.run(snap.goal);
       for (const c of snap.contributions ?? []) q.insertContribution.run(c);
+      engine.changed();
+    },
+  });
+
+  app.services.trash?.handler('money.contribution', {
+    module: 'money',
+    restore(snapshot) {
+      const row = snapshot as ContributionRow;
+      if (!q.get.get(row.goal_id)) throw httpError(409, 'goal_gone', 'Put the savings goal back first');
+      q.insertContribution.run(row);
+      checkReached(row.goal_id);
       engine.changed();
     },
   });

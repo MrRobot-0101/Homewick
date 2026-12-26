@@ -29,6 +29,13 @@ describe('parsePounds', () => {
     expect(parsePounds('1.234')).toBeNaN();
     expect(parsePounds('-3')).toBeNaN();
   });
+
+  it('reads a comma before the pence as a decimal point', () => {
+    expect(parsePounds('12,50')).toBe(12.5);
+    expect(parsePounds('1.234,56')).toBe(1234.56);
+    expect(parsePounds('1,200')).toBe(1200);
+    expect(parsePounds('12,5,0')).toBeNaN();
+  });
 });
 
 describe('pence helpers', () => {

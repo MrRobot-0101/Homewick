@@ -6,6 +6,7 @@ import { Button, Card, EmptyState, IconButton, LoadingBlock, Page, confirmDialog
 import { useDeleteArchivedGift, useFormerArchive, usePurgeFormer } from './api';
 import { STATUS, pounds } from './format';
 import { LoadError, Pill, Tabs } from './parts';
+import { isRefusal } from '../../lib/api';
 
 function GiftLine({ gift }: { gift: ArchivedGift }) {
   const remove = useDeleteArchivedGift();
@@ -88,7 +89,7 @@ export function FormerPage() {
       <Tabs />
       {archive.isPending ? (
         <LoadingBlock />
-      ) : archive.isError ? (
+      ) : !archive.data || isRefusal(archive.error) ? (
         <LoadError what="the presents kept" onRetry={() => void archive.refetch()} />
       ) : archive.data.length === 0 ? (
         <EmptyState icon="📦" title="Nothing kept" />

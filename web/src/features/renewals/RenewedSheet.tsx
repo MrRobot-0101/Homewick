@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import type { RenewalView, RenewedInput } from '@homewick/shared';
-import { Button, Field, Modal, TextInput, toast, toastError } from '../../ui';
-import { useMarkRenewed } from './api';
+import { Button, Field, Modal, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { useMarkRenewed, useUpdateRenewal } from './api';
 import { isDate, longDate, money, nextDateAfter, parseAmount, savingLine, sinceWord, useToday } from './format';
 import { kindMeta } from './kinds';
 
@@ -13,10 +13,13 @@ import { kindMeta } from './kinds';
 export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null; onClose: () => void }) {
   const today = useToday();
   const mutation = useMarkRenewed();
+  const update = useUpdateRenewal();
   const [provider, setProvider] = useState('');
   const [price, setPrice] = useState('');
   const [nextDate, setNextDate] = useState('');
   const [suggested, setSuggested] = useState('');
+  // What was there when this was opened: the renewal may move on underneath while someone types.
+  const [opened, setOpened] = useState<{ date: string; provider: string; price: number | null }>({ date: '', provider: '', price: null });
 
   const id = renewal?.id;
   useEffect(() => {
@@ -26,6 +29,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
     setPrice(renewal.price === null ? '' : String(renewal.price));
     setNextDate(next);
     setSuggested(next);
+    setOpened({ date: renewal.renewalDate, provider: renewal.provider, price: renewal.price });
     // Re-seed only when a different renewal is opened, not on every background refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -43,7 +47,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (priceError || dateError) return;
-    const input: RenewedInput = { provider: provider.trim(), renewing: renewal.renewalDate };
+    const input: RenewedInput = { provider: provider.trim(), renewing: opened.date };
     // Only say what was actually stated: an empty price leaves the old one alone.
     if (amount !== null) input.price = amount;
     // Leave the date to the server unless it was changed here — it knows the real day of the month.
@@ -52,6 +56,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
       { id: renewal.id, input },
       {
         onSuccess: (updated) => {
+          if (updated.alreadyRenewed) return void keepTyped(updated, input);
           const saved = updated.history[0] ? savingLine(updated.history[0].saving, updated.currency, since) : null;
           const next = updated.archived ? 'Finished and archived.' : `Next due ${longDate(updated.renewalDate)}.`;
           toast(saved ? `${saved.text}. ${next}` : `Saved. ${next}`, 'success');
@@ -60,6 +65,20 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
         onError: toastError,
       },
     );
+  };
+
+  /** Someone else marked it first, so nothing was saved: say so, and offer to keep what was typed. */
+  const keepTyped = async (current: RenewalView, typed: RenewedInput) => {
+    const patch = {
+      // Only what was changed here, and is not there already.
+      ...(typed.price != null && typed.price !== opened.price && typed.price !== current.price ? { price: typed.price } : {}),
+      ...(typed.provider !== undefined && typed.provider !== opened.provider && typed.provider !== current.provider ? { provider: typed.provider } : {}),
+    };
+    onClose();
+    if (Object.keys(patch).length === 0) return void toast(`Already marked as renewed. Next due ${longDate(current.renewalDate)}.`, 'success');
+    const what = [patch.provider !== undefined && 'who it’s with', patch.price !== undefined && `the price of ${money(patch.price, current.currency)}`].filter(Boolean).join(' and ');
+    const save = await confirmDialog({ title: 'Already marked as renewed', body: `Nothing you typed has been saved yet. Save ${what} to it?`, confirmLabel: 'Save' });
+    if (save) update.mutate({ id: current.id, patch }, { onSuccess: () => toast('Saved', 'success'), onError: toastError });
   };
 
   return (

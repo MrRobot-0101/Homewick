@@ -33,7 +33,7 @@ export function normaliseOffer(item: SourcedOffer, sourceId: string): Omit<Offer
   const discountedPrice = money(item.discountedPrice);
   const free = item.free === true || discountedPrice === 0;
   const pct = percentSaved(standardPrice, discountedPrice) ?? (typeof item.percentSaved === 'number' && item.percentSaved > 0 && item.percentSaved < 100 ? Math.round(item.percentSaved) : null);
-  const kinds = new Set<OfferKind>([...(item.kinds ?? []), ...classifyOffer(text, { free, hasDiscount: pct !== null })]);
+  const kinds = new Set<OfferKind>([...(item.kinds ?? []), ...classifyOffer(text, { free, price: discountedPrice, hasDiscount: pct !== null })]);
   const groupSize = item.groupSize ?? (item.pricePer === 'group' ? groupSizeFrom(text) : null);
   const place = item.town ? { name: item.town } : placeIn(`${title} ${item.venue ?? ''}`);
   return {
@@ -73,9 +73,13 @@ export function normaliseOffer(item: SourcedOffer, sourceId: string): Omit<Offer
   };
 }
 
-/** The day an offer stops being useful: its closing day, else the end of the event it is for. */
-export function lastUsefulDay(o: Pick<OfferRow, 'expiresOn' | 'eventEnd' | 'eventStart' | 'ballotClosesOn' | 'bookUntil'>): IsoDate | null {
-  return o.expiresOn ?? o.eventEnd ?? o.eventStart ?? o.bookUntil ?? null;
+/**
+ * The day an offer stops being useful: its closing day, else the end of the event it is for, else the day its ballot
+ * closes (unless tickets go on sale after that).
+ */
+export function lastUsefulDay(o: Pick<OfferRow, 'expiresOn' | 'eventEnd' | 'eventStart' | 'ballotClosesOn' | 'bookUntil' | 'releaseAt'>): IsoDate | null {
+  const ballot = o.ballotClosesOn && !(o.releaseAt && o.releaseAt.slice(0, 10) > o.ballotClosesOn) ? o.ballotClosesOn : null;
+  return o.expiresOn ?? o.eventEnd ?? o.eventStart ?? o.bookUntil ?? ballot;
 }
 
 export function createOffersIngest(store: OffersStore, today: () => IsoDate) {

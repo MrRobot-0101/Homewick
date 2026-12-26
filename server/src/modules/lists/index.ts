@@ -4,7 +4,7 @@ import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '
 import type { HomewickModule } from '../../core/types.js';
 import { editConflict } from '../../core/conflicts.js';
 import { handleSubject } from '../../core/notification-subjects.js';
-import { badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { aisleFor } from './aisles.js';
 import { createAddNotifier } from './notifier.js';
 import { MAX_QUANTITY_LENGTH, mergeQuantity, parseQuantity } from './quantity.js';
@@ -99,6 +99,18 @@ const TYPE_DEFAULTS: Record<ListType, { icon: string; color: string }> = {
 const CUSTOM_COLORS = ['#C2912B', '#8A5CB8', '#2F7F86', '#C74B7A', '#D9603B', '#7A6A58'];
 
 const MAX_SUGGESTIONS = 12;
+
+/* Far more than a household uses; lists, their items and their history are read whole. */
+const MAX_LISTS = 200;
+const MAX_ITEMS_PER_LIST = 5000;
+/** Remembered names per list, for suggestions: the least recently used go first. */
+const MAX_HISTORY_PER_LIST = 1000;
+
+/* "Kate gave you a job" is a push each time: this many to one person from one sender in a while, then none. */
+const JOB_NOTICE_WINDOW_MS = 10 * 60_000;
+const JOB_NOTICES_PER_MEMBER = 10;
+/** A wall display does not say who is at it. */
+const JOB_NOTICES_PER_WALL = 5;
 
 /* ───────────────────────────── Validation ───────────────────────────── */
 
@@ -257,6 +269,7 @@ const mod: HomewickModule = {
          WHERE id = @id`,
       ),
       deleteItem: db.prepare('DELETE FROM list_items WHERE id = ?'),
+      doneItems: db.prepare('SELECT * FROM list_items WHERE list_id = ? AND done = 1 ORDER BY sort_order, created_at, rowid'),
       clearDone: db.prepare('DELETE FROM list_items WHERE list_id = ? AND done = 1'),
       setItemOrder: db.prepare('UPDATE list_items SET sort_order = ? WHERE id = ?'),
 
@@ -264,7 +277,13 @@ const mod: HomewickModule = {
         `INSERT INTO list_item_history (list_id, text_key, text, uses, last_used_at) VALUES (?, ?, ?, 1, ?)
          ON CONFLICT (list_id, text_key) DO UPDATE SET uses = uses + 1, text = excluded.text, last_used_at = excluded.last_used_at`,
       ),
-      history: db.prepare('SELECT text_key, text, uses, last_used_at FROM list_item_history WHERE list_id = ?'),
+      history: db.prepare(`SELECT text_key, text, uses, last_used_at FROM list_item_history WHERE list_id = ? ORDER BY last_used_at DESC LIMIT ${MAX_HISTORY_PER_LIST}`),
+      forgetOldest: db.prepare(
+        `DELETE FROM list_item_history WHERE rowid IN
+           (SELECT rowid FROM list_item_history WHERE list_id = ? ORDER BY last_used_at DESC, rowid DESC LIMIT -1 OFFSET ${MAX_HISTORY_PER_LIST})`,
+      ),
+      itemCount: db.prepare('SELECT COUNT(*) AS n FROM list_items WHERE list_id = ?'),
+      hasDatedJobs: db.prepare('SELECT 1 FROM list_items WHERE list_id = ? AND done = 0 AND assignee_id IS NOT NULL AND due_date IS NOT NULL LIMIT 1'),
       memberExists: db.prepare('SELECT 1 FROM members WHERE id = ?'),
     };
 
@@ -288,6 +307,10 @@ const mod: HomewickModule = {
     };
 
     const changed = () => app.bus.publish('lists');
+    const remember = (listId: string, key: string, text: string, now: string): void => {
+      q.remember.run(listId, key, text, now);
+      q.forgetOldest.run(listId);
+    };
     /** A job with someone's name and a date on it shows on Today's "Coming up": refresh that too. */
     const agendaTouched = (...rows: (ItemRow | undefined)[]) => {
       if (rows.some((r) => r?.assignee_id && r.due_date)) app.bus.publish('agenda');
@@ -302,13 +325,25 @@ const mod: HomewickModule = {
       if (memberId && !item.done) notifier.added(item.list_id, memberId, { id: item.id, text: item.text });
     };
 
+    /** When each sender's recent job notices to each person went. */
+    const jobNotices = new Map<string, number[]>();
+    const mayTell = (actorId: ID | null, to: ID): boolean => {
+      const now = Date.now();
+      const key = `${actorId ?? 'wall'}:${to}`;
+      const recent = (jobNotices.get(key) ?? []).filter((at) => now - at < JOB_NOTICE_WINDOW_MS);
+      const allowed = recent.length < (actorId ? JOB_NOTICES_PER_MEMBER : JOB_NOTICES_PER_WALL);
+      if (allowed) recent.push(now);
+      jobNotices.set(key, recent);
+      return allowed;
+    };
+
     /** "Kate gave you a job": tell the person a to-do was just given to (never the person who gave it). */
     const tellAssignee = (actorId: ID | null, list: ListRow, item: ItemRow): void => {
       const to = item.assignee_id;
       if (!to || to === actorId || item.done || list.type === 'shopping') return;
       try {
         const notify = app.services.notify;
-        if (!notify) return;
+        if (!notify || !mayTell(actorId, to)) return;
         const who = actorId ? app.listMembers().find((m) => m.id === actorId)?.name : undefined;
         const due = item.due_date ? ` · due ${dueWords(item.due_date)}` : '';
         const sent = notify.send({
@@ -317,7 +352,6 @@ const mod: HomewickModule = {
           body: `On ${list.name}${due}`,
           url: `/lists/${list.id}`,
           memberIds: [to],
-          dedupeKey: `list-assign:${item.id}:${to}:${item.due_date ?? ''}`,
           // Ticked off by anyone, deleted or handed to someone else: it goes (see the "list-item" handler below).
           about: { type: 'list-item', id: item.id },
         });
@@ -335,11 +369,14 @@ const mod: HomewickModule = {
     };
 
     /* To-dos given to someone with a due date: on Today ("Coming up") and a reminder on the day, for them. */
+    // At most 200 each, so one person's backlog never crowds out anybody else's jobs.
     const jobsDue = db.prepare(
-      `SELECT i.id, i.text, i.due_date, i.assignee_id, l.id AS list_id, l.name AS list_name
-         FROM list_items i JOIN lists l ON l.id = i.list_id
-        WHERE i.done = 0 AND i.assignee_id IS NOT NULL AND i.due_date IS NOT NULL AND i.due_date <= ? AND l.archived = 0 AND l.type != 'shopping'
-        ORDER BY i.due_date LIMIT 200`,
+      `SELECT id, text, due_date, assignee_id, list_id, list_name FROM (
+         SELECT i.id, i.text, i.due_date, i.assignee_id, l.id AS list_id, l.name AS list_name,
+                ROW_NUMBER() OVER (PARTITION BY i.assignee_id ORDER BY i.due_date) AS theirs
+           FROM list_items i JOIN lists l ON l.id = i.list_id
+          WHERE i.done = 0 AND i.assignee_id IS NOT NULL AND i.due_date IS NOT NULL AND i.due_date <= ? AND l.archived = 0 AND l.type != 'shopping'
+       ) WHERE theirs <= 200 ORDER BY due_date`,
     );
     app.registry?.agenda('lists', (from, to) => {
       const today = localDate(app.settings.get().timezone);
@@ -411,6 +448,7 @@ const mod: HomewickModule = {
       const body = parse(listSchema, req.body);
       const type: ListType = body.type ?? 'custom';
       const stats = q.listStats.get() as { n: number; max: number | null; custom: number | null };
+      if (stats.n >= MAX_LISTS) throw badRequest(`You can have up to ${MAX_LISTS} lists. Delete one you no longer use first.`);
       const id = newId();
       q.insertList.run({
         id,
@@ -446,6 +484,8 @@ const mod: HomewickModule = {
       });
       changed();
       const after = listRow(row.id);
+      // Today's "Coming up" leaves out archived and shopping lists, and names the list.
+      if ((after.archived !== row.archived || after.type !== row.type || after.name !== row.name) && q.hasDatedJobs.get(row.id)) app.bus.publish('agenda');
       platform.updated(req, row, after);
       return toList(after);
     });
@@ -454,15 +494,17 @@ const mod: HomewickModule = {
     app.delete<{ Params: { id: string } }>('/api/lists/:id', { config: { adult: true } }, async (req) => {
       const row = listRow(req.params.id);
       const snapshot = platform.snapshot(row.id);
+      const dated = q.hasDatedJobs.get(row.id);
       q.deleteList.run(row.id); // items and history go with it (ON DELETE CASCADE)
       changed();
+      if (dated) app.bus.publish('agenda');
       platform.deleted(req, snapshot);
       return { ok: true };
     });
 
     /* ─────────────── Items ─────────────── */
 
-    app.post<{ Params: { id: string } }>('/api/lists/:id/items', { config: { displayWritable: true } }, async (req): Promise<ListItem> => {
+    app.post<{ Params: { id: string } }>('/api/lists/:id/items', { config: { displayWritable: true } }, async (req): Promise<ListItem & { added?: boolean }> => {
       const list = listRow(req.params.id);
       const body = parse(itemSchema, req.body);
       checkAssignee(body.assigneeId);
@@ -480,7 +522,7 @@ const mod: HomewickModule = {
       const done = body.done ?? false;
 
       const saved = db.transaction((): ItemRow => {
-        q.remember.run(list.id, key, text, now);
+        remember(list.id, key, text, now);
 
         // Already on the shopping list and not yet bought: top it up instead of listing it twice.
         const twin = shopping && !done ? (q.openTwin.get(list.id, key) as ItemRow | undefined) : undefined;
@@ -501,6 +543,7 @@ const mod: HomewickModule = {
           return itemRow(list.id, twin.id);
         }
 
+        if ((q.itemCount.get(list.id) as { n: number }).n >= MAX_ITEMS_PER_LIST) throw badRequest('This list is full. Clear the ticked items to make room.');
         const explicitSection = body.section ?? '';
         const last = (q.lastOpen.get(list.id) as { max: number | null }).max;
         const row: ItemRow = {
@@ -530,7 +573,8 @@ const mod: HomewickModule = {
       if (saved.created_at === now && !saved.done) platform.itemAdded(req, list, saved);
       if (saved.created_at === now && body.assigneeId) tellAssignee(memberId, list, saved);
       agendaTouched(saved);
-      return forViewer(req, toItem(saved));
+      // `added` tells a new item from one already on the list that this topped up (the app takes back only a new one).
+      return { ...forViewer(req, toItem(saved)), ...(saved.created_at === now ? { added: true } : {}) };
     });
 
     /**
@@ -541,6 +585,12 @@ const mod: HomewickModule = {
       const list = listRow(listId);
       const row = itemRow(list.id, itemId);
       const body = parse(patchSchema, input);
+      // A wall display is not sent an item's notes, and ones already there are kept. A blank is what it was sent. The answer
+      // is the same whatever the notes say.
+      if (onWall(req) && row.notes && body.notes !== undefined) {
+        if (body.notes) throw forbidden('This item already has notes. Change them on a phone or computer.');
+        delete body.notes;
+      }
       const clash = editConflict<ListItemBase>({
         recordType: 'list.item',
         recordId: row.id,
@@ -603,7 +653,7 @@ const mod: HomewickModule = {
           due_date: body.dueDate === undefined ? row.due_date : body.dueDate,
           sort_order: body.sortOrder ?? row.sort_order,
         });
-        if (renamed) q.remember.run(list.id, key, text, nowIso());
+        if (renamed) remember(list.id, key, text, nowIso());
       })();
       changed();
       if (done !== Boolean(row.done)) platform.itemDone(req, list, { id: row.id, text }, done);
@@ -631,9 +681,13 @@ const mod: HomewickModule = {
 
     app.post<{ Params: { id: string } }>('/api/lists/:id/clear-done', async (req): Promise<{ removed: number }> => {
       const list = listRow(req.params.id);
-      const removed = q.clearDone.run(list.id).changes;
+      const removed = db.transaction(() => {
+        const items = q.doneItems.all(list.id) as ItemRow[];
+        q.clearDone.run(list.id);
+        platform.cleared(req, { id: list.id, name: list.name }, items.map((i) => ({ ...i })));
+        return items.length;
+      })();
       if (removed) changed();
-      platform.cleared(req, { id: list.id, name: list.name }, removed);
       return { removed };
     });
 

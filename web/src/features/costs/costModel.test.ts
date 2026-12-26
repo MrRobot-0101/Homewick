@@ -31,6 +31,27 @@ describe('syncRows', () => {
   });
 });
 
+describe('a saved split opened again', () => {
+  const share = (memberId: string, name: string, paid = false) => ({ memberId, guestId: null, name, amount: 50, paid, paidAt: null });
+  const saved = (shares: ReturnType<typeof share>[]) => costDraftFrom({ split: 'equal', dueBy: null, shares, paidTotal: 0, outstanding: 100 });
+
+  it('does not put back someone who was taken off', () => {
+    const d = syncRows(saved([share('mum', 'Mum', true), share('sam', 'Sam')]), [mum, sam, nan]);
+    expect(d.rows.map((r) => [r.key, r.amount, r.paid])).toEqual([['m:mum', '50', true], ['m:sam', '50', false]]);
+    expect(syncRows(d, [mum, sam, nan])).toBe(d);
+    // Taken out of who is going and put back in: a share again.
+    expect(syncRows(syncRows(d, [mum, sam]), [mum, sam, nan]).rows.map((r) => r.key)).toEqual(['m:mum', 'm:sam', 'g:nan']);
+  });
+  it('keeps the order it was saved in, so the odd penny stays where it was', () => {
+    const d = syncRows(saved([share('sam', 'Sam'), share('mum', 'Mum')]), [mum, sam]);
+    expect(d.rows.map((r) => r.key)).toEqual(['m:sam', 'm:mum']);
+  });
+  it('drops someone who stops going, and keeps someone who had a share without going', () => {
+    const d = syncRows(saved([share('mum', 'Mum'), share('sam', 'Sam'), share('dad', 'Dad')]), [mum, sam]);
+    expect(syncRows(d, [mum]).rows.map((r) => r.key)).toEqual(['m:mum', 'm:dad']);
+  });
+});
+
 describe('checkCost', () => {
   it('wants a total and a person', () => {
     expect(checkCost(on([mum]), '').problem).toBe('Add the total cost');
@@ -89,7 +110,9 @@ describe('API conversions', () => {
     expect(d).toMatchObject({ on: true, total: '100', bookedBy: 'mum' });
     expect(d.rows.map((r) => r.amount)).toEqual(['50', '50']);
     expect(bookingWithPaid(b, 1, true)?.shares[1]).toEqual({ guestId: 'nan', amount: 50, paid: true });
-    expect(bookingWithPaid({ ...b, shares: [...b.shares, { memberId: null, guestId: null, name: 'Old', amount: 0, paid: false, paidAt: null }] }, 0, true).shares[2]).toEqual({ name: 'Old', amount: 0, paid: false });
+    // The other shares say nothing about being paid, so a tick made elsewhere meanwhile is kept by the server.
+    expect(bookingWithPaid({ ...b, shares: [...b.shares, { memberId: null, guestId: null, name: 'Old', amount: 0, paid: false, paidAt: null }] }, 0, true).shares[2]).toEqual({ name: 'Old', amount: 0 });
+    expect(bookingWithPaid(b, 1, false).shares).toEqual([{ memberId: 'mum', amount: 50 }, { guestId: 'nan', amount: 50, paid: false }]);
   });
 });
 

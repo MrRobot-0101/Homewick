@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
+import { isValid, parseISO } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ListPlus } from 'lucide-react';
 import type { ID, IsoDate, List, ShoppingAddInput, ShoppingAddResult, ShoppingLine, ShoppingPlan } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, ApiRequestError, readFailed } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, LoadingBlock, Page, Select, TextInput, toast, toastError } from '../../ui';
 import { useAddShopping, useLists, useMealSettings, useShopping } from './api';
-import { dayAndDate, daysText, niceDate, PLACE_LABEL, plusDays, pounds, roughPounds, todayIso, weekStartFor } from './format';
+import { dayAndDate, daysText, lastShoppingDay, niceDate, PLACE_LABEL, plusDays, pounds, roughPounds, todayIso, weekStartFor } from './format';
 import { MealsTabs } from './parts';
 import { PriceModal, type PriceTarget } from './PriceModal';
 
-const isDate = (s: string | null): s is IsoDate => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isDate = (s: string | null): s is IsoDate => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && isValid(parseISO(s));
 
 /** "Fajitas", "Fajitas and Roast chicken", "Fajitas, Soup and Roast chicken". */
 const listOf = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
@@ -55,7 +56,8 @@ export function ShoppingPage() {
   const today = todayIso();
   const weekStart = weekStartFor(today, settings?.weekStartsOn === 0 ? 0 : 1);
   const from = isDate(params.get('from')) ? params.get('from')! : today;
-  const to = isDate(params.get('to')) && params.get('to')! >= from ? params.get('to')! : plusDays(weekStart, 6) > from ? plusDays(weekStart, 6) : plusDays(from, 6);
+  const asked = isDate(params.get('to')) && params.get('to')! >= from ? params.get('to')! : plusDays(weekStart, 6) > from ? plusDays(weekStart, 6) : plusDays(from, 6);
+  const to = asked > lastShoppingDay(from) ? lastShoppingDay(from) : asked;
   const setRange = (f: IsoDate, t: IsoDate) => setParams({ from: f, to: t < f ? f : t }, { replace: true });
 
   // With a shopping day set, the page opens on the next shop; picking dates (or a link with dates) shows those instead.
@@ -192,7 +194,7 @@ export function ShoppingPage() {
               <TextInput type="date" value={from} onChange={(e) => isDate(e.target.value) && setRange(e.target.value, to)} />
             </Field>
             <Field label="To">
-              <TextInput type="date" value={to} min={from} onChange={(e) => isDate(e.target.value) && setRange(from, e.target.value)} />
+              <TextInput type="date" value={to} min={from} max={lastShoppingDay(from)} onChange={(e) => isDate(e.target.value) && setRange(from, e.target.value)} />
             </Field>
           </div>
           <div className="meals-chips">
@@ -217,7 +219,7 @@ export function ShoppingPage() {
       )}
 
       {shopping.isLoading && <LoadingBlock label="Adding up the ingredients…" />}
-      {shopping.isError && <EmptyState icon="🧺" title="The shopping would not load" body="Check your connection and try again." action={<Button onClick={() => shopping.refetch()}>Try again</Button>} />}
+      {readFailed(shopping) && <EmptyState icon="🧺" title="The shopping would not load" body={shopping.error instanceof ApiRequestError && shopping.error.status === 400 ? shopping.error.message : 'Check your connection and try again.'} action={<Button onClick={() => shopping.refetch()}>Try again</Button>} />}
 
       {plan && lines.length === 0 && (
         <EmptyState

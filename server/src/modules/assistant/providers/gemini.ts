@@ -19,10 +19,12 @@ export interface GeminiOptions {
   modelCaps?: (model: string) => Partial<ProviderCapabilities>;
 }
 
-type Part =
+/** `thoughtSignature`: Gemini 3 refuses a function call sent back without the one it came with. */
+type Part = { thoughtSignature?: string } & (
   | { text: string }
   | { functionCall: { name: string; args: unknown; id?: string } }
-  | { functionResponse: { name: string; response: unknown; id?: string } };
+  | { functionResponse: { name: string; response: unknown; id?: string } }
+);
 
 interface Content {
   role: 'user' | 'model';
@@ -58,9 +60,16 @@ export function geminiSchema(schema: unknown): unknown {
 
 export function toGeminiContents(messages: NeutralMessage[]): Content[] {
   const out: Content[] = [];
+  /** Ids Gemini gave its own function calls: the answers to those name them. */
+  const givenIds = new Set<string>();
   for (const m of messages) {
     if (m.role === 'user') out.push({ role: 'user', parts: [{ text: m.text }] });
-    else if (m.role === 'assistant') {
+    else if (m.role === 'assistant' && m.raw?.kind === 'gemini') {
+      // The model's own parts, in order, with their signatures.
+      const parts = m.raw.content as Part[];
+      for (const p of parts) if ('functionCall' in p && p.functionCall.id) givenIds.add(p.functionCall.id);
+      out.push({ role: 'model', parts });
+    } else if (m.role === 'assistant') {
       const parts: Part[] = [];
       if (m.text) parts.push({ text: m.text });
       for (const c of m.toolCalls ?? []) parts.push({ functionCall: { name: c.name, args: c.input ?? {} } });
@@ -73,7 +82,7 @@ export function toGeminiContents(messages: NeutralMessage[]): Content[] {
         } catch {
           response = { result: r.content };
         }
-        return { functionResponse: { name: r.name, response } };
+        return { functionResponse: { name: r.name, response, ...(givenIds.has(r.id) ? { id: r.id } : {}) } };
       });
       if (m.note) parts.push({ text: m.note });
       out.push({ role: 'user', parts });
@@ -152,6 +161,7 @@ export class GeminiAdapter implements ProviderAdapter {
   private toResult(chunks: GeminiResponse[]): ChatResult {
     let text = '';
     const toolCalls: ToolCall[] = [];
+    const parts: Part[] = [];
     let finish = '';
     let usage: ChatResult['usage'] = null;
     let blocked = false;
@@ -160,6 +170,7 @@ export class GeminiAdapter implements ProviderAdapter {
       const cand = c.candidates?.[0];
       for (const part of cand?.content?.parts ?? []) {
         if ('text' in part && part.text) text += part.text;
+        if (!('text' in part) || part.text || part.thoughtSignature) parts.push(part);
         if ('functionCall' in part) toolCalls.push({ id: part.functionCall.id ?? `call_${toolCalls.length}`, name: part.functionCall.name, input: part.functionCall.args ?? {} });
       }
       if (cand?.finishReason) finish = cand.finishReason;
@@ -175,6 +186,7 @@ export class GeminiAdapter implements ProviderAdapter {
       toolCalls,
       stop: blocked ? 'refusal' : toolCalls.length ? 'tool_use' : (STOPS[finish] ?? (finish ? 'other' : 'end')),
       usage,
+      ...(toolCalls.length ? { raw: { kind: 'gemini' as const, content: parts } } : {}),
     };
   }
 

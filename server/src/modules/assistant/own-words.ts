@@ -45,6 +45,9 @@ const WRITTEN: Record<string, (input: Input) => unknown[]> = {
   add_to_trip: (i) => [i.name, i.notes, i.link],
   add_gift_idea: (i) => [i.name, i.shop, i.link, i.notes],
   mark_home_job_done: (i) => [i.who, i.notes],
+  create_place_reminder: (i) => [i.text],
+  // Not words, but whose name a tick goes in and which chore it is: asked for by the person, or not.
+  complete_chore: (i) => [i.chore, i.member],
 };
 
 /** `rest` without any whole run of `name`. */

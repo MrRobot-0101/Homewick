@@ -74,7 +74,11 @@ export function balancesOf(expenses: { paidBy: string; pence: number; shares: Sh
 }
 
 /** Returns whether a viewer may see an expense (a private one only for the people in it), for its files. */
-export function registerSharing(engine: Engine): { seesExpense(id: string, viewer: string | null): boolean } {
+export function registerSharing(engine: Engine): {
+  seesExpense(id: string, viewer: string | null): boolean;
+  /** The people a private expense is between; null for one that is not private (or is not there). */
+  privateTo(id: string): string[] | null;
+} {
   const { app, db } = engine.state;
   const q = {
     all: db.prepare('SELECT * FROM money_expenses ORDER BY date DESC, created_at DESC, rowid DESC'),
@@ -242,7 +246,9 @@ export function registerSharing(engine: Engine): { seesExpense(id: string, viewe
     const current = getRow((req.params as { id: string }).id, req.auth!.memberId);
     const patch = parse(patchSchema, req.body);
     const members = engine.knownMembers();
-    if (patch.paidBy) checkMembers([patch.paidBy], members, true, 'paidBy');
+    // People already in it stay allowed, so it can be corrected after one of them has left the household.
+    const already = new Set([current.paid_by, ...parseShares(current.shares).map((s) => s.memberId)]);
+    if (patch.paidBy && !already.has(patch.paidBy)) checkMembers([patch.paidBy], members, true, 'paidBy');
     const total = patch.amount === undefined ? current.amount_pence : toPence(patch.amount);
     let shares = parseShares(current.shares);
     let mode = current.split_mode;
@@ -256,7 +262,7 @@ export function registerSharing(engine: Engine): { seesExpense(id: string, viewe
       const split = patch.split ?? (mode === 'equal' || patch.splitMode === 'equal' ? shares.map((s) => ({ memberId: s.memberId })) : null);
       if (!split) throw badRequest('split: say how the new amount is shared');
       checkMembers(
-        split.map((s) => s.memberId),
+        split.map((s) => s.memberId).filter((id) => !already.has(id)),
         members,
         true,
         'split',
@@ -275,6 +281,8 @@ export function registerSharing(engine: Engine): { seesExpense(id: string, viewe
       private: patch.private === undefined ? current.private : patch.private ? 1 : 0,
     };
     q.update.run(next);
+    // Made private: what was written about it before follows.
+    if (next.private === 1 && current.private !== 1) app.services.activity?.restrict?.({ module: 'money', recordIds: [next.id] }, { memberIds: peopleIn(next) });
     const hide = current.private === 1 || next.private === 1;
     logActivity(app, req, {
       action: 'updated',
@@ -304,6 +312,10 @@ export function registerSharing(engine: Engine): { seesExpense(id: string, viewe
     seesExpense(id, viewer) {
       const row = q.get.get(id) as ExpenseRow | undefined;
       return !!row && seesExpense(row, viewer);
+    },
+    privateTo(id) {
+      const row = q.get.get(id) as ExpenseRow | undefined;
+      return row && row.private === 1 ? peopleIn(row) : null;
     },
   };
 }

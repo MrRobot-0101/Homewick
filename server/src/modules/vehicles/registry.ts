@@ -94,22 +94,26 @@ function dateCost(v: { id: string; nickname: string }, d: DateRow, on: IsoDate):
   if (d.repeat_months === 12) return { ...item, amount: d.cost, frequency: 'yearly', nextDue: d.due_date, estimated: false };
   if (d.repeat_months === 3) return { ...item, amount: d.cost, frequency: 'quarterly', nextDue: d.due_date, estimated: false };
   if (d.repeat_months === 1) return { ...item, amount: d.cost, frequency: 'monthly', nextDue: d.due_date, estimated: false };
-  // Every 6 or 24 months: spread over a year.
-  return { ...item, amount: Math.round(((d.cost * 12) / d.repeat_months) * 100) / 100, frequency: 'yearly', nextDue: d.due_date, estimated: true };
+  // Rarer than yearly with a date: the real bill on the real day (£240 every two years is £240 then, not £120 a year).
+  if (d.repeat_months > 12 && d.due_date) return { ...item, amount: d.cost, frequency: 'one-off', nextDue: d.due_date, estimated: false };
+  // Anything else is spread over the year, so there is no single payment to put a date on.
+  return { ...item, amount: Math.round(((d.cost * 12) / d.repeat_months) * 100) / 100, frequency: 'yearly', nextDue: null, estimated: true };
 }
 
 /**
  * A year's fuel worked out from the fill-ups logged in the last twelve months: only with at least
  * three of them spread over two months or more, so one big fill-up does not make a monthly bill.
+ * What went in after the first fill is what was used between the first day and the last.
  */
 export function fuelFromFillUps(rows: FuelRow[], on: IsoDate): number | null {
   const from = addMonths(on, -12);
   const recent = rows.filter((r) => r.date > from && r.date <= on);
   if (recent.length < 3) return null;
-  const first = recent.reduce((a, r) => (r.date < a ? r.date : a), on);
-  const days = (Date.parse(`${on}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86_400_000;
+  const first = recent.reduce((a, r) => (r.date < a.date ? r : a));
+  const last = recent.reduce((a, r) => (r.date > a ? r.date : a), first.date);
+  const days = (Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first.date}T00:00:00Z`)) / 86_400_000;
   if (days < 60) return null;
-  const spent = recent.reduce((sum, r) => sum + r.cost, 0);
+  const spent = recent.reduce((sum, r) => sum + r.cost, 0) - first.cost;
   return Math.round(((spent * 365.25) / days) * 100) / 100;
 }
 

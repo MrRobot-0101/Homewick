@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import type { FoodFlag, Recipe, RecipeIngredient, RecipeInput, ShopSection } from '@homewick/shared';
 import { Button, Chip, Field, IconButton, Modal, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
@@ -80,6 +80,9 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [tried, setTried] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** Set at once, so a second press while the typed lines are being read cannot save the recipe twice. */
+  const underway = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -149,7 +152,18 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
 
   const save = async () => {
     setTried(true);
-    if (!valid) return;
+    if (!valid || underway.current) return;
+    underway.current = true;
+    setSaving(true);
+    try {
+      await store();
+    } finally {
+      underway.current = false;
+      setSaving(false);
+    }
+  };
+
+  const store = async () => {
     // Anything typed but not yet added still counts.
     let rows = draft.rows;
     if (lines.trim()) {
@@ -180,13 +194,14 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
       containsAdded: draft.added,
       containsRemoved: draft.removed,
     };
-    const done = (saved: Recipe) => {
+    try {
+      const saved = recipe ? await update.mutateAsync({ id: recipe.id, patch: input }) : await create.mutateAsync(input);
       onClose();
       toast(recipe ? 'Recipe saved' : `${saved.title} added to your recipes`, 'success');
       onSaved?.(saved);
-    };
-    if (recipe) update.mutate({ id: recipe.id, patch: input }, { onSuccess: done, onError: toastError });
-    else create.mutate(input, { onSuccess: done, onError: toastError });
+    } catch (err) {
+      toastError(err);
+    }
   };
 
   const flags = detected.data?.contains ?? [];
@@ -211,7 +226,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={save} loading={create.isPending || update.isPending}>
+          <Button variant="primary" onClick={save} loading={saving}>
             {recipe ? 'Save' : 'Add recipe'}
           </Button>
         </>

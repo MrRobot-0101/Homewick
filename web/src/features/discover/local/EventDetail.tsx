@@ -11,6 +11,7 @@ import { AddLocalSheet } from './AddLocalSheet';
 import { useLocalEvent, useMark } from './data';
 import { PROVIDER_CREDITS } from '../ProviderCredits';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory } from './format';
+import { isRefusal } from '../../../lib/api';
 
 /** One local event: every detail we hold, where it came from, and the family's actions. */
 export function EventDetail() {
@@ -32,7 +33,7 @@ export function EventDetail() {
   );
 
   if (q.isPending) return <LoadingBlock label="Loading the event…" />;
-  if (q.isError || !q.data)
+  if (!q.data || isRefusal(q.error))
     return (
       <div className="dsc-tab">
         {back}

@@ -246,6 +246,19 @@ describe('provider keys and the public demo', () => {
     expect(row().apiKey).toBe('sk-new-abcdefghijklmnop');
   });
 
+  it('clears a saved key when an Ollama or LM Studio server is pointed somewhere else', async () => {
+    for (const kind of ['ollama', 'lmstudio'] as const) {
+      const created = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', { kind, baseUrl: 'http://192.168.1.60:11434/v1', apiKey: 'sk-local-abcdefghijklmnop', models: [] });
+      expect(created.status).toBe(200);
+      const url = `/api/admin/ember/providers/${created.body.id}`;
+      const key = () => assistantState(t.app).ember.provider(created.body.id)!.apiKey;
+      await t.api('PUT', url, { baseUrl: 'http://192.168.1.60:11434/v1/', apiKey: created.body.apiKey });
+      expect(key(), kind).toBe('sk-local-abcdefghijklmnop');
+      await t.api('PUT', url, { baseUrl: 'http://192.168.1.61:11434/v1', apiKey: created.body.apiKey });
+      expect(key(), kind).toBe('');
+    }
+  });
+
   it('refuses to add, change, test or list models for providers on the demo', async () => {
     const created = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', custom);
     t.app.config.demo = true;

@@ -111,12 +111,13 @@ function useOptimisticView<V>(
   return useMutation({
     mutationFn,
     onMutate: async (vars: V) => {
+      const still = sameSession();
       await qc.cancelQueries({ queryKey: VIEW });
       const previous = qc.getQueryData<SmartHomeView>(VIEW);
       if (previous) qc.setQueryData<SmartHomeView>(VIEW, apply(previous, vars));
       const tap = ++taps;
       if (check) latestTap.set(check.id(vars), tap);
-      return { previous, tap };
+      return { previous, tap, still };
     },
     onSuccess: (result, vars, ctx) => {
       if (!labelOf) return;
@@ -136,7 +137,8 @@ function useOptimisticView<V>(
       });
     },
     onError: (err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(VIEW, ctx.previous);
+      // Never put back once someone else may be here: the old view was the person's who tapped.
+      if (ctx?.previous && ctx.still()) qc.setQueryData(VIEW, ctx.previous);
       toastError(err);
     },
     // The real state arrives over the live channel a moment later; ask anyway in case it does not.
@@ -297,16 +299,17 @@ export function usePatchThing() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: ID; patch: SmartThingPatch }) => api.patch(`/api/smarthome/things/${enc(id)}`, patch),
     onMutate: async ({ id, patch }) => {
+      const still = sameSession();
       await qc.cancelQueries({ queryKey: SETUP });
       const previous = qc.getQueryData<SmartHomeSetup>(SETUP);
       if (previous) {
         const apply = <T extends { id: ID }>(t: T): T => (t.id === id ? { ...t, ...patch } : t);
         qc.setQueryData<SmartHomeSetup>(SETUP, { ...previous, rooms: previous.rooms.map((r) => ({ ...r, things: r.things.map(apply) })), unassigned: previous.unassigned.map(apply) });
       }
-      return { previous };
+      return { previous, still };
     },
     onError: (err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(SETUP, ctx.previous);
+      if (ctx?.previous && ctx.still()) qc.setQueryData(SETUP, ctx.previous);
       toastError(err);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ALL }),

@@ -16,7 +16,7 @@ import { subjectOf } from './access.js';
 import { evaluateAlerts, registerSmartNotices } from './alerts.js';
 import { visibleChange, type ChangeContext } from './changes.js';
 import { createTracker, type SavedCommand, type Tracker } from './commands.js';
-import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, shownState, tickCycle, type CycleEvent } from './appliances.js';
+import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, seenPower, shownState, tickCycle, type CycleEvent } from './appliances.js';
 import { classify, countsDaily, domainOf, iconFor, nameOf, proposeAppliances, proposeRoles, roomIcon, sceneContents } from './discover.js';
 import { meterStep, numberOf, toKwh, toPounds, toWatts, type MeterState } from './energy.js';
 import { haFetch } from './public-only.js';
@@ -187,6 +187,8 @@ export function createRuntime(app: FastifyInstance): Runtime {
   let readingTimer: NodeJS.Timeout | null = null;
   let firstLoadedAt: number | null = null;
   let syncedOnce = false;
+  /** The last sync knew which room each thing is in. */
+  let syncedWithRooms = false;
   let unknownSeen = false;
   let lastSampleAt = 0;
   let lastPruneAt = 0;
@@ -214,16 +216,20 @@ export function createRuntime(app: FastifyInstance): Runtime {
    *
    * If a token turns up in the household settings (an older build, a seed script) it was typed
    * by someone together with the address beside it, so the two are moved here as a pair and
-   * both fields are blanked. Returns true when something was moved.
+   * both fields are blanked. A token is kept only with a usable address beside it. Returns true
+   * when something was moved.
    */
   function adoptSettingsToken(): boolean {
     const { homeAssistantToken: found, homeAssistantUrl } = app.settings.get().integrations;
-    if (!found) return false;
+    // A demo only ever talks to its own simulated house, whatever is typed into the settings.
+    if (!found || app.config.demo) return false;
     const url = normaliseHaUrl(homeAssistantUrl ?? '', typedScheme());
-    store.setToken(found);
-    if (url) store.setAddress(url);
+    if (url) {
+      store.setToken(found);
+      store.setAddress(url);
+    }
     app.settings.patch({ integrations: { homeAssistantToken: '', homeAssistantUrl: '' } });
-    return true;
+    return Boolean(url);
   }
 
   /** Installs from before the address was kept with the token: take the settings' address once. */
@@ -274,7 +280,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
     const c = rt.client;
     if (c?.hasLoaded && firstLoadedAt === null) firstLoadedAt = Date.now();
     if (c?.config?.locationName && store.kv<string | null>('houseName', () => null) !== c.config.locationName) store.setKv('houseName', c.config.locationName);
-    if (c?.hasLoaded && c.registriesLoaded && (!syncedOnce || unknownSeen)) {
+    if (c?.hasLoaded && c.registriesLoaded && (!syncedOnce || unknownSeen || (c.areasKnown && !syncedWithRooms))) {
       try {
         rt.sync();
       } catch (err) {
@@ -416,6 +422,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
       if (closed || !rt.configured() || !rt.enabled() || addressRefused()) return;
       firstLoadedAt = null;
       syncedOnce = false;
+      syncedWithRooms = false;
       rt.client = new HaClient({
         url: store.address(),
         token: store.token(),
@@ -678,10 +685,12 @@ export function createRuntime(app: FastifyInstance): Runtime {
         const proposing = !rt.setupDone();
         const family = new Set(rt.members().map((m) => m.id));
         const seen = new Set<string>();
+        // Looked up once: every write makes the store read the whole table again when next asked.
+        const known = new Map(store.things().map((t) => [t.entityId, t]));
         for (const s of c.states.values()) {
           const areaId = c.areaOf(s.entity_id);
           const room = areaId ? (rooms.get(areaId) ?? null) : null;
-          const existing = store.thingByEntity(s.entity_id);
+          const existing = known.get(s.entity_id);
           if (existing) {
             seen.add(s.entity_id);
             const name = nameOf(s);
@@ -690,7 +699,9 @@ export function createRuntime(app: FastifyInstance): Runtime {
               patch.originalName = name;
               if (!existing.renamed) patch.name = name;
             }
-            if (!existing.roomChosen && existing.roomId !== (room?.id ?? null)) patch.roomId = room?.id ?? null;
+            // With a late or refused list each thing stays in its room, hidden rooms included.
+            const roomKnown = c.areasKnown && (!areaId || room !== null);
+            if (roomKnown && !existing.roomChosen && existing.roomId !== (room?.id ?? null)) patch.roomId = room?.id ?? null;
             if (!existing.present) patch.present = true;
             if (Object.keys(patch).length) store.updateThing(existing.id, patch);
             continue;
@@ -725,6 +736,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
         }
       });
       syncedOnce = true;
+      syncedWithRooms = c.areasKnown;
       unknownSeen = false;
       lastSyncAt = Date.now();
       return added;
@@ -803,7 +815,12 @@ export function createRuntime(app: FastifyInstance): Runtime {
         // No reading, no verdict: an unplugged plug must not "finish" a wash.
         const s = rt.stateOf(store.thing(a.config.sensorId));
         if (!s || (a.config.mode === 'power' ? numberOf(s) === null : s.state === 'unavailable' || s.state === 'unknown')) continue;
-        changed = feedAppliance(a, () => tickCycle(a.state, a.config, now)) || changed;
+        changed =
+          feedAppliance(a, () => {
+            const events = tickCycle(a.state, a.config, now);
+            if (a.config.mode === 'power') seenPower(a.state, now);
+            return events;
+          }) || changed;
       }
 
       // Boosts that have run their hour. The record is only forgotten once the heating is back

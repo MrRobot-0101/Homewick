@@ -29,6 +29,13 @@ export function assertPublicHaAddress(url: string): void {
 export const publicOnlyFetch: typeof fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url);
   if (url.protocol !== 'https:') throw new TypeError('Home Assistant has to be reached over https');
+  // A local name or a private address is refused as written, also where a proxy would be the one to look the name up.
+  try {
+    parsePublicUrl(url.href);
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) throw new TypeError('Home Assistant is not at a public address');
+    throw err;
+  }
   const headers: Record<string, string> = {};
   new Headers(init?.headers).forEach((value, name) => {
     headers[name] = value;

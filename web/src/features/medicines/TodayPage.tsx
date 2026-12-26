@@ -10,6 +10,7 @@ import { useMedicinesOverview, useMedicinesToday } from './api';
 import { useLogDose } from './doses';
 import { MedicineNote, usePeopleWords } from './parts';
 import { PersonToday } from './TodayList';
+import { isRefusal } from '../../lib/api';
 
 /** Medicines: today's doses for you and the people you look after, then everyone's full lists. */
 export function TodayPage() {
@@ -28,7 +29,7 @@ export function TodayPage() {
   }, [overview.data]);
 
   if (today.isLoading || overview.isLoading) return <Page title="Medicines"><LoadingBlock /></Page>;
-  if (today.error || overview.error) {
+  if (!today.data || !overview.data || isRefusal(today.error) || isRefusal(overview.error)) {
     return (
       <Page title="Medicines">
         <LoadError what="medicines" error={today.error ?? overview.error} onRetry={() => void Promise.all([today.refetch(), overview.refetch()])} />
@@ -68,7 +69,7 @@ export function TodayPage() {
                 </span>
               </SectionTitle>
               <Card>
-                <PersonToday person={p} logger={logger} latestLogs={latestLogs} />
+                <PersonToday person={p} date={today.data?.date} logger={logger} latestLogs={latestLogs} />
               </Card>
             </section>
           );

@@ -57,8 +57,9 @@ a one-time recovery link for a family admin. It lasts 30 minutes and trusts
 the device it is opened on. That admin can then approve everyone else's
 devices. See [SECURITY.md](SECURITY.md#recovery).
 
-**"Too many wrong PINs"?** After five wrong tries, signing in as you pauses
-for a minute, then longer each time. Wait, or ask an admin for a reset link.
+**"Too many wrong PINs"?** After five wrong tries, signing in as you on that
+device pauses for a minute, then longer each time. Wait, or ask an admin for a
+reset link.
 
 **Lost a phone?** Settings → Me → **Your devices** shows every phone and
 browser signed in as you. Sign the lost one out there with **Forget this device
@@ -407,11 +408,12 @@ you don't type the same bill in twice.
 - **Figures are labelled** as what was actually spent, what's estimated, and
   what's planned, so you can tell them apart.
 - **Log spending** records something you've spent. For presents, **Keep this
-  to myself** is on to begin with: other grown-ups only see a combined
-  **Presents** total, not what it was, who it's for or what it cost.
-- **Surprises stay surprises.** If someone is spending on a surprise for you,
-  you'll see it only as **Private spending**, with no name, item or price, so
-  your totals still add up.
+  to myself** is on to begin with: other grown-ups see a combined **Presents**
+  total and how many entries are in it, not what each one was or who it's for.
+  With only one present in it, that total is its price.
+- **Presents for you.** A present budget for you never shows in your Money.
+  Present spending someone keeps to themselves reaches you, like any other
+  grown-up, only in that **Presents** total.
 - **Same bill twice?** Homewick suggests possible duplicates and says why. It
   never merges them without asking.
 
@@ -428,7 +430,8 @@ you don't type the same bill in twice.
   apply to everyone, grown-ups included. Homewick never suggests a dose itself:
   with no limits set it says "follow your vet's instructions".
 - **Children** can record medicine only if a grown-up has allowed it for that
-  pet.
+  pet. While they are still allowed to, they can take back their own tick from
+  today or yesterday.
 - **Got it wrong?** A grown-up can tap **Correct or strike off this dose** and
   give a reason. The original stays in the history, marked.
 - **On the wall display**, giving a medicine asks you to pick yourself and
@@ -461,7 +464,8 @@ your pharmacist or doctor.
   **can log their own doses** on the child's Medicines page.
 - **Reminders** go to the person and the grown-ups who look after them when a
   dose is due, and once more if it hasn't been logged after 30 minutes (you
-  can change this). Then Homewick stops asking. A reminder goes once the dose
+  can change this); late at night it comes just before midnight instead. Then
+  Homewick stops asking. A reminder goes once the dose
   is logged, whoever logs it. With exactly one medicine waiting it has a
   **Taken** button (see [Notifications](#notifications-buttons-and-tidying-up-after-themselves)).
   They say "Time for Sam's medicine" unless **Show medicine names in notifications** is on. Switch
@@ -680,7 +684,8 @@ Vehicles is for grown-ups.
   you're home.
 - **Heating** can only be set within the family's safe range, if one is set. A
   boost can go past it, so where a highest temperature is set, only grown-ups
-  can start one.
+  can start one. If the thermostat can no longer reach that range, children can
+  only turn the heating off until a grown-up sets the range again.
 - **"Confirmation pending"** means Homewick has asked Home Assistant and is
   waiting to see that it happened. It then changes to done, **Didn't work** or
   **Couldn't confirm**.
@@ -694,5 +699,6 @@ back** to restore it as it was. Things stay there for 30 days (your admin may
 have changed this), then go for good.
 
 You only see what you're allowed to see. Children can put back their own
-things where the area allows it. Grown-ups can also **Delete for good**,
-which can't be undone.
+things where the area allows it: in the calendar, events they added or are
+going to, but not one with a group booking. Grown-ups can also **Delete for
+good**, which can't be undone.

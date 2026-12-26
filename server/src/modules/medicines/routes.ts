@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ID, IsoDate, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member } from '@homewick/shared';
 import { MEDICINE_NOTE, MEDICINE_UNDO_MINUTES } from '@homewick/shared';
 import { HttpError, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, parse } from '../../core/util.js';
-import { CLOCK_SKEW_MS, DOUBLE_TAP_MINUTES, TIME_RE, isRealDate, limitProblem, limitsOf, nextAllowedAt, scheduledOn, shortDay, waitText } from './logic.js';
+import { CLOCK_SKEW_MS, DOUBLE_TAP_MINUTES, TIME_RE, isRealDate, limitProblem, limitsOf, movedSlots, nextAllowedAt, scheduledOn, shortDay, waitText } from './logic.js';
 import { carersOf, lowStockNotice } from './jobs.js';
 import { forWhom, whoIs, type MedicinesPlatform } from './platform.js';
 import { isGrownUp, type DoseRow, type MedicineRow, type MedicineStore, type Viewer } from './store.js';
@@ -47,6 +47,8 @@ const logSchema = z.object({
   status: z.enum(['taken', 'skipped']).optional(),
   time: time.nullish(),
   at: isoInstant.optional(),
+  /** The day of the scheduled dose being logged: it is taken while that is still today. */
+  date: isoDate.optional(),
   note: text(300).optional(),
   override: z.boolean().optional(),
   reason: text(300).optional(),
@@ -165,6 +167,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
       }
     }
     if (input.childMayLog !== undefined && grownUp && input.childMayLog) throw badRequest('childMayLog: grown-ups always log their own doses');
+    if (input.childMayLog && !isGrownUp(viewer.role)) throw forbidden('Only a grown-up can let a child log their own doses');
     const before = store.settingsOf(owner);
     const row = platform.personRowFor(owner.id);
     const next = {
@@ -276,7 +279,15 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
         updated_at: nowIso(),
       };
       checkMedicine({ ...next, times: JSON.parse(next.times) as string[] });
-      db.prepare(`UPDATE medicines SET ${Object.keys(next).map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...next, id: row.id });
+      db.transaction(() => {
+        db.prepare(`UPDATE medicines SET ${Object.keys(next).map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...next, id: row.id });
+        // A dose already logged today moves with its time, so it is not asked for again.
+        const date = store.today();
+        const logged = (store.q.dayLogs.all(date) as DoseRow[]).filter((d) => d.medicine_id === row.id);
+        for (const [from, to] of movedSlots(store.timesOf(row), JSON.parse(next.times) as string[], logged.map((d) => d.slot))) {
+          db.prepare(`UPDATE medicines_doses SET slot = ?, slot_time = ? WHERE medicine_id = ? AND date = ? AND slot = ? AND status IN ('taken', 'skipped')`).run(to, to, row.id, date, from);
+        }
+      }).immediate();
       changed();
       platform.record(owner, req, { action: 'updated', recordType: 'medicine', recordId: row.id, summary: `${whoIs(store, req)} changed a medicine ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, row);
       return store.medicine(viewer, row.id);
@@ -378,6 +389,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     if (!daily && status === 'skipped') throw badRequest('status: only a scheduled dose can be skipped');
     const date = store.today();
     if (onDate !== undefined && onDate !== date) throw httpError(409, 'out_of_date', 'That was for another day. Open Homewick to see where things are');
+    if (input.date !== undefined && input.date !== date) throw httpError(409, 'out_of_date', 'That was for another day. Check today’s list and log it again');
     let slotTime: string | null = null;
     if (daily) {
       const times = store.timesOf(first);
@@ -472,7 +484,10 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
         }
         if (!isGrownUp(viewer.role) && d.logged_by !== viewer.memberId) throw forbidden('Only the person who logged it, or a grown-up, can undo this');
         db.prepare(`UPDATE medicines_doses SET status = 'undone', slot = ?, undone_at = ?, undone_by = ? WHERE id = ?`).run(`x:${d.id}`, store.clock.now().toISOString(), viewer.memberId, d.id);
-        if (d.took_stock === 1) db.prepare('UPDATE medicines SET stock = stock + 1 WHERE id = ? AND stock IS NOT NULL').run(d.medicine_id);
+        // Back above the line: the next time it runs low is news again.
+        if (d.took_stock === 1) {
+          db.prepare('UPDATE medicines SET stock = stock + 1, low_stock_sent = CASE WHEN low_stock_at IS NULL OR stock + 1 > low_stock_at THEN 0 ELSE low_stock_sent END WHERE id = ? AND stock IS NOT NULL').run(d.medicine_id);
+        }
       }).immediate();
       changed();
       platform.record(owner, req, { action: 'undone', recordType: 'dose', recordId: found.id, summary: `${whoIs(store, req)} undid a dose log ${forWhom(owner, viewer.memberId)}`, url: '/medicines' }, medicine);

@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { Offer } from '@homewick/shared';
-import { formatMoney } from '../format';
+import { formatDistance, formatMoney } from '../format';
 import { formatStored } from '../../../lib/storedDate';
 
 export { formatMoney };
@@ -21,6 +21,11 @@ export function endsLabel(iso: string, today = new Date()): { label: string; urg
   if (days === 1) return { label: 'Ends tomorrow', urgent: true };
   if (days <= 7) return { label: `Ends in ${days} days`, urgent: days <= 3 };
   return { label: `Ends ${dayYear(iso)}`, urgent: false };
+}
+
+/** "Use from 6 Jan 2027", while an offer cannot be used yet. */
+export function useFromLabel(bookFrom: string | null, today = new Date()): string | null {
+  return bookFrom && differenceInCalendarDays(parseISO(bookFrom), today) > 0 ? `Use from ${dayYear(bookFrom)}` : null;
 }
 
 export function releaseLabel(iso: string): string {
@@ -48,8 +53,13 @@ export function wasLabel(o: Offer): string {
   return `${o.provider || 'The provider'}’s own “was” price`;
 }
 
-export function distanceText(o: Offer): string | null {
+export function distanceText(o: Offer, units: 'metric' | 'imperial' = 'metric'): string | null {
   if (o.distanceKm === null) return null;
+  if (units === 'imperial') {
+    const miles = formatDistance(o.distanceKm, units)!;
+    if (miles === 'Under a mile') return 'Under a mile away';
+    return `${o.distanceApprox ? 'about ' : ''}${miles} away`;
+  }
   const km = o.distanceKm < 10 ? o.distanceKm.toFixed(1) : String(Math.round(o.distanceKm));
   return `${o.distanceApprox ? 'about ' : ''}${km} km away`;
 }

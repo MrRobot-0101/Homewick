@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 import type { ChildLocationSharing, LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
-import type { HomewickModule } from '../../core/types.js';
+import type { AuthContext, HomewickModule } from '../../core/types.js';
 import { forbidden, httpError, parse } from '../../core/util.js';
 import { DEFAULT_PREFS, MAX_PAUSE_MINUTES, MAX_RETENTION_HOURS, MIN_RETENTION_HOURS, createLocationEngine, migrations } from './engine.js';
 
@@ -169,11 +169,20 @@ const mod: HomewickModule = {
     app.services.location = {
       lastKnown: (memberId) => engine.lastKnown(memberId),
       travelMinutes: (memberId, destination) => engine.travelMinutes(memberId, destination),
+      remindersFor: (viewerId) => engine.listReminders({ memberId: viewerId, role: 'admin' } as AuthContext),
     };
 
     app.scheduler.every('location-leave-now', 60_000, () => engine.runLeaveNow());
     // Positions older than the household allows are deleted, even if nobody looks.
-    app.scheduler.every('location-prune', 10 * 60_000, () => engine.prune(), { runAtStart: true });
+    app.scheduler.every(
+      'location-prune',
+      10 * 60_000,
+      () => {
+        engine.prune();
+        engine.pruneLookups();
+      },
+      { runAtStart: true },
+    );
 
     // Someone removed from the family: their own prefs and position go with them (ON DELETE CASCADE);
     // they also come off everyone's "chosen people".

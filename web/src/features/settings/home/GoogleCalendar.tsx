@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Lock, Settings2, X } from 'lucide-react';
-import { api } from '../../../lib/api';
+import { api, isRefusal } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useMembers } from '../../../lib/hooks';
 import { homewickNative } from '../../../native';
@@ -104,7 +104,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
         <Panel>
           <LoadingBlock label="Checking Google Calendar…" />
         </Panel>
-      ) : status.isError || !s ? (
+      ) : !s || isRefusal(status.error) ? (
         <QueryError error={status.error} onRetry={() => status.refetch()} what="Google Calendar" />
       ) : s.connected ? (
         <GoogleCalendarConnected status={s} onReconnect={() => connect.mutate()} reconnecting={connect.isPending} />

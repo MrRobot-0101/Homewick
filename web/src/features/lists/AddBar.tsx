@@ -63,11 +63,12 @@ export function AddBar({ list, meId, onAdded }: Props) {
   /** Told when "6 eggs" topped up the Eggs already on the list rather than adding a second line. */
   const merged = (item: ListItem) => toast(`Added to ${item.text}${item.quantity ? ` (now ${item.quantity})` : ''}`);
 
-  const submit = (value: string) => {
+  /** `chosen`: a suggestion, which is one thing as it stands, commas and all. */
+  const submit = (value: string, chosen = false) => {
     const raw = value.trim();
     if (!raw) return;
-    // On a shopping list "milk, 6 eggs, bread" is three things, as the hint in the box shows.
-    const parts = shopping ? splitShoppingText(raw) : [raw];
+    // On a shopping list, typing "milk, 6 eggs, bread" is three things, as the hint in the box shows.
+    const parts = shopping && !chosen ? splitShoppingText(raw) : [raw];
     for (const part of parts) onAdded(addOrRevive(list, part, meId, merged));
     setText('');
     setActive(-1);
@@ -77,7 +78,8 @@ export function AddBar({ list, meId, onAdded }: Props) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    submit(activeIndex >= 0 ? options[activeIndex] : text);
+    if (activeIndex >= 0) submit(options[activeIndex], true);
+    else submit(text);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -144,7 +146,7 @@ export function AddBar({ list, meId, onAdded }: Props) {
           {options.map((s, i) => {
             const back = list.type === 'shopping' && doneTexts.has(norm(s));
             return (
-              <li key={s} id={`${listboxId}-${i}`} role="option" aria-selected={i === activeIndex} className={clsx('lists-add__option', i === activeIndex && 'is-active')} onPointerDown={(e) => e.preventDefault()} onClick={() => submit(s)}>
+              <li key={s} id={`${listboxId}-${i}`} role="option" aria-selected={i === activeIndex} className={clsx('lists-add__option', i === activeIndex && 'is-active')} onPointerDown={(e) => e.preventDefault()} onClick={() => submit(s, true)}>
                 <span className="lists-add__option-text">
                   <Highlight text={s} match={typed} />
                 </span>

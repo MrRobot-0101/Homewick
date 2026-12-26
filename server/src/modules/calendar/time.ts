@@ -73,10 +73,13 @@ export function compactTime(floatMs: number): string {
   return `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
 }
 
+/** Zone names come from files and feeds too: none is this long, and only so many answers are remembered. */
+const MAX_ZONE_NAME = 64;
+const ZONES_KEPT = 1000;
 const tzValidity = new Map<string, boolean>();
 /** True when the runtime knows this IANA zone. */
 export function isValidTimezone(tz: unknown): tz is string {
-  if (typeof tz !== 'string' || !tz) return false;
+  if (typeof tz !== 'string' || !tz || tz.length > MAX_ZONE_NAME) return false;
   let ok = tzValidity.get(tz);
   if (ok === undefined) {
     try {
@@ -85,6 +88,7 @@ export function isValidTimezone(tz: unknown): tz is string {
     } catch {
       ok = false;
     }
+    if (tzValidity.size >= ZONES_KEPT) tzValidity.clear();
     tzValidity.set(tz, ok);
   }
   return ok;

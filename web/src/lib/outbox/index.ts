@@ -17,6 +17,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { CHANGE_OWNER_HEADER, REQUEST_ID_HEADER, SIGNED_IN_CHANGED, type Topic } from '@homewick/shared';
+import { newRequestId } from '../requestId';
 import { apiRequest, ApiRequestError, setResponseOverlay } from '../api';
 import { queryClient } from '../queryClient';
 import {
@@ -105,25 +106,13 @@ function emit(): void {
   listeners.forEach((fn) => fn());
 }
 
-/** A request id: 22 random letters and digits (works on plain-http home servers too, unlike randomUUID). */
-function newRequestId(): string {
-  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const bytes = new Uint8Array(22);
-  try {
-    crypto.getRandomValues(bytes);
-  } catch {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return `ob-${Array.from(bytes, (b) => abc[b % abc.length]).join('')}`;
-}
-
 /* ───────────────────────────── Storage ───────────────────────────── */
 
 function ensureLoaded(): Promise<void> {
   if (!loading) {
     loading = loadEntries().then((stored) => {
       // Anything that was on its way when the app closed is simply waiting again (same id: it cannot apply twice).
-      entries = stored.map((e) => (e.state === 'sending' ? { ...e, state: 'waiting' } : e));
+      entries = stored.map((e) => (e.state === 'sending' ? { ...e, state: 'waiting', mayHaveArrived: true } : e));
       emit();
       refreshScreens(entries.map((e) => e.topic));
     });
@@ -164,6 +153,7 @@ async function sendOne(entry: OutboxEntry): Promise<SendResult> {
     restart = true;
     return HELD_BACK;
   }
+  const noConnection = !isOnline();
   try {
     const data = await apiRequest<unknown>(entry.method, entry.path, entry.method === 'DELETE' ? undefined : (entry.body ?? {}), {
       headers: { [REQUEST_ID_HEADER]: entry.id, [CHANGE_OWNER_HEADER]: entry.owner },
@@ -173,8 +163,8 @@ async function sendOne(entry: OutboxEntry): Promise<SendResult> {
   } catch (err) {
     // Somebody else has signed in from another tab: find out who.
     if (err instanceof ApiRequestError && err.code === SIGNED_IN_CHANGED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
-    if (err instanceof ApiRequestError) return { ok: false, status: err.status, code: err.code, message: err.message, data: err.data };
-    return { ok: false, status: 0, code: 'offline', message: '' };
+    if (err instanceof ApiRequestError) return { ok: false, status: err.status, code: err.code, message: err.message, data: err.data, neverLeft: noConnection && err.status === 0 };
+    return { ok: false, status: 0, code: 'offline', message: '', neverLeft: noConnection };
   }
 }
 
@@ -208,6 +198,11 @@ function flush(): Promise<void> {
           emit();
           await update([e]);
         },
+        async add(e) {
+          entries = [...entries, e];
+          emit();
+          await put([e]);
+        },
         async remove(id) {
           entries = entries.filter((x) => x.id !== id);
           emit();
@@ -224,7 +219,7 @@ function flush(): Promise<void> {
           sentListeners.forEach((fn) => fn(e, data));
           const w = waiters.get(e.id);
           waiters.delete(e.id);
-          w?.resolve(data ?? null);
+          w?.resolve(e.takenBack ? null : (data ?? null));
         },
         problem(e) {
           touched.push(e.topic);
@@ -378,18 +373,22 @@ export const outbox = {
     void flush();
   },
 
-  /** Take back an item added on this device that has not been sent yet. False when it is already on its way. */
+  /**
+   * Take back an item added on this device. One the server may have is removed again once its add has been answered.
+   * False when no add for it is waiting here.
+   */
   async cancelTempAdd(tempId: string): Promise<boolean> {
     await ensureLoaded();
     const res = cancelTempAddIn(entries, tempId);
     if (!res) return false;
     entries = res.queue;
     emit();
-    for (const id of res.removed) {
+    for (const id of [...res.removed, ...(res.kept ? [res.kept.id] : [])]) {
       waiters.get(id)?.resolve(null);
       waiters.delete(id);
     }
-    await put([], res.removed);
+    await put(res.kept ? [res.kept] : [], res.removed);
+    if (res.kept) void flush();
     return true;
   },
 

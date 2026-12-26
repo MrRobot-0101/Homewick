@@ -9,6 +9,7 @@ import { SettingsSection } from '../settings/SettingsSection';
 import { Notice, Panel, Pill } from '../settings/components';
 import { MarkdownLite } from '../assistant/MarkdownLite';
 import { useChildrenChats, useTranscript } from './data';
+import { isRefusal, readFailed } from '../../lib/api';
 
 const FLAG_LABEL: Record<EmberMessageFlag, string> = {
   blocked: 'Stopped by safeguarding',
@@ -59,7 +60,7 @@ function Transcript({ id, onClose }: { id: ID | null; onClose: () => void }) {
     <Modal open={Boolean(id)} onClose={onClose} size="lg" title={t ? `${t.name}: ${t.title || 'Untitled chat'}` : 'Conversation'}>
       {q.isLoading ? (
         <LoadingBlock />
-      ) : q.isError || !t ? (
+      ) : !t || isRefusal(q.error) ? (
         <EmptyState title="This conversation isn’t here any more" body="It may have been removed by the household’s retention period." />
       ) : (
         <>
@@ -115,7 +116,7 @@ export function ChildrenChatsPanel() {
       <Panel flush>
         {q.isLoading ? (
           <LoadingBlock />
-        ) : q.isError ? (
+        ) : readFailed(q) ? (
           <EmptyState title="Couldn’t load children’s chats" action={<Button onClick={() => q.refetch()}>Try again</Button>} />
         ) : !kids.length ? (
           <EmptyState icon={<MessagesSquare />} title="No children in the household" />

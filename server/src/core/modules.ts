@@ -113,7 +113,7 @@ export function registerModules(app: FastifyInstance): void {
 
   app.addHook('onRequest', async (req) => {
     const key = moduleForPath(req.url.split('?')[0] ?? '');
-    if (key && !app.moduleEnabled(key)) throw new HttpError(404, 'module_off', 'This part of Homewick is switched off');
+    if (key && !app.moduleEnabled(key) && !req.routeOptions.config?.whileOff) throw new HttpError(404, 'module_off', 'This part of Homewick is switched off');
   });
 
   const read = app.db.prepare('SELECT value FROM member_prefs WHERE member_id = ?');

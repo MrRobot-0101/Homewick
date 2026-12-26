@@ -28,6 +28,9 @@ function whenSentence(r: Pick<PlaceReminder, 'memberId' | 'trigger'>, place: Pla
   return `When ${who?.name ?? 'someone'} ${r.trigger === 'arrive' ? 'arrives at' : 'leaves'} ${where}`;
 }
 
+/** A one-off that has gone off and switched itself off. */
+const usedUp = (r: PlaceReminder): boolean => !r.repeat && !r.active && r.lastFiredAt !== null;
+
 /** Arrive/leave reminders: members manage their own, grown-ups manage anyone's. */
 export function PlaceRemindersManager() {
   const { me, isAdult } = useAuth();
@@ -88,7 +91,7 @@ export function PlaceRemindersManager() {
           {reminders.data.map((r) => {
             const list = r.listId ? listMap.get(r.listId) : undefined;
             const sentence = whenSentence(r, placeMap.get(r.placeId), r.memberId ? members.get(r.memberId) : undefined, me?.id);
-            const done = !r.repeat && !r.active && r.lastFiredAt !== null;
+            const done = usedUp(r);
             const manageable = canManage(r);
             return (
               <li key={r.id} className={`loc-reminder${r.active ? '' : ' is-off'}`}>
@@ -164,14 +167,16 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
       return;
     }
     const input: PlaceReminderInput = { memberId, placeId, trigger, text: text.trim(), listId: listId && !listGone ? listId : null, repeat };
+    // Saving a used one-off means it is wanted again. One switched off by hand stays off.
+    const again = reminder !== null && usedUp(reminder);
     const done = {
       onSuccess: () => {
-        toast(reminder ? 'Reminder updated' : 'Reminder added', 'success');
+        toast(again ? 'Reminder updated and switched on again' : reminder ? 'Reminder updated' : 'Reminder added', 'success');
         onClose();
       },
       onError: toastError,
     };
-    if (reminder) update.mutate({ id: reminder.id, patch: input }, done);
+    if (reminder) update.mutate({ id: reminder.id, patch: again ? { ...input, active: true } : input }, done);
     else create.mutate(input, done);
   };
 

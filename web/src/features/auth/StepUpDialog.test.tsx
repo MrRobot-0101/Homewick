@@ -10,7 +10,8 @@ vi.mock('../../ui', () => ({ Avatar: () => null, Button: () => null, EmptyState:
 
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { STEP_UP_IDLE_MS, StepUpDialog, useStepUp } from './StepUpDialog';
+import { behindOwnChange, noteAnswer } from '../../lib/freshness';
+import { STEP_UP_IDLE_MS, StepUpDialog, stepUpClient, useStepUp } from './StepUpDialog';
 
 beforeEach(() => vi.stubGlobal('navigator', { userAgent: 'test', maxTouchPoints: 0 }));
 afterEach(() => {
@@ -56,5 +57,16 @@ describe('a PIN dialog left open', () => {
     await act(async () => void vi.advanceTimersByTime(1));
     expect(done).toHaveBeenCalledWith(null);
     await act(async () => root.unmount());
+  });
+});
+
+describe('a change confirmed with a PIN', () => {
+  it('counts as a change, so an older saved copy is not put back over it', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true }));
+    const savedAt = Date.now() - 1_000;
+    noteAnswer('/api/pets/today', null);
+    expect(behindOwnChange('/api/pets/today', savedAt)).toBe(false);
+    await stepUpClient('t').post('/api/pets/p1/doses', {});
+    expect(behindOwnChange('/api/pets/today', savedAt)).toBe(true);
   });
 });

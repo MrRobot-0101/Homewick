@@ -19,6 +19,7 @@ import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { addDays, localDate } from '../../core/util.js';
 import { renewalsState } from '../renewals/state.js';
 import { composeRules, findClashes, gatherFacts, parseAiBriefing, toEv } from './briefing.js';
+import { answerBuiltIn } from './builtin.js';
 import { DISABLED_MESSAGE, MAX_MESSAGE_CHARS, MAX_TOOL_ROUNDS } from './chat.js';
 import { parseWhen } from './format.js';
 import { runTick } from './jobs.js';
@@ -825,6 +826,32 @@ describe('assistant module', () => {
       expect((await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' })).body.text).not.toContain('out tonight');
     });
 
+    it('answers "what’s on this week?" from today, and keeps "week ahead" from tomorrow', async () => {
+      stubServices(t, busyMonday(t.admin.id));
+      const ctx: ToolContext = { app: t.app, inject: async () => ({ statusCode: 404, body: '{}' }), headers: {}, memberId: t.admin.id, role: 'admin', tz: 'Europe/London', timeFormat: '24h', today: '2026-06-08', cache: new Map() };
+      const week = (await answerBuiltIn('What’s on this week?', ctx, NOW))!.text;
+      expect(week).toContain('here\'s this week, Mon 8 Jun to Sun 14 Jun');
+      expect(week).toContain('Football practice');
+      expect((await answerBuiltIn('week ahead', ctx, NOW))!.text).toContain('here\'s the week ahead, Tue 9 Jun to Mon 15 Jun');
+    });
+
+    it('passes on bank holiday cautions, moved dates and bins already out when asked about bin day', async () => {
+      const caution = 'Christmas Day is a bank holiday. Check your council’s website.';
+      const collections = [
+        { date: '2026-06-09', bins: [{ id: 'b1', name: 'Refuse' }], moved: false, putOut: { by: null, at: '2026-06-08T06:00:00.000Z' } },
+        { date: '2026-06-16', bins: [{ id: 'b2', name: 'Recycling' }], moved: true, estimated: true, notes: [{ kind: 'bank_holiday', text: caution, url: null }] },
+      ];
+      const ctx: ToolContext = { app: t.app, inject: async () => ({ statusCode: 200, body: JSON.stringify(collections) }), headers: {}, memberId: t.admin.id, role: 'admin', tz: 'Europe/London', timeFormat: '24h', today: '2026-06-08', cache: new Map() };
+      const text = (await answerBuiltIn('When is bin day?', ctx, NOW))!.text;
+      expect(text).toContain('Next bin day: **Tue 9 Jun**: Refuse. Already put out.');
+      expect(text).toContain('Tue 16 Jun (Recycling – moved from the usual day – date is an estimate)');
+      expect(text).toContain(`Tue 16 Jun: ${caution}`);
+
+      stubServices(t, { bins: [{ ...collections[1], date: '2026-06-09' }] as unknown as BinCollection[] });
+      assistantState(t.app).now = () => NOW;
+      expect((await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'evening' })).body.text).toContain(`Tue 9 Jun: ${caution}`);
+    });
+
     it('lets the model write the briefing when enabled, and falls back to rules when it fails', async () => {
       stubServices(t, busyMonday(t.admin.id));
       setApiKey(t, 'sk-ant-test');
@@ -851,6 +878,17 @@ describe('assistant module', () => {
       const again = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
       expect(again.body.text).toBe(ai.body.text);
       expect(model.requests).toHaveLength(1);
+      // A few minutes on, in the same part of the day, still reused.
+      state.now = () => new Date(NOW.getTime() + 7 * 60_000);
+      await t.api('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
+      expect(model.requests).toHaveLength(1);
+      // Someone with no AI messages a day gets the plain one.
+      const access = { memberId: t.admin.id, enabled: true, groups: null, localOnly: false, approvedBy: null, approvedAt: null };
+      state.ember.setAccess({ ...access, dailyMessages: 0 });
+      state.ember.cacheClear();
+      expect((await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' })).body.generatedBy).toBe('rules');
+      expect(model.requests).toHaveLength(1);
+      state.ember.setAccess({ ...access, dailyMessages: null });
 
       state.ember.cacheClear();
       const fallback = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
@@ -936,6 +974,66 @@ describe('assistant module', () => {
       expect(res.body.text).toContain('I couldn’t check the calendar just now.');
       expect(res.body.headline).toBe('I couldn’t check the calendar just now.');
       expect(res.body.text).not.toMatch(/clear run|nothing in the calendar|Idea:/i);
+    });
+
+    it('leaves out of a briefing whatever Ember may not read for that person', async () => {
+      const list = { id: 'l1', name: 'To-do', type: 'todo', archived: false, items: [{ id: 'i1', text: 'Post the form', done: false, dueDate: '2026-06-08', assigneeId: null }] } as unknown as ListWithItems;
+      stubServices(t, { ...busyMonday(t.admin.id), lists: [list] });
+      const state = assistantState(t.app);
+      state.now = () => NOW;
+      const full = await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW });
+      expect(full.days[0].events.length).toBeGreaterThan(0);
+      expect(full.binsTonight).toEqual(['Recycling']);
+
+      // Only meals for this person: nothing of the calendar, chores, lists or bins, and no word of an empty day.
+      state.ember.setAccess({ memberId: t.admin.id, enabled: true, dailyMessages: null, groups: ['meals'], localOnly: false, approvedBy: null, approvedAt: null });
+      const none = await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW });
+      expect(none).toMatchObject({ calendarHidden: true, binsTonight: [], binsToday: [], chores: [], dueItems: [], birthdays: [], holidays: [], clashes: [], idea: null });
+      expect(none.days.flatMap((d) => d.events)).toEqual([]);
+      for (const kind of ['morning', 'weekly'] as const) {
+        const { body } = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind });
+        expect(`${body.headline} ${body.text}`).not.toMatch(/Football|Post the form|Recycling|Nothing in the calendar|clear/i);
+      }
+
+      // A tool switched off for the whole household goes from the shared briefing too.
+      const config = state.ember.config();
+      state.ember.saveConfig({ ...config, tools: { ...config.tools, disabled: ['get_list'] } });
+      const shared = await gatherFacts(t.app, { kind: 'morning', memberId: null, now: NOW });
+      expect(shared.dueItems).toEqual([]);
+      expect(shared.binsTonight).toEqual(['Recycling']);
+    });
+
+    it('puts Discover’s line in the shared briefing, but not for a child, a display without Discover or where it is off', async () => {
+      stubServices(t);
+      t.app.services.discover = { nearbyEvents: async () => [], deals: async () => [{ title: 'Half price sofas' }] as never };
+      const kid = await t.addMember({ name: 'Sam', role: 'child' });
+      assistantState(t.app).ember.setAccess({ memberId: kid.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: NOW.toISOString() });
+      const idea = async (memberId: ID | null) => (await gatherFacts(t.app, { kind: 'morning', memberId, now: NOW })).idea;
+      expect(await idea(t.admin.id)).toBe('Deal spotted: Half price sofas.');
+      expect(await idea(null)).toBe('Deal spotted: Half price sofas.');
+      expect(await idea(kid.member.id)).toBeNull();
+      // A wall display that is not set up to show Discover gets a briefing of its own without the line.
+      const shown = async (cookie: string) => (await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household')).body.text;
+      const without = (await t.pairDisplay('Hall', { areas: ['chores', 'lists'] })).cookie;
+      const open = (await t.pairDisplay('Kitchen')).cookie;
+      expect(await shown(without)).not.toContain('Half price sofas');
+      expect(await shown(open)).toContain('Deal spotted: Half price sofas.');
+      // Now that there is a shared one with the line, it still does not get it.
+      expect(await shown(without)).not.toContain('Half price sofas');
+      expect((await t.api('PATCH', '/api/settings', { disabledModules: ['discover'] })).status).toBe(200);
+      expect(await idea(t.admin.id)).toBeNull();
+    });
+
+    it('counts the week’s events once each, and every chore and renewal, past what it lists', async () => {
+      const holiday = occurrence({ id: 'h', title: 'Holiday in Devon', allDay: true, start: '2026-06-09', end: '2026-06-15' });
+      const chores = Array.from({ length: 28 }, (_, i) => ({ choreId: `c${i}`, title: `Job ${i}`, icon: '', date: `2026-06-${String(9 + (i % 7)).padStart(2, '0')}`, assigneeId: null, done: false })) as unknown as ChoreOccurrence[];
+      stubServices(t, { events: [holiday], chores });
+      t.app.services.renewals = { upcoming: () => Array.from({ length: 9 }, (_, i) => ({ title: `Bill ${i}`, kind: 'other', renewalDate: '2026-06-20', daysLeft: 12, stage: 'upcoming' })) as never };
+      const facts = await gatherFacts(t.app, { kind: 'weekly', memberId: t.admin.id, now: NOW });
+      const { headline, text } = composeRules(facts);
+      expect(headline).toContain('1 thing in the week ahead');
+      expect(text).toContain('28 chores on the rota this week');
+      expect(text).toContain('and 6 more');
     });
 
     it('finds clashes only between events that share someone', () => {
@@ -1243,6 +1341,28 @@ describe('assistant module', () => {
       expect(calls).toEqual([]);
     });
 
+    it('update_event with only an end changes how long each date of a series lasts, not when the series finishes', async () => {
+      const patches: unknown[] = [];
+      let current: Record<string, unknown> = weekly;
+      const inject: InjectFn = async (opts) => {
+        if (opts.method === 'GET') return json(200, current);
+        patches.push(opts.payload);
+        return json(200, { ...current, ...(opts.payload as object) });
+      };
+      // The end names a date weeks into the series: only its time of day is used.
+      expect((await runTool('update_event', { eventId: 'ev1', end: '2026-06-09T17:00', scope: 'all' }, context(inject))).isError).toBe(false);
+      expect(patches.at(-1)).toEqual({ allDay: false, start: '2026-05-05T15:00:00.000Z', end: '2026-05-05T16:00:00.000Z' });
+      // An end that is not after the start time is on the next day.
+      await runTool('update_event', { eventId: 'ev1', end: '2026-06-09T00:30' }, context(inject));
+      expect(patches.at(-1)).toMatchObject({ end: '2026-05-05T23:30:00.000Z' });
+
+      current = { ...weekly, allDay: true, start: '2026-05-05', end: '2026-05-05' };
+      const vague = await runTool('update_event', { eventId: 'ev1', end: '2026-06-10' }, context(inject));
+      expect(vague.isError).toBe(true);
+      await runTool('update_event', { eventId: 'ev1', end: '2026-06-10', occurrenceStart: '2026-06-09' }, context(inject));
+      expect(patches.at(-1)).toEqual({ allDay: true, start: '2026-05-05', end: '2026-05-06' });
+    });
+
     it('delete_event needs confirmation and reports what went', async () => {
       const calls: string[] = [];
       const inject: InjectFn = async (opts) => {
@@ -1386,6 +1506,15 @@ describe('assistant module', () => {
       expect(comparison.references[0]).toMatchObject({ source: 'price-cap', cheaperBy: '£186' });
       expect(comparison.caveat).toContain('does not see the whole market');
       expect(comparison.compare.length).toBeGreaterThan(1);
+
+      // Next quarter's cap, typed in ahead of it, is marked as not in force yet.
+      const clock = renewalsState(t.app).now;
+      renewalsState(t.app).now = () => new Date('2026-12-28T10:00:00.000Z');
+      await t.api('PUT', '/api/energy/references/manual', { name: 'Next cap', electricityUnitRate: 26, electricityStandingCharge: 52, isPriceCap: true, periodFrom: '2027-01-01' });
+      const ahead = JSON.parse((await runTool('get_energy_comparison', {}, context(real))).content) as Record<string, any>;
+      expect(ahead.references.find((r: { name: string }) => r.name === 'Next cap')).toMatchObject({ notInForceUntil: '2027-01-01' });
+      await t.api('DELETE', '/api/energy/references/manual');
+      renewalsState(t.app).now = clock;
 
       // A child is told kindly; and the routes refuse a child's session whatever the tool context claims.
       const kid = await t.addMember({ name: 'Sam', role: 'child' });

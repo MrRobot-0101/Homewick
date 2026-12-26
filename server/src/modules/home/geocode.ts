@@ -436,7 +436,7 @@ export function registerGeocode(app: FastifyInstance): Geocoder {
     return geocoder.lookup(q, { scope });
   });
 
-  app.services.geocode = { search: (query) => geocoder.search(query) };
+  app.services.geocode = { search: (query) => geocoder.search(query), lookup: (query) => geocoder.lookup(query) };
 
   return geocoder;
 }

@@ -5,8 +5,8 @@ import { evaluate, type ProviderInputs } from '../../core/providers/service.js';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { mapsProxy, operatorTiles } from './config.js';
 import { demoTile } from './demo.js';
-import { placeKind, mapPlace, RequestQueue, QueueFullError } from './nominatim.js';
-import { countryCode } from './index.js';
+import { LruCache, placeKind, mapPlace, RequestQueue, QueueFullError } from './nominatim.js';
+import { countryCode, TILE_WAITING_EACH } from './index.js';
 
 // The sandbox has no resolver: every test host answers with an ordinary public address.
 vi.mock('node:dns/promises', async (importOriginal) => {
@@ -97,6 +97,33 @@ describe('the one-a-second queue', () => {
   });
 });
 
+describe('one person and the line', () => {
+  it('leaves room for others: one person has only a few waiting', async () => {
+    vi.useFakeTimers();
+    const q = new RequestQueue(1_000, 10, 3);
+    const jo = [0, 1, 2].map(() => q.run(async () => 'jo', 'jo'));
+    await expect(q.run(async () => 'jo', 'jo')).rejects.toBeInstanceOf(QueueFullError);
+    const sam = q.run(async () => 'sam', 'sam');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await Promise.all([...jo, sam])).toEqual(['jo', 'jo', 'jo', 'sam']);
+    const again = q.run(async () => 'jo', 'jo');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await again).toBe('jo');
+  });
+});
+
+describe('the tile cache', () => {
+  it('drops the oldest once what it holds is over its size', () => {
+    const cache = new LruCache<Buffer>(100, 60_000, 30, (v) => v.length);
+    for (const k of ['a', 'b', 'c']) cache.set(k, Buffer.alloc(10));
+    cache.set('a', Buffer.alloc(10));
+    cache.set('d', Buffer.alloc(10));
+    expect(['a', 'b', 'c', 'd'].map((k) => cache.get(k) !== undefined)).toEqual([true, false, true, true]);
+    cache.set('e', Buffer.alloc(40));
+    expect(cache.size).toBe(0);
+  });
+});
+
 describe('place search', () => {
   beforeEach(async () => {
     t = await createTestApp();
@@ -159,7 +186,12 @@ describe('place search', () => {
       await gate;
       return json([]);
     });
-    const calls = Array.from({ length: 13 }, (_, i) => t.api('GET', `/api/places/search?q=slow%20query%20${i}`));
+    // Several people at once: each may only have a few waiting.
+    const people = [t.cookie];
+    for (const name of ['Sam', 'Jo', 'Kim', 'Lee']) people.push((await t.addMember({ name, role: 'adult' })).cookie);
+    const calls = Array.from({ length: 15 }, (_, i) =>
+      t.app.inject({ method: 'GET', url: `/api/places/search?q=slow%20query%20${i}`, headers: { cookie: people[i % 5]! } }).then((r) => ({ status: r.statusCode, body: r.json() })),
+    );
     await vi.advanceTimersByTimeAsync(500);
     release();
     for (let i = 0; i < 16; i++) await vi.advanceTimersByTimeAsync(1_000);
@@ -282,6 +314,53 @@ describe('map status and tiles', () => {
     expect(res.every((r) => r.statusCode === 200)).toBe(true);
     expect(peak).toBe(2);
   });
+
+  it('stops reading a tile as soon as it is too big', async () => {
+    t = await createTestApp();
+    await adminOn('osm-tiles');
+    let sentChunks = 0;
+    let cancelled = false;
+    setTransport(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (sentChunks === 200) return c.close();
+          sentChunks++;
+          c.enqueue(new Uint8Array(100_000));
+        },
+        cancel: () => void (cancelled = true),
+      });
+      return new Response(body, { headers: { 'content-type': 'image/png' } });
+    });
+    expect((await t.api('GET', '/api/map/tiles/2/1/1.png')).status).toBe(502);
+    expect(cancelled).toBe(true);
+    expect(sentChunks).toBeLessThan(20);
+  });
+
+  it('lets people take turns, and keeps only so many tiles waiting for one person', async () => {
+    t = await createTestApp();
+    await adminOn('osm-tiles');
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const order: string[] = [];
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (open = r));
+    setTransport(async (url) => {
+      order.push(url.pathname);
+      await gate;
+      return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+    });
+    const tile = (z: number, x: number, cookie: string) => t.app.inject({ method: 'GET', url: `/api/map/tiles/${z}/${x}/0.png`, headers: { cookie } }).then((r) => r.statusCode);
+    const many = Array.from({ length: 2 + TILE_WAITING_EACH + 5 }, (_, i) => tile(8, i, t.cookie));
+    await new Promise((r) => setTimeout(r, 300));
+    const theirs = tile(9, 0, sam.cookie);
+    await new Promise((r) => setTimeout(r, 100));
+    open();
+    expect(await theirs).toBe(200);
+    const all = await Promise.all(many);
+    expect(all.filter((s) => s === 429)).toHaveLength(5);
+    expect(all.filter((s) => s === 200)).toHaveLength(2 + TILE_WAITING_EACH);
+    // The other person's tile is next but one at worst, not behind the whole backlog.
+    expect(order.indexOf('/9/0/0.png')).toBeLessThan(5);
+  }, 30_000);
 
   it('answers 502 when the tile service fails', async () => {
     t = await createTestApp();

@@ -1,5 +1,5 @@
 import { addDays, format, isSameMonth, parseISO, startOfWeek } from 'date-fns';
-import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, RecipeIngredient, ShopSection, StorePlace } from '@homewick/shared';
+import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, MemberFoodPrefs, ProposedMeal, RecipeIngredient, ShopSection, StorePlace } from '@homewick/shared';
 import { formatStored } from '../../lib/storedDate';
 
 /* ───────── Dates ───────── */
@@ -8,6 +8,8 @@ export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const todayIso = (): IsoDate => iso(new Date());
 export const weekStartFor = (day: IsoDate, weekStartsOn: 0 | 1): IsoDate => iso(startOfWeek(parseISO(day), { weekStartsOn }));
 export const plusDays = (day: IsoDate, n: number): IsoDate => iso(addDays(parseISO(day), n));
+/** Shopping is worked out for a month at a time: the last day that can be asked for from `from`. */
+export const lastShoppingDay = (from: IsoDate): IsoDate => plusDays(from, 31);
 export const weekDays = (weekStart: IsoDate): IsoDate[] => Array.from({ length: 7 }, (_v, i) => plusDays(weekStart, i));
 
 /** "7 – 13 December" / "28 December – 3 January". */
@@ -57,7 +59,14 @@ function numberText(n: number): string {
   return String(Math.round(n * 10) / 10);
 }
 
-const PLURALS: Record<string, string> = { tin: 'tins', clove: 'cloves', bunch: 'bunches', pinch: 'pinches', handful: 'handfuls', slice: 'slices', pack: 'packs', jar: 'jars', loaf: 'loaves', cup: 'cups', pint: 'pints' };
+/** The units that take a plural: every named one the server reads from a recipe line, and cups and pints. */
+const PLURALS: Record<string, string> = {
+  tin: 'tins', clove: 'cloves', bunch: 'bunches', pinch: 'pinches', handful: 'handfuls', slice: 'slices', pack: 'packs', jar: 'jars',
+  rasher: 'rashers', sprig: 'sprigs', stick: 'sticks', knob: 'knobs', sheet: 'sheets', cube: 'cubes', bag: 'bags', pot: 'pots',
+  tub: 'tubs', bottle: 'bottles', box: 'boxes', loaf: 'loaves', head: 'heads', bulb: 'bulbs', fillet: 'fillets', piece: 'pieces',
+  carton: 'cartons', punnet: 'punnets', sachet: 'sachets', drop: 'drops', dash: 'dashes', splash: 'splashes', squeeze: 'squeezes',
+  drizzle: 'drizzles', cup: 'cups', pint: 'pints',
+};
 
 /** An ingredient amount for people: "600 g", "1.2 kg", "2 tins", "1½ tbsp", "3". */
 export function amountText(quantity: number | null, unit: string): string {
@@ -239,4 +248,58 @@ export function mealEmoji(title: string): string {
   const t = `${title.toLowerCase()} `;
   for (const [pattern, emoji] of EMOJI) if (pattern.test(t)) return emoji;
   return '🍽️';
+}
+
+/* ───────────────────────────── Editing ───────────────────────────── */
+
+export type PrefsForm = Pick<MemberFoodPrefs, 'diets' | 'allergies' | 'otherAllergies' | 'dislikes' | 'notes'>;
+
+export const prefsForm = (p: MemberFoodPrefs | undefined): PrefsForm => ({
+  diets: p?.diets ?? [],
+  allergies: p?.allergies ?? [],
+  otherAllergies: p?.otherAllergies ?? [],
+  dislikes: p?.dislikes ?? [],
+  notes: p?.notes ?? '',
+});
+
+/**
+ * What to send when a preferences sheet is saved: only what was changed in it. A changed list is the latest one with
+ * those changes made to it, so something another person added while the sheet was open stays.
+ */
+export function changedPrefs(opened: PrefsForm, mine: PrefsForm, latest: PrefsForm): Partial<PrefsForm> {
+  const out: Partial<PrefsForm> = {};
+  const list = <T extends string>(was: T[], now: T[], there: T[]): T[] | undefined => {
+    const added = now.filter((x) => !was.includes(x));
+    const removed = was.filter((x) => !now.includes(x));
+    return added.length || removed.length ? [...new Set([...there.filter((x) => !removed.includes(x)), ...added])] : undefined;
+  };
+  const diets = list(opened.diets, mine.diets, latest.diets);
+  const allergies = list(opened.allergies, mine.allergies, latest.allergies);
+  const otherAllergies = list(opened.otherAllergies, mine.otherAllergies, latest.otherAllergies);
+  const dislikes = list(opened.dislikes, mine.dislikes, latest.dislikes);
+  if (diets) out.diets = diets;
+  if (allergies) out.allergies = allergies;
+  if (otherAllergies) out.otherAllergies = otherAllergies;
+  if (dislikes) out.dislikes = dislikes;
+  if (mine.notes !== opened.notes) out.notes = mine.notes;
+  return out;
+}
+
+/**
+ * A proposed week without one of its meals. A leftovers night goes with the night that cooks it; a cook night whose
+ * leftovers night goes is for one evening again.
+ */
+export function withoutMeal(meals: ProposedMeal[], gone: ProposedMeal): ProposedMeal[] {
+  return meals
+    .filter((m) => !(m.date === gone.date && m.slot === gone.slot) && !(gone.recipeId && m.leftoverOf === gone.recipeId))
+    .map((m) =>
+      gone.leftoverOf && m.recipeId === gone.leftoverOf
+        ? {
+            ...m,
+            servings: Math.max(1, Math.round(m.servings / 2)),
+            estimatedCost: m.estimatedCost === null ? null : Math.round(m.estimatedCost * 50) / 100,
+            reason: m.reason.replace(/; cook double so \w+ is leftovers$/, ''),
+          }
+        : m,
+    );
 }

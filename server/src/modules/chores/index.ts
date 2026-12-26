@@ -25,7 +25,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Chore, ChoreOccurrence, ID, IsoDate, LeaderboardEntry, Member } from '@homewick/shared';
+import { CHORE_ADULT_LOOKBACK_DAYS, CHORE_CHILD_LOOKBACK_DAYS, type Chore, type ChoreOccurrence, type ID, type IsoDate, type LeaderboardEntry, type Member } from '@homewick/shared';
 import type { AuthContext, HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, forbidden, httpError, isCalendarDay, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
@@ -111,8 +111,6 @@ const undoQuery = z.object({ date: isoDate, assigneeId: z.string().min(1).option
 const rangeQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
 
 /** How far back a tick may be for: a week for children and the wall display (the week view), a month for grown-ups correcting the record. */
-const CHILD_LOOKBACK_DAYS = 7;
-const ADULT_LOOKBACK_DAYS = 31;
 
 /** How far either side of today the rota can be asked about. */
 const SCHEDULE_YEARS = 10;
@@ -285,6 +283,14 @@ function register(app: FastifyInstance): void {
     return out.map((x) => x.occ);
   }
 
+  /** A 400 when `date` is further back than this person may change: the same for ticking and for undoing. */
+  function requireRecent(auth: AuthContext, date: IsoDate, what: 'tick off' | 'change'): void {
+    const grownUp = auth.role === 'admin' || auth.role === 'adult';
+    if (date < addDays(today(), -(grownUp ? CHORE_ADULT_LOOKBACK_DAYS : CHORE_CHILD_LOOKBACK_DAYS))) {
+      throw badRequest(grownUp ? 'date: that is too long ago to change' : `date: that is too long ago to ${what} here. Ask a grown-up`);
+    }
+  }
+
   /** The chore's due date record on `date`, or a 400 when it does not occur then. */
   function requireDue(chore: Chore, date: IsoDate): DueDate {
     const due = dueOn(chore.rrule, chore.startDate, date);
@@ -332,12 +338,8 @@ function register(app: FastifyInstance): void {
     if (body.memberId && !members.some((m) => m.id === body.memberId)) throw badRequest('memberId: no such family member');
     if (!chore.active) throw badRequest(`"${chore.title}" is paused at the moment`);
 
-    const todayDate = today();
-    if (body.date > todayDate) throw badRequest('date: that day has not happened yet');
-    const grownUp = auth.role === 'admin' || auth.role === 'adult';
-    if (body.date < addDays(todayDate, -(grownUp ? ADULT_LOOKBACK_DAYS : CHILD_LOOKBACK_DAYS))) {
-      throw badRequest(grownUp ? 'date: that is too long ago to change' : 'date: that is too long ago to tick off here. Ask a grown-up');
-    }
+    if (body.date > today()) throw badRequest('date: that day has not happened yet');
+    requireRecent(auth, body.date, 'tick off');
     const due = requireDue(chore, body.date);
     const slots = slotsFor(chore, due.index);
     const rows = completionsOn(chore.id, body.date);
@@ -361,6 +363,9 @@ function register(app: FastifyInstance): void {
 
     const existing = matchCompletion(rows, slot);
     if (existing) return toOccurrence(chore, body.date, slot, existing);
+    if (auth.role === 'child' && slot.assigneeId && slot.assigneeId !== auth.memberId) {
+      throw forbidden("That is someone else's turn. Ask a grown-up to tick it off");
+    }
 
     // A wall display that doesn't say who did it credits the person it was assigned to.
     const doneBy = actor ?? slot.assigneeId;
@@ -490,6 +495,7 @@ function register(app: FastifyInstance): void {
       const chore = getChore(req.params.id);
       const query = parse(undoQuery, req.query);
       if (!inRota(query.date)) throw badRequest(`date: ${RANGE_MESSAGE}`);
+      requireRecent(auth, query.date, 'change');
       const due = requireDue(chore, query.date);
       const slots = slotsFor(chore, due.index);
       let rows = completionsOn(chore.id, query.date);

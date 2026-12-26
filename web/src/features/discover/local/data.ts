@@ -1,5 +1,5 @@
 /** Data for local events: lists, one event, household and personal settings, feeds and (admins) sources. */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   AddLocalEventToCalendarInput,
   DiscoverAreaInfo,
@@ -134,25 +134,53 @@ export function useAddToCalendar() {
   });
 }
 
-export function useSavePrefs() {
+/**
+ * A settings save that shows the choice at once, so that a second tap builds on the first. Saves go one at a
+ * time, so their replies cannot arrive in the wrong order; only the last one's reply replaces what is shown.
+ */
+function useChoiceSave<I extends object, T extends object>(name: string, queryKey: readonly string[], url: string, choices: (input: I) => Partial<T>, saved: (qc: QueryClient, data: T) => void) {
   const qc = useQueryClient();
+  const mutationKey = ['discover', name];
   return useMutation({
-    mutationFn: (input: DiscoverPrefsInput) => api.put<DiscoverPrefs>('/api/discover/prefs', input),
-    onSuccess: (p) => {
-      qc.setQueryData(K.prefs, p);
-      void qc.invalidateQueries({ queryKey: ['discover'] });
+    mutationKey,
+    scope: { id: name },
+    mutationFn: (input: I) => api.put<T>(url, input),
+    onMutate: async (input) => {
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData<T>(queryKey, (old) => old && { ...old, ...choices(input) });
     },
-    onError: toastError,
+    onSuccess: (data) => {
+      if (qc.isMutating({ mutationKey }) === 1) saved(qc, data);
+    },
+    onError: (err) => {
+      toastError(err);
+      void qc.invalidateQueries({ queryKey });
+    },
   });
 }
 
+export function useSavePrefs() {
+  return useChoiceSave<DiscoverPrefsInput, DiscoverPrefs>(
+    'save-prefs',
+    K.prefs,
+    '/api/discover/prefs',
+    // "Home" is worked out by the server, so it shows when the reply arrives.
+    ({ home: _home, ...choices }) => choices,
+    (qc, p) => {
+      qc.setQueryData(K.prefs, p);
+      void qc.invalidateQueries({ queryKey: ['discover'] });
+    },
+  );
+}
+
 export function useSaveMyPrefs() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: Partial<DiscoverMemberPrefs>) => api.put<DiscoverMemberPrefs>('/api/discover/prefs/me', input),
-    onSuccess: (p) => qc.setQueryData(K.me, p),
-    onError: toastError,
-  });
+  return useChoiceSave<Partial<DiscoverMemberPrefs>, DiscoverMemberPrefs>(
+    'save-my-prefs',
+    K.me,
+    '/api/discover/prefs/me',
+    (choices) => choices,
+    (qc, p) => qc.setQueryData(K.me, p),
+  );
 }
 
 export function useFeedActions() {

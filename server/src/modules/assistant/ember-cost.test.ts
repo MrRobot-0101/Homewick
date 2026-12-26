@@ -6,6 +6,7 @@ import { pricingFor } from './budget.js';
 import type { ProviderRow } from './ember-store.js';
 import { wantsAdvanced } from './routing.js';
 import { assistantState, type AssistantState } from './state.js';
+import { answerLimit } from './providers/openai-compat.js';
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter } from './providers/types.js';
 
 const frames = (body: string): AssistantStreamEvent[] =>
@@ -190,6 +191,22 @@ describe('Spending and limits', () => {
   });
   afterEach(() => t.close());
 
+  it('gives OpenAI’s thinking models room to think on top of the reply, and counts it against the limits', async () => {
+    const asked = async (model: string) => {
+      const priced = provider(state, { label: model, models: [{ id: model, label: model, inputPricePerMillion: 0, outputPricePerMillion: 1000, tools: true, contextTokens: null }] });
+      configure(state, (c) => (c.routing.economy = { providerId: priced.id, model }));
+      // Cut off with no word of the answer: the most it could have written is counted.
+      const calls = fakeProviders(state, () => new ProviderError('timeout', 'slow'));
+      await chat(t, 'Is swimming on Tuesday?');
+      return [calls[0].req.maxOutputTokens, state.ember.usageSince('2000-01-01').at(-1)!.outputTokens];
+    };
+    for (const model of ['o4-mini', 'gpt-5', 'gpt-5.1-mini']) expect(await asked(model), model).toEqual([5_500, 5_500]);
+    for (const model of ['gpt-4o', 'gpt-5-chat-latest', 'small']) expect(await asked(model), model).toEqual([1_500, 1_500]);
+    // Only OpenAI itself, and a limit that is already generous is left as it is.
+    expect(answerLimit('openrouter', 'o4-mini', 1_500)).toBe(1_500);
+    expect(answerLimit('openai', 'o4-mini', 40_000)).toBe(40_000);
+  });
+
   const call = () => state.providers.chain({ providerId: p.id, model: 'small' }, [], true)[0];
   const req = (maxOutputTokens = 1000): ChatRequest => ({
     model: 'small',
@@ -247,6 +264,25 @@ describe('Spending and limits', () => {
     expect(state.ember.usageSince('2000-01-01').at(-1)!.reportedCost).toBe(0.25);
   });
 
+  it('uses its own estimate when a provider reports figures no call could have', () => {
+    const config = configure(state, (c) => (c.currency = 'USD'));
+    for (const usage of [
+      { inputTokens: -5_000_000_000, outputTokens: 10 },
+      { inputTokens: 10, outputTokens: -1 },
+      { inputTokens: 1e15, outputTokens: 10 },
+    ]) {
+      const r = state.budget.reserve({ config, memberId: null, kind: 'chat-round', tier: 'economy', call: call(), request: req() });
+      if (!r.ok) throw new Error('reserve failed');
+      state.budget.settle(r.reservation, { ok: true, usage: { ...usage, reportedCostUsd: -100 }, outputText: 'x'.repeat(350), config });
+      expect(state.ember.usageSince('2000-01-01').at(-1)).toMatchObject({ usageReported: false, outputTokens: 100, reportedCost: null });
+    }
+    expect(state.ember.committed({ month: state.ember.usageSince('2000-01-01')[0].month })).toBeGreaterThan(0);
+    const r = state.budget.reserve({ config, memberId: null, kind: 'chat-round', tier: 'economy', call: call(), request: req() });
+    if (!r.ok) throw new Error('reserve failed');
+    state.budget.settle(r.reservation, { ok: true, usage: { inputTokens: 10, outputTokens: 1, reportedCostUsd: -3 }, outputText: '', config });
+    expect(state.ember.usageSince('2000-01-01').at(-1)).toMatchObject({ usageReported: true, reportedCost: null });
+  });
+
   it('holds each person to their daily messages, without calling the model', async () => {
     configure(state, (c) => (c.limits.memberDailyMessages = 1));
     const calls = fakeProviders(state, () => answer('Hi!'));
@@ -277,5 +313,87 @@ describe('Spending and limits', () => {
     expect(calls.every((c) => c.req.maxOutputTokens === 700)).toBe(true);
     const kinds = state.ember.usageSince('2000-01-01').map((u) => u.kind);
     expect(kinds).toEqual(['chat', 'chat-round', 'chat-round']);
+  });
+});
+
+describe('Message counts, costs and changes part-way', () => {
+  let t: TestApp;
+  let state: AssistantState;
+  let p: ProviderRow;
+  beforeEach(async () => {
+    t = await createTestApp();
+    state = assistantState(t.app);
+    p = provider(state);
+    configure(state, (c) => {
+      c.enabled = true;
+      c.routing.economy = { providerId: p.id, model: 'small' };
+    });
+  });
+  afterEach(() => t.close());
+
+  const rows = () => state.ember.usageSince('2000-01-01');
+
+  it('counts a message answered by a fallback model once', async () => {
+    const backup = provider(state, { label: 'Backup' });
+    configure(state, (c) => {
+      c.routing.fallbacks = [{ providerId: backup.id, model: 'small' }];
+      c.limits.memberDailyMessages = 2;
+    });
+    fakeProviders(state, (_req, row) => (row.label === 'Cloud' ? new ProviderError('server', 'oops') : answer('From the backup')));
+    expect((await chat(t, 'Is swimming on Tuesday?')).text).toBe('From the backup');
+    expect((await chat(t, 'Is swimming on Wednesday?')).text).toBe('From the backup');
+    expect(rows().filter((u) => u.kind === 'chat')).toHaveLength(2);
+  });
+
+  it('counts the message allowances again as each message takes its place', () => {
+    const config = configure(state, (c) => (c.limits.memberDailyMessages = 40));
+    const call = state.providers.chain({ providerId: p.id, model: 'small' }, [], true)[0];
+    const request: ChatRequest = { model: 'small', system: { stable: '', context: '' }, messages: [{ role: 'user', text: 'hi' }], maxOutputTokens: 100, signal: new AbortController().signal };
+    const take = (memberDaily: number | null) => state.budget.reserve({ config, memberId: t.admin.id, memberDaily, kind: 'chat', tier: 'economy', call, request });
+    expect(take(2).ok).toBe(true);
+    expect(take(2).ok).toBe(true);
+    expect(take(2)).toMatchObject({ ok: false, code: 'member_messages' });
+    const household = configure(state, (c) => (c.limits.dailyMessages = 2));
+    expect(state.budget.reserve({ config: household, memberId: t.admin.id, memberDaily: 9, kind: 'chat', tier: 'economy', call, request })).toMatchObject({ ok: false, code: 'messages' });
+    // Later rounds of a message already counted are not stopped by it.
+    expect(state.budget.reserve({ config: household, memberId: t.admin.id, memberDaily: 2, kind: 'chat-round', tier: 'economy', call, request }).ok).toBe(true);
+  });
+
+  it('counts the most a model could have written when it is cut off, and only the request when it was never heard', async () => {
+    configure(state, (c) => (c.limits.maxOutputTokens = 900));
+    fakeProviders(state, () => new ProviderError('timeout', 'Too slow.'));
+    await chat(t, 'Is swimming on Tuesday?');
+    expect(rows().at(-1)).toMatchObject({ status: 'failed', outputTokens: 900, usageReported: false });
+    fakeProviders(state, () => new ProviderError('auth', 'No.'));
+    await chat(t, 'Is swimming on Wednesday?');
+    expect(rows().at(-1)).toMatchObject({ status: 'failed', outputTokens: 0 });
+  });
+
+  const useFamilyTool = (): ChatResult => ({ text: '', toolCalls: [{ id: 'c1', name: 'get_family', input: {} }], stop: 'tool_use', usage: null });
+
+  it.each([
+    ['the provider is removed', () => void state.ember.deleteProvider(p.id)],
+    ['its key is replaced', () => void state.ember.updateProvider(p.id, { apiKey: 'sk-another-key-123456789' })],
+    ['cloud AI is switched off', () => void configure(state, (c) => (c.privacy.allowCloud = false))],
+    ['the person chooses local AI only', () => void state.ember.setPersonal(t.admin.id, { ...state.ember.personal(t.admin.id), localOnly: true })],
+  ])('sends nothing more once %s', async (_name, change) => {
+    const calls = fakeProviders(state, () => {
+      change();
+      return useFamilyTool();
+    });
+    const res = await chat(t, 'Who is in the family?');
+    expect(calls).toHaveLength(1);
+    expect(res.text).toContain('settings have changed');
+  });
+
+  it('refuses a tool switched off while the reply is being written', async () => {
+    let n = 0;
+    const calls = fakeProviders(state, () => {
+      if (n++) return answer('Done.');
+      configure(state, (c) => (c.tools.disabled = ['get_family']));
+      return useFamilyTool();
+    });
+    await chat(t, 'Who is in the family?');
+    expect(JSON.stringify(calls[1].req.messages.at(-1))).toContain('switched that off');
   });
 });

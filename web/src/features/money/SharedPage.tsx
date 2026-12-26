@@ -53,7 +53,13 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
 
   const total = parseAmount(amount);
   const validTotal = total !== null && !Number.isNaN(total) && total > 0;
-  const typed = adults.map((a) => ({ id: a.id, value: parseAmount(values[a.id] ?? '') }));
+  // Someone who has left (or is no longer counted as a grown-up) stays in the expenses they were part of.
+  const here = new Set(adults.map((a) => a.id));
+  const gone = (ids: ID[]) => ids.filter((id) => !here.has(id));
+  const formerShares = gone(editing?.shares.map((s) => s.memberId) ?? []);
+  const formerPayer = gone(editing ? [editing.paidBy] : []);
+  const sharers = [...adults.map((a) => ({ id: a.id, member: a as Member | undefined, name: a.name })), ...formerShares.map((id) => ({ id, member: undefined, name: 'Former member' }))];
+  const typed = sharers.map((a) => ({ id: a.id, value: parseAmount(values[a.id] ?? '') }));
   const typedSum = Math.round(typed.reduce((sum, t) => sum + (t.value && !Number.isNaN(t.value) ? t.value : 0), 0) * 100) / 100;
   const leftToShare = validTotal ? Math.round((total - typedSum) * 100) / 100 : null;
 
@@ -77,8 +83,24 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
     }
     setErrors(problems);
     if (Object.keys(problems).length) return;
+    const whole = { description: description.trim(), amount: total!, paidBy: paidBy[0], date: isDate(date) ? date : todayIso(), splitMode: mode, split, note: note.trim() };
+    // Editing: what was not touched is not sent, so it stays exactly as it was.
+    const sameShares = () => {
+      const was = editing!.shares;
+      if (mode !== (editing!.splitMode === 'equal' ? 'equal' : 'amounts') || split.length !== was.length) return false;
+      return was.every((s) => split.some((x) => x.memberId === s.memberId && (mode === 'equal' || x.value === s.amount)));
+    };
+    const input: Partial<typeof whole> = { ...whole };
+    if (editing) {
+      if (total === editing.amount && sameShares()) {
+        delete input.amount;
+        delete input.splitMode;
+        delete input.split;
+      }
+      if (paidBy[0] === editing.paidBy) delete input.paidBy;
+    }
     save.mutate(
-      { id: editing?.id, input: { description: description.trim(), amount: total!, paidBy: paidBy[0], date: isDate(date) ? date : todayIso(), splitMode: mode, split, note: note.trim() } },
+      { id: editing?.id, input: editing ? input : whole },
       {
         onSuccess: () => {
           toast(editing ? 'Saved' : 'Added', 'success');
@@ -130,7 +152,7 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
         </div>
         <div className="money-field">
           <span className="h-field__label">Who paid?</span>
-          <PeoplePicker value={paidBy} onChange={setPaidBy} single label="Who paid" />
+          <PeoplePicker value={paidBy} onChange={setPaidBy} single label="Who paid" former={formerPayer} />
           {errors.paidBy && <span className="money-error">{errors.paidBy}</span>}
         </div>
         <div className="money-field">
@@ -146,17 +168,17 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
           />
           {mode === 'equal' ? (
             <>
-              <PeoplePicker value={between} onChange={setBetween} label="Shared between" />
+              <PeoplePicker value={between} onChange={setBetween} label="Shared between" former={formerShares} />
               {validTotal && between.length > 0 && <span className="money-hint">{gbp(Math.round((total / between.length) * 100) / 100)} each</span>}
             </>
           ) : (
             <ul className="money-splitrows">
-              {adults.map((a) => {
+              {sharers.map((a) => {
                 const mine = parseAmount(values[a.id] ?? '');
                 const weightSum = typedSum;
                 return (
                   <li key={a.id}>
-                    <PersonName member={a} />
+                    <PersonName member={a.member} />
                     {mode === 'amounts' ? (
                       <AmountInput value={values[a.id] ?? ''} onChange={(v) => setValues((old) => ({ ...old, [a.id]: v }))} placeholder="0" />
                     ) : (

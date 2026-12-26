@@ -65,9 +65,11 @@ const PER_KIND_CAP = 3;
 export interface TasteDeps {
   store: PlannerStore;
   today(): IsoDate;
+  /** The day, in the household's time zone, that a stored time falls on. */
+  dayOf(at: string): IsoDate;
   householdLearning(): boolean;
   /** The patch's per-member switch (discover_opt_out) and taps. */
-  history: { enabled(member: ID): boolean; locked(member: ID): boolean; taps(member: ID): { idea: string; days: number }[]; setEnabled(member: ID, on: boolean): void };
+  history: { enabled(member: ID): boolean; locked(member: ID): boolean; taps(member: ID): { idea: string; days: number; last: IsoDate }[]; setEnabled(member: ID, on: boolean): void };
   /** Calendar occurrences 45 days back through six weeks ahead (null when the calendar is unavailable). */
   calendar(): EventOccurrence[] | null;
   deleteTaps(member: ID): void;
@@ -122,7 +124,10 @@ export function tasteService(d: TasteDeps) {
     const row = store.tasteRow(member);
     const resetDay = row?.reset_at?.slice(0, 10) ?? null;
     const topics = new Map(topicRows(member).map((t) => [t.topic, t]));
-    const forgottenDay = (c: string) => topics.get(c)?.forgotten_at?.slice(0, 10) ?? null;
+    const forgottenDay = (c: string) => {
+      const at = topics.get(c)?.forgotten_at;
+      return at ? d.dayOf(at) : null;
+    };
     const add = (c: string, w: number, from: InferredTopic['from'][number], day: IsoDate | null) => {
       const f = forgottenDay(c);
       if (f && (!day || day <= f)) return;
@@ -149,14 +154,23 @@ export function tasteService(d: TasteDeps) {
     }
 
     // Discover taps and calendar activities (the planning patch's own rules), as categories.
-    const events = (d.calendar() ?? []).filter((e) => !resetDay || e.updatedAt.slice(0, 10) > resetDay);
-    const fromCalendar = preferences(member, events, []);
-    for (const [idea, score] of Object.entries(fromCalendar)) {
-      const matched = events.find((e) => e.source === 'local' && (!e.memberIds.length || e.memberIds.includes(member)));
-      for (const c of IDEA_CATEGORIES.get(idea) ?? []) add(c, Math.min(4, score / 3), 'calendar', matched ? matched.updatedAt.slice(0, 10) : null);
+    const events = (d.calendar() ?? []).filter((e) => e.source === 'local' && (!e.memberIds.length || e.memberIds.includes(member)) && (!resetDay || e.updatedAt.slice(0, 10) > resetDay));
+    // A forgotten topic is learned only from entries added after that day: editing an older one does not bring it back.
+    const calendarSince = (after: IsoDate | null) => {
+      const list = after ? events.filter((e) => d.dayOf(e.createdAt) > after) : events;
+      return { scores: preferences(member, list, []), day: list[0] ? d.dayOf(list[0].updatedAt) : null };
+    };
+    const all = calendarSince(null);
+    for (const idea of Object.keys(all.scores)) {
+      for (const c of IDEA_CATEGORIES.get(idea) ?? []) {
+        const f = forgottenDay(c);
+        const { scores, day } = f ? calendarSince(f) : all;
+        if (scores[idea]) add(c, Math.min(4, scores[idea] / 3), 'calendar', day);
+      }
     }
+    // An idea opened counts as of the last day it was opened.
     const taps = resetDay ? [] : d.history.taps(member);
-    for (const t of taps) for (const c of IDEA_CATEGORIES.get(t.idea) ?? []) add(c, Math.min(6, 2 + t.days), 'opened', d.today());
+    for (const t of taps) for (const c of IDEA_CATEGORIES.get(t.idea) ?? []) add(c, Math.min(6, 2 + t.days), 'opened', t.last);
 
     // Corrections and pins.
     for (const [c, t] of topics) {
@@ -284,9 +298,10 @@ export function tasteService(d: TasteDeps) {
    * The party's combined taste. Only each member's authorised preferences; vetoes kept without saying whose.
    * The person asking (`viewer`) counts in full. For everyone else only what they told Ember counts, plus their
    * "never suggest again" places: what was learned about them, the places they marked and how price-sensitive
-   * they are stay private to them.
+   * they are stay private to them. `beenThere`: the asker wants places they have been, so their own marks are used
+   * whether or not learning is on.
    */
-  function group(memberIds: ID[], rotateSeed: number, viewer: ID | null): GroupTaste {
+  function group(memberIds: ID[], rotateSeed: number, viewer: ID | null, beenThere = false): GroupTaste {
     const weights: Record<string, number> = {};
     const per: Record<string, number>[] = [];
     const vetoes = new Set<string>();
@@ -304,11 +319,13 @@ export function tasteService(d: TasteDeps) {
       per.push(w);
       for (const f of explicit.foodDislikes) foodDislikes.add(f);
       if (m === viewer) price = Math.max(price, priceSensitivity(m));
+      // "Been" and "would go back": only the asker's, and only while their learning is on unless they asked for them.
+      const marked = m === viewer && (beenThere || learning(m));
       for (const mark of store.q.marks.all(m) as { place_id: string; mark: string }[]) {
         if (mark.mark === 'never') vetoes.add(mark.place_id);
-        else if (m !== viewer) continue;
+        else if (!marked) continue;
         else if (mark.mark === 'return') wouldReturn.add(mark.place_id);
-        if (m === viewer && (mark.mark === 'been' || mark.mark === 'return')) beenBefore.add(mark.place_id);
+        if (marked && (mark.mark === 'been' || mark.mark === 'return')) beenBefore.add(mark.place_id);
       }
     }
     const all = new Set(per.flatMap((w) => Object.keys(w)));
@@ -322,7 +339,8 @@ export function tasteService(d: TasteDeps) {
       const top = Object.entries(lead).sort((a, b) => b[1] - a[1])[0];
       if (top && top[1] > 0) weights[top[0]] = (weights[top[0]] ?? 0) + 4;
     }
-    const shared = [...all].filter((c) => per.every((w) => (w[c] ?? 0) >= 6));
+    // "You enjoy …" is said to the person asking, so only when they are one of those going.
+    const shared = viewer && memberIds.includes(viewer) ? [...all].filter((c) => per.every((w) => (w[c] ?? 0) >= 6)) : [];
     return { weights, shared, vetoes, vetoCategories, beenBefore, wouldReturn, priceSensitivity: price, foodDislikes: [...foodDislikes] };
   }
 

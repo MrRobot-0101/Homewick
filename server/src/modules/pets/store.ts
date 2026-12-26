@@ -43,6 +43,7 @@ import {
   SPECIES,
   ageText,
   birthdaysBetween,
+  CHILD_BACKDATE_DAYS,
   daysBetween,
   dueDatesBetween,
   feedState,
@@ -58,6 +59,7 @@ import {
   weightTrend,
   type DoseLimits,
 } from './logic.js';
+import { nextOccurrence } from '../money/maths.js';
 
 /* ─────────────────────────────────── Rows ─────────────────────────────────── */
 
@@ -142,6 +144,8 @@ export interface DoseRow {
   given_by: string | null;
   /** Who gave it, kept after they leave (no foreign key). */
   given_by_member: string | null;
+  /** Who ticked it (null when that is not recorded). */
+  recorded_by: string | null;
   given_at: string;
   recorded_at: string | null;
   quantity: number | null;
@@ -287,6 +291,20 @@ export function mayTick(viewer: Viewer, pet: PetRow, kind: TickKind): boolean {
   if (kind === 'medicate') return viewer.role === 'child' && viewer.memberId !== null && medicateIds(pet).includes(viewer.memberId);
   return kind === 'feed' ? pet.child_feed === 1 : pet.child_walk === 1;
 }
+
+/**
+ * May this viewer take a tick back? Grown-ups any. A child only while they may still record this pet's medicine, and
+ * only a dose from today or yesterday that they gave and ticked themself, not one a grown-up has corrected.
+ */
+export function mayTakeBackDose(viewer: Viewer, pet: PetRow, dose: Pick<DoseRow, 'given_by' | 'recorded_by' | 'date' | 'corrects'>, today: IsoDate): boolean {
+  if (isAdultViewer(viewer)) return true;
+  if (!mayTick(viewer, pet, 'medicate')) return false;
+  return dose.given_by === viewer.memberId && (dose.recorded_by ?? dose.given_by) === viewer.memberId && !dose.corrects && dose.date >= addDays(today, -CHILD_BACKDATE_DAYS);
+}
+
+/** May this viewer change or undo this walk? Only grown-ups for one from before yesterday. */
+export const mayChangeWalk = (viewer: Viewer, walk: Pick<WalkRow, 'walked_by' | 'via_display' | 'date'>, today: IsoDate): boolean =>
+  mayUndo(viewer, walk.walked_by, walk.via_display === 1) && (isAdultViewer(viewer) || walk.date >= addDays(today, -CHILD_BACKDATE_DAYS));
 
 /** A dose that still counts (not voided, not replaced by a correction). */
 export const doseCounts = (d: Pick<DoseRow, 'status'>): boolean => d.status === 'given';
@@ -485,7 +503,7 @@ export function createPetStore(app: FastifyInstance) {
   const toMeal = (r: MealRow): PetMeal => ({ id: r.id, petId: r.pet_id, name: r.name, time: r.time, food: r.food, amount: r.amount, active: r.active === 1 });
 
   /** `known`: the members still in the family (for "Former member"). */
-  const toDose = (r: DoseRow, viewer: Viewer, known: Set<ID>): PetDose => {
+  const toDose = (r: DoseRow, viewer: Viewer, known: Set<ID>, pet: PetRow): PetDose => {
     const status = r.status === 'voided' || r.status === 'corrected' ? r.status : 'given';
     const wall = isDisplay(viewer);
     return {
@@ -501,6 +519,7 @@ export function createPetStore(app: FastifyInstance) {
       quantity: r.quantity,
       note: wall ? '' : r.note,
       status,
+      canTakeBack: status === 'given' && mayTakeBackDose(viewer, pet, r, today()),
       override: r.override === 1,
       corrects: r.corrects,
       correction:
@@ -531,7 +550,8 @@ export function createPetStore(app: FastifyInstance) {
     }
     let status: PetMedStatus = 'active';
     if (r.active !== 1) status = 'paused';
-    else if ((r.end_date && r.end_date < on) || (dated && nextDue === null)) status = 'finished';
+    // A flea or worming treatment missed at the end of its course stays current until it is given (or paused).
+    else if (dated ? nextDue === null : r.end_date && r.end_date < on) status = 'finished';
     // An early first dose of a flea or worming treatment starts the course early.
     else if (r.start_date > on && (!dated || nextDue === r.start_date)) status = 'upcoming';
     if (status === 'finished') nextDue = null;
@@ -565,7 +585,7 @@ export function createPetStore(app: FastifyInstance) {
       nextDue,
       dueInDays: nextDue ? daysBetween(on, nextDue) : null,
       lowStock: r.stock !== null && r.low_stock_at !== null && r.stock <= r.low_stock_at,
-      recentDoses: (q.recentDoses.all(r.id) as DoseRow[]).map((d) => toDose(d, viewer, known)),
+      recentDoses: (q.recentDoses.all(r.id) as DoseRow[]).map((d) => toDose(d, viewer, known, petRow(r.pet_id))),
     };
   }
 
@@ -641,6 +661,13 @@ export function createPetStore(app: FastifyInstance) {
     };
   }
 
+  /** The stored date is the first payment typed in; a regular cost moves on from it, as the money pages do. */
+  function nextPaymentOf(r: CostRow): IsoDate | null {
+    const on = today();
+    if (!r.next_due || r.next_due >= on) return r.next_due;
+    const frequency = oneOf<CostFrequency>(FREQUENCIES, r.frequency, 'monthly');
+    return nextOccurrence({ frequency, anchor: r.next_due }, on) ?? r.next_due;
+  }
   const toCost = (r: CostRow): PetCost => ({
     id: r.id,
     petId: r.pet_id,
@@ -649,6 +676,7 @@ export function createPetStore(app: FastifyInstance) {
     amount: r.amount,
     frequency: oneOf<CostFrequency>(FREQUENCIES, r.frequency, 'monthly'),
     nextDue: r.next_due,
+    nextPayment: nextPaymentOf(r),
     notes: r.notes,
     createdAt: r.created_at,
   });
@@ -805,9 +833,7 @@ export function createPetStore(app: FastifyInstance) {
         quantity: d?.quantity ?? null,
         // A wall display can offer a dose: whoever gives it says who they are with their PIN, and the server
         // then checks their own rights. Taking a dose back is for phones.
-        canMark: d
-          ? isAdultViewer(viewer) || (viewer.role === 'child' && d.given_by !== null && d.given_by === viewer.memberId)
-          : viewer.role === 'display' || mayTick(viewer, p, 'medicate'),
+        canMark: d ? mayTakeBackDose(viewer, p, d, on) : viewer.role === 'display' || mayTick(viewer, p, 'medicate'),
       });
       if (m.schedule === 'daily') {
         if (!inCourse({ startDate: m.start_date, endDate: m.end_date }, on)) continue;
@@ -926,7 +952,7 @@ export function createPetStore(app: FastifyInstance) {
             swapped: plan.walkerId !== plan.usual && plan.walkerId !== null,
             state: walkState(Boolean(w), date, slot.time, on, now),
             walk: w ? toWalk(w, viewer) : null,
-            canMark: w ? mayUndo(viewer, w.walked_by, w.via_display === 1) : mayTick(viewer, p, 'walk'),
+            canMark: w ? mayChangeWalk(viewer, w, on) : mayTick(viewer, p, 'walk'),
           });
         }
         for (const w of done) {
@@ -943,7 +969,7 @@ export function createPetStore(app: FastifyInstance) {
             swapped: false,
             state: 'walked',
             walk: toWalk(w, viewer),
-            canMark: mayUndo(viewer, w.walked_by, w.via_display === 1),
+            canMark: mayChangeWalk(viewer, w, on),
           });
         }
       }

@@ -6,6 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, Membership, Offer, OfferCalendarItem, OfferKind, OfferPrefs, OfferQuery, SessionRole } from '@homewick/shared';
 import { localDate } from '../../../core/util.js';
+import { coarsePoint } from '../events/model.js';
 import { offerCost } from '../party-cost.js';
 import { normaliseKey } from '../text.js';
 import { lastUsefulDay } from './ingest.js';
@@ -92,6 +93,11 @@ export function offersContext(app: FastifyInstance, store: OffersStore): OffersC
   };
 }
 
+/** Does the household hold this membership? By preset key, or by the name of one typed in by hand. */
+export function holds(ctx: Pick<OffersContext, 'held'>, key: string): boolean {
+  return ctx.held.has(key) || ctx.held.has(normaliseKey(presetByKey(key)?.name ?? key));
+}
+
 /** Distance from home: the offer's coordinates, else its town (approximate). */
 export function distanceKm(o: OfferRow, home: OffersContext['home']): { km: number | null; approx: boolean } {
   if (!home) return { km: null, approx: false };
@@ -103,8 +109,9 @@ export function distanceKm(o: OfferRow, home: OffersContext['home']): { km: numb
 export function toView(o: OfferRow, ctx: OffersContext, viewer: Viewer, marks: Map<ID, { saved: boolean; hidden: boolean }>): Offer {
   const preset = presetByKey(o.membershipKey);
   const membershipName = preset?.name ?? (o.membershipKey ? o.membershipKey : null);
-  const eligible = !o.membershipKey || ctx.held.has(o.membershipKey) || (membershipName ? ctx.held.has(normaliseKey(membershipName)) : false);
-  const { km: dist, approx } = distanceKm(o, ctx.home);
+  // Which memberships the household holds is not told to a wall display (the memberships list is refused to it too).
+  const eligible = !o.membershipKey || (viewer.role !== 'display' && holds(ctx, o.membershipKey));
+  const { km: dist, approx } = distanceKm(o, viewer.role === 'display' ? coarsePoint(ctx.home) : ctx.home);
   const outsideRadius = dist !== null && dist > ctx.radiusKm;
   const exceptional = outsideRadius && dist! <= ctx.prefs.travelKm && (o.percentSaved ?? 0) >= ctx.prefs.exceptionalPercent;
   const mark = marks.get(o.id);
@@ -203,7 +210,7 @@ export function listOffers(ctx: OffersContext, viewer: Viewer, q: OfferQuery): {
     if (!inSection(o, q.section)) continue;
     if (q.kind && !o.kinds.includes(q.kind)) continue;
     if (q.verifiedOnly && o.verification !== 'verified') continue;
-    if (q.eligibleOnly && !o.eligible) continue;
+    if (q.eligibleOnly && viewer.role !== 'display' && !o.eligible) continue;
     if (q.minPercent !== undefined && !((o.percentSaved ?? (o.free ? 100 : 0)) >= q.minPercent)) continue;
     if (!withinReach(o, ctx, q.maxDistanceKm)) continue;
     if (q.budget !== undefined) {
@@ -250,7 +257,7 @@ export function calendarEntries(ctx: OffersContext, from: IsoDate, to: IsoDate, 
   const rows = opts.withdrawn ? ctx.store.offers("status IN ('active', 'withdrawn')") : ctx.store.offers("status = 'active'");
   for (const o of rows) {
     if (!offerShown(ctx, o)) continue;
-    const eligible = !o.membershipKey || ctx.held.has(o.membershipKey);
+    const eligible = !o.membershipKey || holds(ctx, o.membershipKey);
     const push = (item: OfferCalendarItem) => out.push({ item, row: o });
     if (want.memberEvents && o.eventStart && o.kinds.includes('member-event')) {
       const end = o.eventEnd ?? o.eventStart;

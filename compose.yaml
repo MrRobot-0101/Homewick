@@ -55,7 +55,8 @@ services:
     # Plain http on this machine's port 4000, on every network interface. Behind
     # Caddy (below) remove this whole "ports:" section, so the only way in is
     # through Caddy. With "tailscale serve" or another proxy on this machine,
-    # publish on this machine only instead: "127.0.0.1:${HOMEWICK_PORT:-4000}:4000".
+    # publish on this machine only instead: "127.0.0.1:${HOMEWICK_PORT:-4000}:4000"
+    # (needed before you set HOMEWICK_TRUST_PROXY=172.30.57.1, see below).
     ports:
       - "${HOMEWICK_PORT:-${HEARTH_PORT:-4000}}:4000"
     # Docker normally leaves a container some of the machine administrator's
@@ -183,6 +184,9 @@ volumes:
 #   172.30.57.10  Caddy (above)
 #   172.30.57.11  Pangolin's connector, newt (above)
 #   172.30.57.1   this machine, for a proxy such as "tailscale serve"
+# Before you use 172.30.57.1, change the "ports:" line of the homewick service to
+# "127.0.0.1:${HOMEWICK_PORT:-4000}:4000". That way only this machine reaches
+# Homewick from that address, and other devices go through the proxy.
 # Every service in this file (Homewick included) joins this network. Uncomment
 # it (remove the "#" at the start of the lines below), then run
 # docker compose down && docker compose up -d. If 172.30.57.0/24 clashes with

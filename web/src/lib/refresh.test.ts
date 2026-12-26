@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./outbox', () => ({ outbox: { retry: vi.fn() } }));
@@ -61,5 +61,27 @@ describe('something changed', () => {
     await vi.waitFor(() => expect(q.shown()).toBe('before'));
     expect(q.answers).toHaveLength(1);
     q.stop();
+  });
+});
+
+describe('with no connection', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    queryClient.unmount();
+    queryClient.clear();
+  });
+
+  it('a page is still asked for, so a saved copy can answer it, and is read again when the connection returns', async () => {
+    queryClient.mount();
+    onlineManager.setOnline(false);
+    const read = vi.fn(async () => 'the copy');
+    const observer = new QueryObserver(queryClient, { queryKey: ['lists', 'shopping'], queryFn: read, staleTime: 0 });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('the copy'));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    onlineManager.setOnline(true);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    stop();
   });
 });

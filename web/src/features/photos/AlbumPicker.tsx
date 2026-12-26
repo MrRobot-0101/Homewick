@@ -4,6 +4,7 @@ import type { Album, ID } from '@homewick/shared';
 import { Button, LoadingBlock, Modal } from '../../ui';
 import { useAlbums } from './data';
 import { albumDateShort, albumYear, photoCountLabel } from './format';
+import { readFailed } from '../../lib/api';
 
 /** Sheet for choosing an album (moving photos, or receiving shared ones). */
 export function AlbumPicker({
@@ -43,7 +44,7 @@ export function AlbumPicker({
           </button>
         )}
         {q.isLoading && <LoadingBlock label="Finding your albums…" />}
-        {q.isError && (
+        {readFailed(q) && (
           <div className="ph-picker__note">
             <p className="muted">Couldn't load your albums.</p>
             <Button size="sm" onClick={() => q.refetch()}>

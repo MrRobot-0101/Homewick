@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLUS_FEATURES, type LicenceSummary } from '@homewick/shared';
 import { buildApp } from '../../app.js';
 import { cloudConfig } from '../config.js';
@@ -162,6 +162,53 @@ describe('Cloud licences: a managed household', () => {
     expect(e.edition()).toBe('free');
     expect(e.cloud()).toMatchObject({ status: 'lapsed', licenceId: claims.jti });
     expect(e.access('trips.manage')).toBe('readOnly');
+  });
+
+  it('a household that had members before licensing gets no free transition once its subscription ends', () => {
+    const d = new Database(':memory:');
+    d.exec('CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
+    d.exec('CREATE TABLE members (id TEXT PRIMARY KEY, created_at TEXT); CREATE TABLE display_links (id TEXT PRIMARY KEY, created_at TEXT)');
+    d.exec("INSERT INTO members VALUES ('m1', '2026-01-05T10:00:00.000Z')");
+    runMigrations(d, licensingMigrations);
+    // Self-hosted, that household keeps everything.
+    expect(createEntitlements(d, { demo: false, trust: 'production', testKeys: TEST_KEYS }).edition()).toBe('transition');
+    const c = cloudDir();
+    let clock = nowS();
+    const e = createEntitlements(d, { demo: false, trust: 'production', testKeys: TEST_KEYS, cloud: c, clock: () => clock });
+    expect(e.edition()).toBe('free');
+    deliver(c, signLicence(cloudClaims(HOUSE, { iat: clock - 60, exp: clock + 86_400 })));
+    e.refresh();
+    expect(e.edition()).toBe('cloud');
+    clock += 86_400 + CLOUD_GRACE_SECONDS;
+    e.refresh();
+    expect(e.edition()).toBe('free');
+    expect(e.state().transition).toBeNull();
+  });
+
+  it('in the grace period the licence is looked at as often as at any other time, not on every question', () => {
+    const c = cloudDir();
+    let clock = nowS();
+    const e = createEntitlements(db(), { demo: false, trust: 'production', testKeys: TEST_KEYS, cloud: c, clock: () => clock });
+    deliver(c, signLicence(cloudClaims(HOUSE, { iat: clock - 60, exp: clock + 86_400 })));
+    e.refresh();
+    const writes = vi.spyOn(fs, 'renameSync');
+    const ask = () => {
+      for (let i = 0; i < 5; i++) e.summary({ role: 'admin', memberId: null });
+      const n = writes.mock.calls.length;
+      writes.mockClear();
+      return n;
+    };
+    // Past the end of the period: seen at once, once.
+    clock += 86_400 + 5;
+    expect(ask()).toBe(1);
+    expect(status(c).cloud.status).toBe('grace');
+    expect(ask()).toBe(0);
+    clock += 30;
+    expect(ask()).toBe(1);
+    // And the end of the grace period is seen at once too.
+    clock += CLOUD_GRACE_SECONDS;
+    expect(e.edition()).toBe('free');
+    writes.mockRestore();
   });
 
   it('a file that is not a valid Cloud licence for this household changes nothing, and says why', () => {

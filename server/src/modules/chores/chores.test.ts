@@ -124,6 +124,15 @@ describe('recurrence helpers', () => {
 });
 
 
+describe('a rule with a time of day in it', () => {
+  it('is checked the way it is read, without the time, so a date it can never give is turned down at once', () => {
+    const started = performance.now();
+    expect(() => normaliseRRule('FREQ=DAILY;BYHOUR=1,2;BYSETPOS=2', '2026-02-01')).toThrow(/never falls on a day/);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(normaliseRRule('FREQ=DAILY;BYHOUR=9,17', '2026-02-01')).toBe('FREQ=DAILY;BYHOUR=9,17');
+  });
+});
+
 describe('reading a chore that began long ago', () => {
   it('does not walk every day since it began', () => {
     const began = performance.now();
@@ -606,6 +615,22 @@ describe('completing chores', () => {
     expect(viaDisplay.body).toMatchObject({ assigneeId: kit.member.id, done: true, doneBy: kit.member.id });
   });
 
+  it('lets a child tick off their own turn only', async () => {
+    clock('2026-08-02T12:00:00Z');
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const own = await createChore({ title: 'Tidy your room', rrule: 'FREQ=DAILY', startDate: '2026-08-01', assigneeIds: [sam.member.id, kit.member.id], rotation: 'fixed', points: 5 });
+    const kits = await createChore({ title: 'Feed the cat', rrule: 'FREQ=DAILY', startDate: '2026-08-01', assigneeIds: [kit.member.id], points: 3 });
+
+    const named = await as(sam.cookie, 'POST', `/api/chores/${own.id}/complete`, { date: '2026-08-01', assigneeId: kit.member.id });
+    expect(named.status).toBe(403);
+    expect((await as(sam.cookie, 'POST', `/api/chores/${kits.id}/complete`, { date: '2026-08-01' })).status).toBe(403);
+    expect((await schedule('2026-08-01', '2026-08-01')).map((o) => o.done)).toEqual([false, false, false]);
+    // Their own turn is theirs to tick, and a grown-up may still tick anyone's.
+    expect((await as(sam.cookie, 'POST', `/api/chores/${own.id}/complete`, { date: '2026-08-01' })).status).toBe(200);
+    expect((await t.api('POST', `/api/chores/${own.id}/complete`, { date: '2026-08-01', assigneeId: kit.member.id })).status).toBe(200);
+  });
+
   it('tells grown-ups when a child finishes a chore, and survives a broken notifier', async () => {
     clock('2026-02-04T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
@@ -752,6 +777,25 @@ describe('ticking for a day', () => {
     }
     const board = await leaderboard('2000-01-01', '2100-01-01');
     expect(board.find((e) => e.memberId === sam.member.id)).toMatchObject({ completed: 2, points: 200 });
+  });
+
+  it('undoes a tick only as far back as that person could have made it', async () => {
+    clock('2026-02-01T12:00:00Z');
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const display = await displayCookie();
+    const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-01-01', points: 2 });
+    const url = `/api/chores/${chore.id}/complete`;
+    expect((await t.api('POST', url, { date: '2026-02-01', memberId: sam.member.id })).status).toBe(200);
+
+    clock('2026-02-09T12:00:00Z'); // eight days on
+    for (const cookie of [display, sam.cookie]) expect((await as(cookie, 'DELETE', `${url}?date=2026-02-01`)).status).toBe(400);
+    expect((await schedule('2026-02-01', '2026-02-01'))[0].done).toBe(true);
+
+    clock('2026-03-05T12:00:00Z'); // thirty-two days on: not even a grown-up
+    expect((await t.api('DELETE', `${url}?date=2026-02-01`)).status).toBe(400);
+    clock('2026-03-04T12:00:00Z');
+    expect((await t.api('DELETE', `${url}?date=2026-02-01`)).status).toBe(200);
+    expect((await schedule('2026-02-01', '2026-02-01'))[0].done).toBe(false);
   });
 
   it('puts a deleted chore back using only the columns the table has', async () => {

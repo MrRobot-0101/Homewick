@@ -1,14 +1,15 @@
 /** Money maths for shared costs, in whole pence so nothing drifts. Pure: no React, no network. */
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const toPence = (pounds: number): number => Math.round(pounds * 100);
 export const toPounds = (pence: number): number => pence / 100;
 
-/** "12", "12.5", "£1,200.50" → pounds. Null when blank, NaN when it is not a sum of money. */
+/** "12", "12.5", "12,50", "£1,200.50" → pounds. Null when blank, NaN when it is not a sum of money. */
 export function parsePounds(text: string): number | null {
-  const cleaned = text.replace(/[£,\s]/g, '');
-  if (!cleaned) return null;
-  if (!/^\d*\.?\d{0,2}$/.test(cleaned) || cleaned === '.') return Number.NaN;
-  return Number(cleaned);
+  const n = parseTypedNumber(text);
+  if (n === null) return null;
+  // Not below nothing, and no more than pounds and pence.
+  return n >= 0 && Math.round(n * 100) / 100 === n ? n : Number.NaN;
 }
 
 /**

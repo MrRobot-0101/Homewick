@@ -5,12 +5,13 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmberToolGroup, ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
-import { addDays, localDate } from '../../core/util.js';
+import { addDays, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { agreeToDietary, createTestApp, type TestApp } from '../../test/helpers.js';
 import { startFakeHomeAssistant } from '../smarthome/fake/server.js';
 import { smarthomeRuntime } from '../smarthome/index.js';
 // chat.ts adds the household tools to Ember's tool list when it loads, exactly as in the running server.
 import './chat.js';
+import { proposeAction } from './confirm.js';
 import type { LlmClientFactory, LlmMessage, LlmRequest } from './model.js';
 import { assistantState, type InjectFn } from './state.js';
 import { HOUSEHOLD_TOOLS } from './tools-household.js';
@@ -376,6 +377,130 @@ describe('pets', () => {
     const meds = await ok(alex, 'mark_pet_care', { what: 'medicine' });
     expect(meds.data.medicine).toBe('Metacam');
     expect(meds.actions[0].label).toBe("Marked Biscuit's Metacam as given");
+  });
+});
+
+describe('pets, when something earlier was not ticked', () => {
+  const minutesAgo = (n: number) => localTime(TZ, new Date(Date.now() - n * 60_000));
+
+  it('ticks the meal and the dose that are due now, and the card for a medicine names the dose', async () => {
+    const pet = await as<{ id: string }>(alex, 'POST', '/api/pets', { name: 'Biscuit', species: 'dog' });
+    const due = minutesAgo(5);
+    await as(alex, 'POST', `/api/pets/${pet.id}/meals`, { name: 'Breakfast', time: minutesAgo(300) });
+    await as(alex, 'POST', `/api/pets/${pet.id}/meals`, { name: 'Tea', time: due });
+    await as(alex, 'POST', `/api/pets/${pet.id}/medications`, { name: 'Metacam', dose: '1 tablet', times: [minutesAgo(300), due, minutesAgo(-300)] });
+
+    expect((await ok(alex, 'mark_pet_care', { what: 'fed' })).data.meal).toBe('Tea');
+    // With nothing due, the latest one that is late.
+    await as(alex, 'POST', `/api/pets/${pet.id}/meals`, { name: 'Lunch', time: minutesAgo(120) });
+    expect((await ok(alex, 'mark_pet_care', { what: 'fed' })).data.meal).toBe('Lunch');
+
+    const ctx = ctxFor(alex);
+    const state = assistantState(t.app);
+    const card = await proposeAction(state, ctx, null, 'mark_pet_care', { what: 'medicine', which: 'Metacam' }, () => true);
+    expect(card!.summary).toContain(`The ${due} dose`);
+    // As Confirm does: what the card notes apart from the input is not part of it.
+    const { _basis, ...stored } = state.ember.pending(card!.id, alex.id)!.input as Record<string, unknown>;
+    expect(stored.time).toBe(due);
+    await ok({ ...ctx, confirmed: true }, 'mark_pet_care', stored);
+    const doses = (await ok(alex, 'get_pets')).data.medicines as { time: string; state: string }[];
+    expect(doses.filter((d) => d.state === 'given').map((d) => d.time)).toEqual([due]);
+
+    const wrong = await use(ctx, 'mark_pet_care', { what: 'medicine', which: 'Metacam', time: '00:01' });
+    expect(wrong.isError).toBe(true);
+  });
+
+  it('ticks the dose named on a card for the day of the card when it is confirmed after midnight', async () => {
+    const pet = await as<{ id: string }>(alex, 'POST', '/api/pets', { name: 'Biscuit', species: 'dog' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/medications`, { name: 'Metacam', dose: '1 tablet', times: ['08:00', '22:00'] });
+    await as(alex, 'POST', `/api/pets/${pet.id}/medications`, { name: 'Flea drops', schedule: 'monthly', startDate: today });
+    const noon = new Date();
+    try {
+      vi.setSystemTime(zonedToUtc(TZ, today, '23:55'));
+      const propose = (which: string) => proposeAction(assistantState(t.app), ctxFor(alex), null, 'mark_pet_care', { what: 'medicine', which }, () => true);
+      const cards = [(await propose('Metacam'))!, (await propose('Flea drops'))!];
+      expect(cards[0].summary).toContain('The 22:00 dose');
+      vi.setSystemTime(zonedToUtc(TZ, plus(1), '00:03'));
+      for (const card of cards) expect(await as(alex, 'POST', `/api/assistant/pending/${card.id}/confirm`)).toMatchObject({ ok: true });
+      const given = t.app.db.prepare("SELECT date, slot_time AS time FROM pets_doses WHERE status = 'given' ORDER BY slot_time IS NULL, slot_time").all();
+      expect(given).toEqual([
+        { date: today, time: '22:00' },
+        { date: today, time: null },
+      ]);
+    } finally {
+      vi.setSystemTime(noon);
+    }
+  });
+
+  it('keeps the day and time of a meter reading that is being corrected', async () => {
+    const meter = await as<{ id: string }>(alex, 'POST', '/api/house/meters', { kind: 'electricity' });
+    await as(alex, 'POST', `/api/house/meters/${meter.id}/readings`, { value: 12345, date: plus(-7), time: '09:15' });
+    const fix = async (value: number, more: Record<string, unknown>) => {
+      const card = await proposeAction(assistantState(t.app), ctxFor(alex), null, 'log_meter_reading', { meter: 'electricity', value, kind: 'correction', ...more }, () => true);
+      expect(await as(alex, 'POST', `/api/assistant/pending/${card!.id}/confirm`)).toMatchObject({ ok: true });
+      return (await as<{ id: string; latest: { value: number; date: string; time: string } }[]>(alex, 'GET', '/api/house/meters'))[0].latest;
+    };
+    expect(await fix(12435, {})).toMatchObject({ value: 12435, date: plus(-7), time: '09:15' });
+    // The day said again changes nothing about the time.
+    expect(await fix(12453, { date: plus(-7) })).toMatchObject({ value: 12453, date: plus(-7), time: '09:15' });
+  });
+
+  it('keeps the day a card was made for dates that were left out, however late it is confirmed', async () => {
+    const state = assistantState(t.app);
+    const then = '2026-01-31';
+    const ctx = { ...ctxFor(alex), today: then };
+    const stored = async (tool: string, input: Record<string, unknown>) => {
+      const card = await proposeAction(state, ctx, null, tool, input, () => true);
+      return state.ember.pending(card!.id, alex.id)!.input as Record<string, unknown>;
+    };
+    const categories = await as<{ name: string }[]>(alex, 'GET', '/api/money/categories');
+    const spend = await stored('log_spending', { amount: 40, category: categories[0].name });
+    expect(spend.date).toBe(then);
+    expect((await ok({ ...ctxFor(alex), confirmed: true }, 'log_spending', spend)).data.date).toBe(then);
+
+    expect(await stored('mark_home_job_done', { job: 'Gutters' })).toMatchObject({ date: then });
+    expect(await stored('log_meter_reading', { meter: 'gas', value: 5 })).toMatchObject({ date: then, time: expect.stringMatching(/^\d{2}:\d{2}$/) });
+    expect(await stored('update_vehicle', { done: 'mot' })).toMatchObject({ doneOn: then });
+    expect(await stored('update_vehicle', { batteryPercent: 40 })).not.toHaveProperty('doneOn');
+    expect(await stored('plan_meals', {})).toHaveProperty('weekStart');
+    expect(await stored('plan_meals', { meals: [{ date: then, title: 'Takeaway' }] })).not.toHaveProperty('weekStart');
+    expect(await stored('log_spending', { amount: 1, category: categories[0].name, date: '2026-01-02' })).toMatchObject({ date: '2026-01-02' });
+  });
+});
+
+describe('a card to mark something as done', () => {
+  const card = async (tool: string, input: Record<string, unknown>) => (await proposeAction(assistantState(t.app), ctxFor(alex), null, tool, input, () => true))!.id;
+  const confirm = async (id: string) => as<{ ok: boolean; message: string }>(alex, 'POST', `/api/assistant/pending/${id}/confirm`);
+
+  it('does not renew again what someone renewed while it waited', async () => {
+    const made = await as<{ id: string }>(alex, 'POST', '/api/renewals', { kind: 'car-insurance', title: 'Scooter insurance', renewalDate: plus(10) });
+    const dateNow = async () => (await as<{ id: string; renewalDate: string }[]>(alex, 'GET', '/api/renewals')).find((r) => r.id === made.id)!.renewalDate;
+    const waiting = await card('mark_renewed', { renewal: 'scooter insurance' });
+    await as(alex, 'POST', `/api/renewals/${made.id}/renewed`, {});
+    const once = await dateNow();
+    const late = await confirm(waiting);
+    expect(late.ok).toBe(false);
+    expect(late.message).toContain('may already be renewed');
+    expect(await dateNow()).toBe(once);
+    // A card made since then is for the new term, and goes through.
+    expect((await confirm(await card('mark_renewed', { renewal: 'scooter insurance' }))).ok).toBe(true);
+    expect((await dateNow()) > once).toBe(true);
+  });
+
+  it('does not mark a car’s date as done again when someone did while it waited', async () => {
+    const car = await as<{ id: string }>(alex, 'POST', '/api/vehicles', { nickname: 'Runabout', make: 'Fiat', model: 'Panda', fuel: 'petrol' });
+    await as(alex, 'POST', `/api/vehicles/${car.id}/dates`, { kind: 'mot', dueDate: plus(12) });
+    const mot = async () => (await as<{ keyDates: { id: string; kind: string; dueDate: string }[] }>(alex, 'GET', `/api/vehicles/${car.id}`)).keyDates.find((d) => d.kind === 'mot')!;
+    const waiting = await card('update_vehicle', { vehicle: 'Runabout', done: 'mot' });
+    await as(alex, 'POST', `/api/vehicles/${car.id}/dates/${(await mot()).id}/done`, {});
+    const once = (await mot()).dueDate;
+    const late = await confirm(waiting);
+    expect(late.ok).toBe(false);
+    expect(late.message).toContain('may already be marked as done');
+    expect((await mot()).dueDate).toBe(once);
+    expect((await confirm(await card('update_vehicle', { vehicle: 'Runabout', done: 'mot' }))).ok).toBe(true);
+    expect((await mot()).dueDate > once).toBe(true);
+    await as(alex, 'DELETE', `/api/vehicles/${car.id}`);
   });
 });
 
@@ -835,6 +960,45 @@ describe('Ember’s switches for an area', () => {
       expect((await ok(asBea(false, ['meals', 'occasions']), name, input)).content, name).not.toContain(title);
       // Reading the calendar switched off for Ember as a whole counts too.
       expect((await ok(asBea(false, null, { disabled: ['get_events'] }), name, input)).content, name).not.toContain(title);
+    }
+  });
+
+  it('add nothing to a list for someone whose Lists are switched off', async () => {
+    const day = plus(25);
+    await as(alex, 'POST', '/api/meals/recipes', { title: 'Leek soup', ingredients: [{ quantity: 2, unit: '', name: 'leeks' }] });
+    await ok(alex, 'plan_meals', { meals: [{ date: day, recipe: 'Leek soup' }] });
+    const onLists = async () => {
+      const lists = await as<{ id: string }[]>(alex, 'GET', '/api/lists');
+      return JSON.stringify(await Promise.all(lists.map((l) => as(alex, 'GET', `/api/lists/${l.id}`))));
+    };
+    const closed = await ok(asBea(false, ['meals']), 'add_meal_shopping', { from: day, to: day });
+    expect(closed.data).toMatchObject({ ok: false, added: 'nothing' });
+    expect(closed.content.toLowerCase()).toContain('leeks');
+    expect(closed.data.list).toBeUndefined();
+    expect((await onLists()).toLowerCase()).not.toContain('leeks');
+    await ok(asBea(false, ['meals', 'lists']), 'add_meal_shopping', { from: day, to: day });
+    expect((await onLists()).toLowerCase()).toContain('leeks');
+  });
+
+  it('give Ember nearby listings for a date night only where it may look for events and the listings’ terms allow it', async () => {
+    const before = t.app.services.discover;
+    t.app.services.discover = {
+      nearbyEvents: async () =>
+        Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, title: 'Jazz night', category: 'music', venue: 'The Hall', date: plus(i), start: `${plus(i)}T19:30:00.000Z`, url: 'https://example.org/jazz', priceFrom: null })) as never,
+      deals: async () => [],
+    };
+    const terms = vi.spyOn(t.app.providers, 'sourceAllowsAi');
+    const seen = async (ctx: ToolContext) => (await ok(ctx, 'get_date_night_ideas', { days: 14 })).content;
+    try {
+      // As the app ships, the listings' terms do not allow it.
+      expect(await seen(asBea(false))).not.toContain('Jazz night');
+      terms.mockReturnValue(true);
+      expect(await seen(asBea(false))).toContain('Jazz night');
+      expect(await seen(asBea(false, ['occasions', 'calendar']))).not.toContain('Jazz night');
+      expect(await seen(asBea(false, null, { disabled: ['find_nearby_events'] }))).not.toContain('Jazz night');
+    } finally {
+      terms.mockRestore();
+      t.app.services.discover = before;
     }
   });
 

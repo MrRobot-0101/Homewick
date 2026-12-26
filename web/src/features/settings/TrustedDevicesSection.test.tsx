@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { TrustedDevice } from '@homewick/shared';
 
 type Mutation = { mutationFn: (v: unknown) => Promise<unknown>; onSuccess: (r: unknown, v: unknown) => Promise<unknown> };
-const seen = vi.hoisted(() => ({ mutations: [] as unknown[], asked: [] as { body?: string }[], confirmed: [] as { title: string; body?: unknown }[], go: vi.fn() }));
+const seen = vi.hoisted(() => ({ mutations: [] as unknown[], asked: [] as { body?: string }[], confirmed: [] as { title: string; body?: unknown }[], go: vi.fn(), activity: undefined as object | undefined }));
 vi.mock('@tanstack/react-query', async (original) => ({
   ...(await original<typeof import('@tanstack/react-query')>()),
   useQueryClient: () => ({ invalidateQueries: () => undefined }),
-  useQuery: () => ({ data: undefined, isLoading: true, isError: false }),
+  useQuery: ({ queryKey }: { queryKey: string[] }) => (queryKey[0] === 'activity' && seen.activity) || { data: undefined, isLoading: true, isError: false },
   useMutation: (options: unknown) => (seen.mutations.push(options), { mutate: () => undefined, isPending: false }),
 }));
 vi.mock('react-router-dom', async (original) => ({ ...(await original<object>()), useNavigate: () => seen.go }));
@@ -42,6 +42,7 @@ beforeEach(() => {
   seen.mutations = [];
   seen.asked = [];
   seen.confirmed = [];
+  seen.activity = undefined;
   seen.go.mockReset();
 });
 
@@ -61,4 +62,11 @@ it('after turning down a device that used someone’s link, offers the way to a 
   await m.onSuccess({ ok: true }, variables);
   expect(seen.confirmed[0]!.body).toContain('Send a PIN reset link in Settings → Family.');
   expect(seen.go).toHaveBeenCalledWith('/settings/family');
+});
+
+it('says recent activity did not load, rather than that there was none', () => {
+  seen.activity = { data: undefined, isLoading: false, isError: true, error: new Error('Can’t reach Homewick'), refetch: () => undefined };
+  const html = renderToStaticMarkup(<TrustedDevicesSection />);
+  expect(html).not.toContain('Nothing yet.');
+  expect(html).toContain('That didn');
 });

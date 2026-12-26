@@ -256,6 +256,8 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
     labels: db.prepare('UPDATE meals_recipes SET labels_checked_on = ?, labels_checked_by = ? WHERE id = ?'),
     planned: db.prepare('SELECT * FROM meals_plan WHERE (recipe_id = @id OR leftover_of = @id) AND date >= @today'),
     cookLog: db.prepare('SELECT recipe_id, date FROM meals_cook_log WHERE recipe_id = ?'),
+    past: db.prepare('SELECT id, title, recipe_id = @id AS recipe, leftover_of = @id AS leftover FROM meals_plan WHERE (recipe_id = @id OR leftover_of = @id) AND date < @today'),
+    requestsFor: db.prepare('SELECT id FROM meals_requests WHERE recipe_id = ?'),
     // Its meals from today on come off the plan (and any leftovers nights of it); earlier ones stay as history.
     unplan: db.prepare('DELETE FROM meals_plan WHERE (recipe_id = @id OR leftover_of = @id) AND date >= @today'),
     legacy: db.prepare('SELECT id, title, ingredients, contains_manual, contains_added FROM meals_recipes WHERE contains_manual IS NOT NULL'),
@@ -426,7 +428,8 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
 
   app.get('/api/meals/recipes', async (req): Promise<RecipeSummary[]> => {
     const query = req.query as { q?: string; tag?: string; favourite?: string };
-    const text = (query.q ?? '').trim();
+    // Each ingredient of each recipe is matched against it, so only as much as a name could be.
+    const text = (query.q ?? '').trim().slice(0, 100);
     const tag = (query.tag ?? '').trim().toLowerCase();
     return all()
       .filter((r) => !tag || r.tags.includes(tag))
@@ -575,6 +578,9 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
       meals: q.planned.all({ id, today }) as object[],
       cookLog: q.cookLog.all(id) as { recipe_id: string; date: string }[],
       favouriteOf: prefs.favouritesByRecipe().get(id) ?? [],
+      // Days gone by and ideas waiting stay where they are; they only lose the link, which putting it back restores.
+      past: q.past.all({ id, today }) as { id: string; title: string; recipe: number | null; leftover: number | null }[],
+      requests: (q.requestsFor.all(id) as { id: string }[]).map((r) => r.id),
     };
     const removedMeals = db.transaction(() => {
       const n = q.unplan.run({ id, today }).changes;

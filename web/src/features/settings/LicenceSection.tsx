@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, FileUp, KeyRound, LifeBuoy, Minus, ShieldCheck, Sparkles } from 'lucide-react';
 import { EDITIONS, FEATURE_MATRIX, type DisplayLink, type LicenceImportResult, type LicenceSummary, type MatrixGroup, type MatrixRow } from '@homewick/shared';
-import { api, ApiRequestError } from '../../lib/api';
+import { api, ApiRequestError, isRefusal } from '../../lib/api';
 import { LICENCE_KEY, useLicence } from '../../lib/licence';
 import { Button, confirmDialog, Field, LoadingBlock, Select, TextArea, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
@@ -25,7 +25,7 @@ const PROBLEM_TEXT: Record<string, string> = {
 export function LicenceSection() {
   const q = useLicence();
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data || isRefusal(q.error)) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const s = q.data;
   if (!s.canManage || !s.admin) {
     return (

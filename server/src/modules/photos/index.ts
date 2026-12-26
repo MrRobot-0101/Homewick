@@ -8,7 +8,7 @@ import { whoDid } from '../../core/platform/names.js';
 import type { Actor, HomewickModule } from '../../core/types.js';
 import { HttpError, ID_FORM, addDays, badRequest, forbidden, httpError, isIsoDate, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import { withoutLocation } from '../attachments/location.js';
-import { prepareOriginal } from '../attachments/originals.js';
+import { createFairQueue, prepareOriginal } from '../attachments/originals.js';
 import { storageQuota } from '../attachments/quota.js';
 import { importImage, MEDIUM_MAX, mediumCopy, SUPPORTED_FORMATS_LABEL, UnsupportedImageError, type ImportedImage } from './imaging.js';
 import { dayDistance, MEMORY_LIMIT, memoryWindows, pickSlideshow, seededDraw, SLIDESHOW_BLOCK_MS } from './selection.js';
@@ -42,6 +42,7 @@ interface AlbumRow {
   photo_count: number;
   /** The explicit cover if it is (still) in the album, else the album's first photo. */
   cover_id: string | null;
+  date_auto_at: string | null;
 }
 
 interface PhotoRow {
@@ -126,7 +127,8 @@ const toAlbum = (r: AlbumRow): Album => ({
   createdBy: r.created_by,
   createdAt: r.created_at,
   private: r.private === 1,
-  keepLocation: r.private === 1 && r.keep_location === 1,
+  keepLocation: r.private === 1 && r.private_to !== null && r.keep_location === 1,
+  ...(r.private === 1 && r.private_to === null ? { ownerless: true } : {}),
 });
 
 const toPhoto = (r: PhotoRow): Photo => ({
@@ -190,6 +192,11 @@ const PROCESS_CONCURRENCY = 2;
 const MAX_BACKLOG = 6;
 /** Matches the multipart limit registered in app.ts. */
 const MAX_FILE_MB = 40;
+/** An album dated by its photos takes an earlier date from photos that arrive within this long of the last ones. */
+const DATING_WINDOW_MS = 60 * 60_000;
+/** Medium copies one person, and everyone together, may have waiting. Past that the display copy is sent as it is. */
+export const MEDIUM_WAITING_EACH = 20;
+export const MEDIUM_WAITING_ALL = 60;
 const SLIDESHOW_DEFAULT = 40;
 const SLIDESHOW_MAX = 200;
 
@@ -308,6 +315,11 @@ const mod: HomewickModule = {
         WHERE kind = 'photo' AND album_id NOT IN (SELECT id FROM albums);
       `,
     },
+    {
+      // When the album's date was last taken from its photos; empty once a person has set the date.
+      id: 'photos-004-dated-from-photos',
+      sql: 'ALTER TABLE albums ADD COLUMN date_auto_at TEXT;',
+    },
   ],
 
   register(app) {
@@ -315,8 +327,8 @@ const mod: HomewickModule = {
     const storage = new PhotoStorage(app.config.dataDir);
     storage.clearTmpSync();
     const limit = createLimiter(PROCESS_CONCURRENCY);
-    /** Medium copies are made one at a time, so a screen filling up never crowds out everything else. */
-    const mediumLimit = createLimiter(1);
+    /** Medium copies are made one at a time, so a screen filling up never crowds out everything else; people take turns. */
+    const mediumQueue = createFairQueue({ atOnce: 1, waitingEach: MEDIUM_WAITING_EACH, waitingAll: MEDIUM_WAITING_ALL });
     const timezone = () => app.settings.get().timezone;
     const quota = storageQuota(app);
     /** Visitors may be near a wall display: it is not sent what the family wrote about an album. */
@@ -430,6 +442,8 @@ const mod: HomewickModule = {
       if (body.title !== undefined) set('title', body.title);
       if (body.description !== undefined) set('description', body.description);
       if (body.date !== undefined) set('date', body.date);
+      // A date a person chose stays theirs: later uploads do not move it.
+      if (body.date !== undefined && body.date !== album.date) set('date_auto_at', null);
       if (body.eventId !== undefined) set('event_id', body.eventId);
       if (body.coverPhotoId !== undefined) set('cover_photo_id', body.coverPhotoId);
 
@@ -446,6 +460,10 @@ const mod: HomewickModule = {
       }
       if (body.keepLocation !== undefined) {
         if (body.keepLocation && !willBePrivate) throw badRequest('Only a private album can keep where its photos were taken');
+        // The owner has left: nobody would get the location back, so the switch is not stored as on.
+        if (body.keepLocation && album.private === 1 && album.private_to === null && body.private !== false) {
+          throw badRequest('This album has no owner now, so it cannot keep where its photos were taken');
+        }
         if (body.keepLocation !== (album.keep_location === 1) && !isOwner) throw forbidden('Only the owner of this album can change that');
         if (willBePrivate || !body.keepLocation) set('keep_location', body.keepLocation ? 1 : 0);
       }
@@ -455,6 +473,11 @@ const mod: HomewickModule = {
       }
       const after = albumRow(album.id)!;
       const who = whoDid(app, req);
+      if (after.private === 1 && album.private !== 1) {
+        // Made private: the lines already written about the album and its photos follow.
+        const photos = db.prepare("SELECT id FROM photos WHERE album_id = ? UNION SELECT id FROM photos_held WHERE kind = 'photo' AND album_id = ?").all(album.id, album.id) as { id: string }[];
+        app.services.activity?.restrict?.({ module: 'photos', recordIds: [album.id, ...photos.map((p) => p.id)], url: `/photos/${album.id}` }, albumVisibility(after));
+      }
       if (after.private !== album.private) {
         // The line is for whoever can see the album afterwards: just its owner, or the whole family.
         record(req, 'updated', ALBUM_RECORD, album.id, after, after.private ? `${who} made the album “${after.title}” private` : `${who} shared the album “${after.title}” with the family`, `/photos/${album.id}`);
@@ -492,7 +515,7 @@ const mod: HomewickModule = {
           title: album.title,
           snapshot: { album: albumColumns(album), photos } satisfies AlbumSnapshot,
           actor: req,
-          childrenMayRestore: album.private !== 1,
+          childrenMayRestore: album.private !== 1 && app.listMembers().some((m) => m.role === 'child' && canDeleteAlbum({ role: m.role, memberId: m.id }, album, photos)),
           ...albumVisibility(album),
         });
       } else {
@@ -518,9 +541,10 @@ const mod: HomewickModule = {
       const touched: StoredPhoto[] = [];
       const tmpIds: string[] = [];
       let sawFile = false;
+      const arriving = quota.arriving();
 
       /** Convert one received upload. Never rejects — problems come back as an Outcome. */
-      const processUpload = async (photoId: string, label: string): Promise<Outcome> => {
+      const processUpload = async (photoId: string, label: string, size: number): Promise<Outcome> => {
         const tmp = storage.tmpFile(photoId);
         const target: StoredPhoto = { id: photoId, albumId: album.id, originalExt: RENDITION_EXT };
         touched.push(target);
@@ -532,6 +556,7 @@ const mod: HomewickModule = {
         } catch (err) {
           await storage.removePhoto(target);
           await storage.removeTmp(photoId);
+          arriving.drop(size);
           if (err instanceof UnsupportedImageError) return { kind: 'skipped', label, reason: err.reason };
           return { kind: 'failed', error: err };
         }
@@ -544,6 +569,8 @@ const mod: HomewickModule = {
       };
 
       let outcomes: Outcome[];
+      /** The album as it is once everything has arrived. */
+      let albumNow: AlbumRow;
       try {
         // Oversized files are skipped (and reported) instead of failing the whole batch.
         // (`throwFileSizeLimit` is honoured per call by @fastify/multipart but missing from its typings.)
@@ -557,7 +584,16 @@ const mod: HomewickModule = {
           const tmp = storage.tmpFile(photoId);
           tmpIds.push(photoId);
           // Straight to disk: a 40 MB original never sits in memory.
-          await pipeline(part.file, fs.createWriteStream(tmp, { flags: 'wx' }));
+          await pipeline(
+            part.file,
+            async function* (source: AsyncIterable<Buffer>) {
+              for await (const chunk of source) {
+                arriving.take(chunk.length);
+                yield chunk;
+              }
+            },
+            fs.createWriteStream(tmp, { flags: 'wx' }),
+          );
           const size = (await fsp.stat(tmp)).size;
           if (size === 0 && !part.filename) {
             // An empty file input in a browser form — not an upload at all.
@@ -568,12 +604,13 @@ const mod: HomewickModule = {
           let task: Promise<Outcome>;
           if (part.file.truncated) {
             await storage.removeTmp(photoId);
+            arriving.drop(size);
             task = Promise.resolve<Outcome>({ kind: 'skipped', label, reason: `is larger than ${MAX_FILE_MB} MB` });
           } else if (size === 0) {
             await storage.removeTmp(photoId);
             task = Promise.resolve<Outcome>({ kind: 'skipped', label, reason: 'is empty' });
           } else {
-            task = limit(() => processUpload(photoId, label));
+            task = limit(() => processUpload(photoId, label, size));
             backlog.add(task);
             void task.then(() => backlog.delete(task));
           }
@@ -585,7 +622,7 @@ const mod: HomewickModule = {
         if (failed && failed.kind === 'failed') throw failed.error;
         // Once the photos are in, who is asking and what they may see are looked up again.
         app.homewickAuth.checkStillAllowed(req);
-        mustAlbum(req, album.id);
+        albumNow = mustAlbum(req, album.id);
       } catch (err) {
         await cleanUp();
         if ((err as { code?: string }).code === 'FST_FILES_LIMIT') {
@@ -596,6 +633,9 @@ const mod: HomewickModule = {
           throw httpError(400, 'upload_interrupted', 'The upload was interrupted — please try again');
         }
         throw err;
+      } finally {
+        // Nothing waits between here and the save, so the photos are never left out of both counts.
+        arriving.end();
       }
 
       const imported = outcomes.filter((o): o is Extract<Outcome, { kind: 'imported' }> => o.kind === 'imported');
@@ -614,19 +654,24 @@ const mod: HomewickModule = {
       let saved: boolean;
       try {
         saved = db.transaction((): boolean => {
-          const current = db.prepare('SELECT date FROM albums WHERE id = ?').get(album.id) as { date: string | null } | undefined;
+          const current = db.prepare('SELECT date, date_auto_at FROM albums WHERE id = ?').get(album.id) as Pick<AlbumRow, 'date' | 'date_auto_at'> | undefined;
           if (!current) return false; // the album was deleted while the upload was in flight
           // Checked with the real sizes, in the same step as saving: two uploads at once can't both squeeze in.
           quota.check(imported.reduce((n, o) => n + o.bytes, 0));
           for (const { photoId, image, bytes } of imported) {
             insert.run(photoId, album.id, image.width, image.height, image.takenAt, req.auth!.memberId, createdAt, image.originalExt, image.originalMime, bytes);
           }
-          if (!current.date) {
+          // A phone sends a big set a few at a time, in any order: an album with no date of its own takes the earliest of
+          // them all.
+          const stillDating = current.date_auto_at !== null && Date.parse(createdAt) - Date.parse(current.date_auto_at) < DATING_WINDOW_MS;
+          if (!current.date || stillDating) {
             const earliest = imported
               .map((o) => o.image.takenAt)
               .filter((t): t is string => t !== null)
               .sort()[0];
-            if (earliest) db.prepare('UPDATE albums SET date = ? WHERE id = ?').run(localDate(tz, new Date(earliest)), album.id);
+            const day = earliest ? localDate(tz, new Date(earliest)) : null;
+            const date = day && (!current.date || day < current.date) ? day : current.date;
+            if (date) db.prepare('UPDATE albums SET date = ?, date_auto_at = ? WHERE id = ?').run(date, createdAt, album.id);
           }
           return true;
         })();
@@ -642,7 +687,7 @@ const mod: HomewickModule = {
       app.bus.publish('albums');
       if (skipped.length) reply.header('x-homewick-skipped', String(skipped.length));
       const n = imported.length;
-      record(req, 'created', PHOTO_RECORD, imported[0].photoId, album, `${whoDid(app, req)} added ${n === 1 ? 'a photo' : `${n} photos`} to “${album.title}”`, `/photos/${album.id}`);
+      record(req, 'created', PHOTO_RECORD, imported[0].photoId, albumNow, `${whoDid(app, req)} added ${n === 1 ? 'a photo' : `${n} photos`} to “${albumNow.title}”`, `/photos/${album.id}`);
       quota.afterUpload();
       const rows = db.prepare(`SELECT * FROM photos WHERE id IN (${imported.map(() => '?').join(',')})`).all(...imported.map((o) => o.photoId)) as PhotoRow[];
       const byId = new Map(rows.map((r) => [r.id, r]));
@@ -652,14 +697,17 @@ const mod: HomewickModule = {
     /* ─────────────── Photos ─────────────── */
 
     app.patch<{ Params: { id: string } }>('/api/photos/:id', async (req): Promise<Photo> => {
-      const { photo } = mustPhoto(req, req.params.id);
+      const { photo, album: source } = mustPhoto(req, req.params.id);
       const body = parse(photoPatchSchema, req.body ?? {});
       const moving = body.albumId !== undefined && body.albumId !== photo.album_id;
+      /** The photo leaves a family album for a private one, where the family no longer sees it. */
+      let hiding = false;
       if (moving) {
         const target = albumRow(body.albumId!);
         if (!target || !canSeeAlbum(viewerOf(req), target)) throw badRequest("The album to move this photo to doesn't exist");
         // Moving a photo out of its album takes it away from there, so it follows the same rule as deleting.
         if (!canDeletePhoto(viewerOf(req), photo)) throw forbidden('You can move photos you added. Ask a grown-up to move this one');
+        hiding = target.private === 1 && source.private !== 1;
       }
 
       const sets: string[] = [];
@@ -698,6 +746,8 @@ const mod: HomewickModule = {
         await move?.undo();
         throw notFound('No such photo');
       }
+      // The line is for those who could see it before, and does not name the private album.
+      if (hiding) record(req, 'updated', PHOTO_RECORD, photo.id, source, `${whoDid(app, req)} moved a photo from “${source.title}” into a private album`, `/photos/${source.id}`);
       app.bus.publish('albums');
       return toPhoto(photoRow(photo.id)!);
     });
@@ -720,7 +770,8 @@ const mod: HomewickModule = {
           title,
           snapshot: { photo, albumTitle: album.title } satisfies PhotoSnapshot,
           actor: req,
-          childrenMayRestore: album.private !== 1,
+          // Children see the photos a child added; the others are for a grown-up to put back.
+          childrenMayRestore: album.private !== 1 && app.listMembers().some((m) => m.id === photo.uploaded_by && m.role === 'child'),
           ...albumVisibility(album),
         });
       } else {
@@ -741,6 +792,11 @@ const mod: HomewickModule = {
         )
         .run(p.id, p.album_id, p.caption, p.width, p.height, p.taken_at, p.favorite, memberExists(p.uploaded_by) ? p.uploaded_by : null, p.created_at, p.original_ext, p.original_mime, p.bytes);
 
+    /** Putting photos back needs room like adding them, where those waiting in Recently deleted are not counted. */
+    const checkRoomFor = (photos: PhotoRow[]) => {
+      if (quota.operatorBytes() === null) quota.check(photos.reduce((n, p) => n + (p.bytes ?? 0), 0));
+    };
+
     app.services.trash?.handler(PHOTO_RECORD, {
       module: 'photos',
       // A photo deleted from a family album that has been made private since is as private as the rest of it, and
@@ -753,12 +809,15 @@ const mod: HomewickModule = {
         if (!album || album.private !== 1) return null;
         return album.private_to && memberExists(album.private_to) ? [album.private_to] : app.listMembers().filter((m) => m.role === 'admin').map((m) => m.id);
       },
-      restore(snapshot) {
+      restore(snapshot, by) {
         const { photo, albumTitle } = snapshot as PhotoSnapshot;
         if (!photo?.id) throw badRequest('That photo can’t be put back');
+        // Whoever may delete it may put it back.
+        if (!canDeletePhoto(by, photo)) throw forbidden('Ask a grown-up to put this photo back');
         if (!db.prepare('SELECT 1 FROM albums WHERE id = ?').get(photo.album_id)) {
           throw httpError(409, 'album_gone', `Put the album “${albumTitle ?? 'it came from'}” back first`);
         }
+        checkRoomFor([photo]);
         insertPhoto(photo);
         release.run('photo', photo.id);
         app.bus.publish('albums');
@@ -775,9 +834,11 @@ const mod: HomewickModule = {
 
     app.services.trash?.handler(ALBUM_RECORD, {
       module: 'photos',
-      restore(snapshot) {
+      restore(snapshot, by) {
         const { album: a, photos } = snapshot as AlbumSnapshot;
         if (!a?.id) throw badRequest('That album can’t be put back');
+        if (!canDeleteAlbum(by, a, photos ?? [])) throw forbidden('Ask a grown-up to put this album back');
+        checkRoomFor(photos ?? []);
         // An owner who has left passes a private album to the admins, as if they had left while it was here.
         const privateTo = a.private === 1 && memberExists(a.private_to) ? a.private_to : null;
         db.prepare(
@@ -799,6 +860,10 @@ const mod: HomewickModule = {
         for (const p of photos ?? []) insertPhoto(p);
         release.run('album', a.id);
         app.bus.publish('albums');
+        // Its event gets the link back, unless another album has it since. A private album is never named on one.
+        if (a.event_id && a.private !== 1 && db.prepare('UPDATE calendar_events SET album_id = ? WHERE id = ? AND album_id IS NULL').run(a.id, a.event_id).changes) {
+          app.bus.publish('events');
+        }
       },
       async purge(snapshot) {
         const { album: a, photos } = (snapshot ?? {}) as Partial<AlbumSnapshot>;
@@ -861,12 +926,12 @@ const mod: HomewickModule = {
         const ranked = rows
           .map((row) => {
             const day = row.taken_at ? localDate(tz, new Date(row.taken_at)) : row.album_date!;
-            return { row, distance: dayDistance(day, w.anniversary), at: row.taken_at ?? `${day}T00:00:00.000Z` };
+            return { row, day, distance: dayDistance(day, w.anniversary), at: row.taken_at ?? `${day}T00:00:00.000Z` };
           })
           // Closest to today's date first, favourites ahead within a day, then in the order they were taken.
           .sort((a, b) => a.distance - b.distance || b.row.favorite - a.row.favorite || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
         for (const r of ranked) {
-          out.push(toPhoto(r.row));
+          out.push({ ...toPhoto(r.row), memoryDate: r.day, memoryYear: w.year });
           if (out.length >= MEMORY_LIMIT) return out;
         }
       }
@@ -931,7 +996,12 @@ const mod: HomewickModule = {
           throw httpError(500, 'location', 'This photo could not be made safe to share. Try the full-size copy instead.');
         }
       } else {
-        const smaller = medium && Math.max(photo.width, photo.height) > MEDIUM_MAX ? await mediumLimit(() => mediumCopy(file)).catch(() => null) : null;
+        let smaller: Buffer | null = null;
+        if (medium && Math.max(photo.width, photo.height) > MEDIUM_MAX) {
+          const who = req.auth!.memberId ?? req.auth!.sessionId;
+          // With the line full (or nobody left waiting), the display copy goes as it is.
+          smaller = await mediumQueue(who, () => mediumCopy(file), () => reply.raw.destroyed || req.raw.socket.destroyed === true).catch(() => null);
+        }
         if (smaller) size = smaller.length;
         body = smaller ?? fs.createReadStream(file);
       }

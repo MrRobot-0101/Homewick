@@ -984,7 +984,8 @@ describe('vehicles API', () => {
     expect(by('Polestar insurance')).toMatchObject({ category: 'insurance', amount: 41.5, frequency: 'monthly', estimated: false });
     expect(by('Polestar road tax')).toMatchObject({ category: 'transport', amount: 195, frequency: 'yearly', nextDue: '2027-03-01' });
     expect(by('Polestar breakdown cover')).toMatchObject({ category: 'insurance', amount: 89, frequency: 'yearly' });
-    expect(by('Polestar service')).toMatchObject({ category: 'transport', amount: 150, frequency: 'yearly', estimated: true });
+    // £300 every two years is £300 on the day, not £150 every year.
+    expect(by('Polestar service')).toMatchObject({ category: 'transport', amount: 300, frequency: 'one-off', nextDue: '2027-06-01', estimated: false });
     // A sold car costs nothing and reminds about nothing.
     await t.api('PATCH', `/api/vehicles/${v.id}`, { archived: true });
     expect((await t.api<CostItem[]>('GET', '/api/costs')).body.filter((c) => c.module === 'vehicles')).toEqual([]);
@@ -1165,6 +1166,7 @@ describe('vehicles API', () => {
 
     // Octopus goes away: the last prices carry on, with a plain note, and nothing fails.
     vehiclesState(t.app).fetch = octopusFetch({ fail: true });
+    setClock(t, '2026-12-07T18:02:00.000Z'); // asked by hand again after a minute
     const failed = await t.api<ChargingSetup>('POST', '/api/vehicles/charging/refresh');
     expect(failed.status).toBe(200);
     expect(failed.body.agile.problem).toContain('last ones');
@@ -1824,8 +1826,8 @@ describe('estimates you can change', () => {
     expect(fuelFromFillUps([row('2026-11-01', 60), row('2026-12-01', 60)], TODAY)).toBeNull();
     expect(fuelFromFillUps([row('2026-11-20', 60), row('2026-11-27', 60), row('2026-12-04', 60)], TODAY)).toBeNull(); // too close together
     const yearly = fuelFromFillUps([row('2026-09-07', 60), row('2026-10-07', 60), row('2026-11-07', 60), row('2026-12-07', 60)], TODAY)!;
-    expect(yearly).toBeGreaterThan(800);
-    expect(yearly).toBeLessThan(1000);
+    // Three months of driving took the three fills after the first: £180 in 91 days.
+    expect(yearly).toBeCloseTo((180 * 365.25) / 91, 2);
   });
 });
 
@@ -2217,5 +2219,278 @@ describe('vehicles API: production readiness', () => {
     const after = (await t.api<VehicleDetail>('GET', `/api/vehicles/${v.id}`)).body;
     expect(after.driverIds).toEqual([]);
     expect(after.nickname).toBe('Polestar');
+  });
+});
+
+/* ─────────────────── Costs, the mileage log and outside services ─────────────── */
+
+describe('vehicles: costs, mileage and outside services', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    t = await createTestApp();
+    setClock(t, NOW);
+    vehiclesState(t.app).fetch = vi.fn(async () => {
+      throw new TypeError('network is off in tests');
+    });
+  });
+  afterEach(async () => {
+    await t.close();
+    vi.unstubAllGlobals();
+  });
+
+  const costs = async () => (await t.api<CostItem[]>('GET', '/api/costs')).body.filter((c) => c.module === 'vehicles');
+  const get = async (id: string) => (await t.api<VehicleDetail>('GET', `/api/vehicles/${id}`)).body;
+  const reading = (id: string, date: string, miles: number) => t.api('POST', `/api/vehicles/${id}/odometer`, { date, miles });
+  const serviceDate = async (id: string, over: Record<string, unknown> = {}) =>
+    (await t.api<VehicleKeyDate>('POST', `/api/vehicles/${id}/dates`, { kind: 'service', dueDate: '2027-06-01', intervalMiles: 10_000, lastDoneMiles: 5_000, lastDoneDate: '2026-01-01', ...over })).body;
+
+  it('puts no date on a cost that is spread over the year, and pays a two-yearly one on its day', async () => {
+    const v = (await addVehicle(t)).body;
+    await t.api('POST', `/api/vehicles/${v.id}/dates`, { kind: 'breakdown', dueDate: '2027-03-01', cost: 240, repeatMonths: 24 });
+    await t.api('POST', `/api/vehicles/${v.id}/dates`, { kind: 'custom', title: 'Tyres', dueDate: '2027-02-01', cost: 100, repeatMonths: 6 });
+    const all = await costs();
+    expect(all.find((c) => c.label === 'Polestar breakdown cover')).toMatchObject({ amount: 240, frequency: 'one-off', nextDue: '2027-03-01' });
+    expect(all.find((c) => c.label === 'Polestar tyres')).toMatchObject({ amount: 200, frequency: 'yearly', nextDue: null });
+  });
+
+  it('tells an open Money page when something it adds up for a car changes', async () => {
+    const v = (await addVehicle(t, { fuel: 'petrol' })).body;
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const told = async (change: () => Promise<{ status: number }>) => {
+      publish.mockClear();
+      expect((await change()).status).toBe(200);
+      return publish.mock.calls.some((c) => (c[0] as string) === 'money');
+    };
+    expect(await told(() => t.api('POST', `/api/vehicles/${v.id}/dates`, { kind: 'insurance', dueDate: '2027-04-01', cost: 400 }))).toBe(true);
+    expect(await told(() => t.api('POST', `/api/vehicles/${v.id}/fuel`, { cost: 60 }))).toBe(true);
+    expect(await told(() => t.api('PUT', `/api/vehicles/${v.id}/finance`, { type: 'hp', startDate: '2026-01-15', termMonths: 48, monthlyPayment: 200 }))).toBe(true);
+    expect(await told(() => t.api('PATCH', `/api/vehicles/${v.id}`, { archived: true }))).toBe(true);
+    expect(await told(() => t.api('PUT', `/api/vehicles/${v.id}/replacement`, { budget: 9000 }))).toBe(false);
+  });
+
+  it('keeps an estimated charge at the rate it was worked out at', async () => {
+    await t.api('PUT', '/api/vehicles/charging/setup', { mode: 'overnight', standardRate: 28, offPeakRate: 7 });
+    const v = (await addVehicle(t)).body;
+    const url = `/api/vehicles/${v.id}/charges`;
+    const made = (await t.api('POST', url, { kwh: 40, date: '2026-11-03' })).body;
+    await t.api('PUT', '/api/vehicles/charging/setup', { offPeakRate: 15 });
+    // The web app sends the empty cost box along with a new note.
+    expect((await t.api('PATCH', `${url}/${made.id}`, { kwh: 40, cost: null, location: 'home', note: 'Overnight' })).body).toMatchObject({ cost: 2.8, costEstimated: true });
+    expect((await t.api('PATCH', `${url}/${made.id}`, { kwh: 50, cost: null })).body).toMatchObject({ cost: 3.5, costEstimated: true });
+    expect((await t.api('PATCH', `${url}/${made.id}`, { cost: 5 })).body).toMatchObject({ cost: 5, costEstimated: false });
+  });
+
+  it('counts a typical fuel figure in the replacement comparison when mpg is blank', async () => {
+    const v = (await addVehicle(t, { fuel: 'petrol' })).body;
+    await t.api('POST', `/api/vehicles/${v.id}/candidates`, { name: 'Another petrol car', fuel: 'petrol' });
+    const d = await get(v.id);
+    expect(d.replacement.current.energyPerYear).toBeGreaterThan(500);
+    expect(d.candidates[0].running.energyPerYear).toBe(d.replacement.current.energyPerYear);
+  });
+
+  it('does not take a few days of readings for a year’s habit', async () => {
+    const v = (await addVehicle(t, { fuel: 'petrol', mpg: 40 })).body;
+    await t.api('PUT', `/api/vehicles/${v.id}/finance`, { type: 'pcp', startDate: '2026-01-15', termMonths: 48, monthlyPayment: 300, annualMileage: 10_000, excessPencePerMile: 9, startMiles: 1_000 });
+    await reading(v.id, '2026-12-04', 2_000);
+    await reading(v.id, '2026-12-07', 2_600); // a weekend away: 200 miles a day
+    const d = await get(v.id);
+    expect(d.assumptions.annualMiles).toMatchObject({ value: 10_000, source: 'finance' });
+    expect(d.finance!.mileage!.projectedAtEnd).toBeLessThan(45_000);
+    // 10,000 miles a year is 27 a day: 4,000 miles to go is months away, not three weeks.
+    const service = await serviceDate(v.id, { lastDoneMiles: 0, intervalMiles: 6_600 });
+    expect(service.milesLeft).toBe(4_000);
+    expect(service.dateByMiles! > '2027-04-01').toBe(true);
+    // Reached on the log itself: due, however rough the rate.
+    const due = await serviceDate(v.id, { lastDoneMiles: 0, intervalMiles: 2_500 });
+    expect(due.status).toBe('overdue');
+  });
+
+  it('keeps the mileage reminder when a service is marked done with no odometer figure', async () => {
+    const v = (await addVehicle(t)).body;
+    await reading(v.id, '2026-06-01', 12_000);
+    await reading(v.id, '2026-12-01', 15_660); // 20 a day
+    const service = await serviceDate(v.id);
+    const done = await t.api<VehicleKeyDate>('POST', `/api/vehicles/${v.id}/dates/${service.id}/done`, {});
+    expect(done.body).toMatchObject({ lastDoneMiles: 15_780, dueMiles: 25_780 });
+    const after = await get(v.id);
+    expect(after.odometer).toHaveLength(2); // an estimate is not a reading
+    expect(after.services[0].miles).toBeNull();
+
+    // Nothing to estimate from: ask.
+    const other = (await addVehicle(t, { nickname: 'Other' })).body;
+    const theirs = await serviceDate(other.id);
+    const asked = await t.api<{ message: string }>('POST', `/api/vehicles/${other.id}/dates/${theirs.id}/done`, {});
+    expect(asked.status).toBe(400);
+    expect(asked.body.message).toContain('odometer');
+  });
+
+  it('asks about a far higher mileage on a service too, and corrects the log with the service', async () => {
+    const v = (await addVehicle(t)).body;
+    await reading(v.id, '2026-11-01', 11_500);
+    const service = await serviceDate(v.id);
+    const url = `/api/vehicles/${v.id}/services`;
+    const done = `/api/vehicles/${v.id}/dates/${service.id}/done`;
+
+    const asked = await t.api<{ error: string }>('POST', url, { date: '2026-12-01', miles: 120_000 });
+    expect([asked.status, asked.body.error]).toEqual([409, 'check_reading']);
+    const askedDone = await t.api<{ error: string }>('POST', done, { miles: 120_000 });
+    expect([askedDone.status, askedDone.body.error]).toEqual([422, 'check_reading']); // not 409: that means "already done"
+    expect((await get(v.id)).services).toHaveLength(0);
+
+    expect((await t.api('POST', done, { miles: 120_000, confirmed: true })).status).toBe(200);
+    const entry = (await get(v.id)).services[0];
+    expect((await t.api('PATCH', `${url}/${entry.id}`, { miles: 12_000 })).status).toBe(200);
+    const after = await get(v.id);
+    expect(after.odometer.map((r) => [r.date, r.miles])).toEqual([
+      [TODAY, 12_000],
+      ['2026-11-01', 11_500],
+    ]);
+    expect(after.keyDates.find((d) => d.id === service.id)).toMatchObject({ lastDoneMiles: 12_000, dueMiles: 22_000 });
+    expect((await reading(v.id, TODAY, 12_150)).status).toBe(200);
+  });
+
+  it('says when a service’s mileage did not fit the log', async () => {
+    const v = (await addVehicle(t)).body;
+    await reading(v.id, '2026-11-01', 11_500);
+    const low = await t.api<{ readingNotLogged?: boolean }>('POST', `/api/vehicles/${v.id}/services`, { date: '2026-12-01', miles: 1_200 });
+    expect(low.body.readingNotLogged).toBe(true);
+    const fine = await t.api<{ id: string; readingNotLogged?: boolean }>('POST', `/api/vehicles/${v.id}/services`, { date: '2026-12-02', miles: 11_900 });
+    expect(fine.body.readingNotLogged).toBeUndefined();
+    // A new date takes the reading with it.
+    await t.api('PATCH', `/api/vehicles/${v.id}/services/${fine.body.id}`, { date: '2026-12-03' });
+    expect((await get(v.id)).odometer.map((r) => [r.date, r.miles])).toEqual([
+      ['2026-12-03', 11_900],
+      ['2026-11-01', 11_500],
+    ]);
+  });
+
+  describe('a changed registration on a car that was looked up', () => {
+    const ROVER = { make: 'ROVER', colour: 'RED', yearOfManufacture: 2009, monthOfFirstRegistration: '2009-05', taxDueDate: '2027-03-01', motExpiryDate: '2027-06-14' };
+    const lookedUp = async (): Promise<VehicleDetail> => {
+      await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-test-key' });
+      vehiclesState(t.app).fetch = vi.fn(async () => json(ROVER));
+      const v = (await addVehicle(t, { make: '', year: null, motDue: '2027-06-14' })).body;
+      await t.api('POST', `/api/vehicles/${v.id}/dvla/refresh`);
+      const found = await get(v.id);
+      expect(found).toMatchObject({ make: 'Rover', colour: 'Red', year: 2009, firstRegistered: '2009-05' });
+      await t.api('PATCH', `/api/vehicles/${v.id}/dates/${found.keyDates.find((d) => d.kind === 'tax')!.id}`, { cost: 195 });
+      return get(v.id);
+    };
+    const dates = (v: VehicleDetail) => v.keyDates.map((d) => [d.kind, d.dueDate, d.cost]).sort();
+    const change = async (id: string, patch: object) => (await t.api<VehicleDetail>('PATCH', `/api/vehicles/${id}`, patch)).body;
+    const check = (id: string) => t.api<VehicleDetail & { message?: string }>('POST', `/api/vehicles/${id}/dvla/refresh`);
+    const lines = async () => JSON.stringify((await t.api('GET', '/api/activity')).body);
+
+    it('keeps everything for a private plate on the same car, and while DVLA cannot say', async () => {
+      const v = await lookedUp();
+      const before = dates(v);
+      const changed = await change(v.id, { registration: 'CD34 EFG' });
+      expect(changed).toMatchObject({ make: 'Rover', colour: 'Red', year: 2009, firstRegistered: '2009-05', dvla: null });
+      expect(dates(changed)).toEqual(before);
+
+      vehiclesState(t.app).fetch = vi.fn(async () => json({ errors: [] }, 404));
+      const failed = await check(v.id);
+      expect([failed.status, failed.body.message]).toEqual([422, expect.stringContaining('no vehicle')]);
+      expect(dates(await get(v.id))).toEqual(before);
+
+      vehiclesState(t.app).fetch = vi.fn(async () => json(ROVER));
+      setClock(t, '2026-12-09T10:00:00.000Z');
+      const same = await check(v.id);
+      expect(same.body.dvlaCleared).toBeUndefined();
+      expect(same.body).toMatchObject({ make: 'Rover', colour: 'Red', year: 2009, firstRegistered: '2009-05' });
+      expect(dates(same.body)).toEqual(before);
+    });
+
+    it('clears the old car’s details and dates once DVLA shows a different one, and says so', async () => {
+      const v = await lookedUp();
+      // Corrected twice before DVLA answers: still compared with the car the details came from.
+      await change(v.id, { registration: 'CD34 EFF' });
+      await change(v.id, { registration: 'CD34 EFG', colour: 'Blue' });
+      vehiclesState(t.app).fetch = vi.fn(async () => json({ make: 'FIAT', colour: 'WHITE', yearOfManufacture: 2020, monthOfFirstRegistration: '2020-02', taxDueDate: '2027-09-01' }));
+      const other = await check(v.id);
+      expect(other.body).toMatchObject({ make: 'Fiat', colour: 'Blue', year: 2020, firstRegistered: '2020-02' });
+      // The old MOT date has gone; the cost the family typed stays on the tax date.
+      expect(dates(other.body)).toEqual([['tax', '2027-09-01', 195]]);
+      expect(other.body.dvlaCleared).toBe('DVLA shows a different car under the new registration, so the old car’s details, tax date and MOT date were cleared.');
+      expect(await lines()).toContain('DVLA shows a different car');
+    });
+
+    it('does the same when it is the weekly check that gets the answer', async () => {
+      const v = await lookedUp();
+      await change(v.id, { registration: 'CD34 EFG' });
+      vehiclesState(t.app).fetch = vi.fn(async () => json({ ...ROVER, monthOfFirstRegistration: '2011-01', motExpiryDate: undefined, taxDueDate: undefined }));
+      expect(await vehiclesModule(t.app).jobs.refreshDvlaAll()).toBe(1);
+      expect((await get(v.id)).keyDates.map((d) => [d.kind, d.dueDate])).toEqual([['tax', null]]);
+      expect(await lines()).toContain('DVLA shows a different car');
+    });
+  });
+
+  it('counts only real look-ups towards the DVLA limit, and its own limit is not the car’s failure', async () => {
+    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-test-key' });
+    const fetch = vi.fn(async () => json({ make: 'ROVER' }));
+    vehiclesState(t.app).fetch = fetch;
+    const lookup = (registration: string) => t.api<DvlaLookup & { ownLimit?: boolean }>('POST', '/api/vehicles/dvla/lookup', { registration });
+    for (let i = 0; i < 25; i++) expect((await lookup('1')).body).toMatchObject({ ok: false, reason: 'bad-registration' });
+    for (let i = 0; i < 20; i++) expect((await lookup(`AB12C${String.fromCharCode(65 + i)}`)).body.ok).toBe(true);
+    expect((await lookup('ZZ99ZZZ')).body).toMatchObject({ ok: false, reason: 'busy', ownLimit: true });
+
+    const v = (await addVehicle(t)).body;
+    const { jobs } = vehiclesModule(t.app);
+    expect(await jobs.refreshDvlaAll()).toBe(0);
+    expect((await get(v.id)).dvlaCheck.problem).toBeNull();
+    setClock(t, '2026-12-07T19:05:00.000Z');
+    expect(await jobs.refreshDvlaAll()).toBe(1); // no days of backing off
+  });
+
+  it('gives up on a reply far bigger than the answer asked for', async () => {
+    const padding = 'x'.repeat(200_000);
+    expect(await lookupVehicle(async () => json({ make: 'ROVER', padding }), 'key', 'AB12CDE')).toMatchObject({ ok: false, reason: 'unavailable' });
+    const huge = async () => json({ results: [], padding: 'x'.repeat(1_200_000) });
+    await expect(fetchAgileRates(huge, 'X', 'A', new Date(NOW), new Date(NOW))).rejects.toThrow('too big');
+    const sliced = async () => json({ results: halfHours('2026-12-07T00:00:00Z', 500, () => 20).map((r) => ({ value_inc_vat: r.rate, valid_from: new Date(r.from).toISOString(), valid_to: new Date(r.to).toISOString() })) });
+    await expect(fetchAgileRates(sliced, 'X', 'A', new Date(NOW), new Date(NOW))).rejects.toThrow('Too many prices');
+  });
+
+  it('reads a local name the same with or without a dot on the end', () => {
+    for (const url of ['https://localhost./prices', 'https://printer.local./prices', 'https://host.internal./prices', 'https://nas.home.arpa/prices', 'https://router.lan./prices']) expect(safeFeedUrl(url), url).toBe(false);
+    expect(safeFeedUrl('https://fuel.example.com./prices')).toBe(true);
+  });
+
+  it('fetches half-hourly prices by hand no more than once a minute', async () => {
+    const fetch = octopusFetch();
+    vehiclesState(t.app).fetch = fetch;
+    await t.api('PUT', '/api/vehicles/charging/setup', { mode: 'agile', agileRegion: 'L' });
+    await t.api('POST', '/api/vehicles/charging/refresh');
+    const calls = fetch.mock.calls.length;
+    for (let i = 0; i < 5; i++) expect((await t.api('POST', '/api/vehicles/charging/refresh')).status).toBe(200);
+    expect(fetch.mock.calls.length).toBe(calls);
+    setClock(t, '2026-12-07T18:01:00.000Z');
+    await t.api('POST', '/api/vehicles/charging/refresh');
+    expect(fetch.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('still sends an evening message set for just before midnight', async () => {
+    const send = stubNotify(t);
+    await t.api('PUT', '/api/vehicles/charging/setup', { mode: 'overnight', standardRate: 28, offPeakRate: 7, eveningNotify: true, eveningNotifyTime: '23:55' });
+    const v = (await addVehicle(t)).body;
+    setClock(t, '2026-12-07T23:53:00.000Z'); // the last check of the day
+    await t.api('PUT', `/api/vehicles/${v.id}/battery`, { percent: 40 });
+    expect(await vehiclesModule(t.app).jobs.eveningRun()).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches and uses no half-hourly prices on Homewick Free', async () => {
+    const fetch = octopusFetch();
+    vehiclesState(t.app).fetch = fetch;
+    await t.api('PUT', '/api/vehicles/charging/setup', { mode: 'agile', agileRegion: 'L', standardRate: 30 });
+    const v = (await addVehicle(t)).body;
+    await t.api('POST', '/api/vehicles/charging/refresh');
+    expect((await get(v.id)).charging?.homeRate).toBe(14.96); // the cheapest four hours
+    vi.spyOn(t.app.entitlements, 'has').mockReturnValue(false);
+    const calls = fetch.mock.calls.length;
+    setClock(t, '2026-12-08T17:00:00.000Z');
+    expect((await get(v.id)).charging?.homeRate).toBe(30);
+    await vehiclesModule(t.app).jobs.refreshAgile();
+    expect(fetch.mock.calls.length).toBe(calls);
   });
 });

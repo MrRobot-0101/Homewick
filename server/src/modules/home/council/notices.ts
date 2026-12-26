@@ -25,7 +25,7 @@ import type { IsoDate } from '@homewick/shared';
 import type { Migration } from '../../../core/types.js';
 import { networkGuardActive } from '../../../core/demo.js';
 import { localDate, nowIso } from '../../../core/util.js';
-import { failureKind, isRealDate, safeTimezone } from '../common.js';
+import { failureKind, isRealDate, readCapped, safeTimezone } from '../common.js';
 import type { FetchFn } from './types.js';
 
 export const noticeMigrations: Migration[] = [
@@ -156,17 +156,27 @@ const cellText = (html: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** Every table on a page as rows of cell texts. Plain regular expressions: the pages are simple and nothing is executed. */
-export function tablesOf(html: string): string[][][] {
-  const out: string[][][] = [];
-  for (const t of html.match(/<table\b[\s\S]*?<\/table>/gi) ?? []) {
-    const rows: string[][] = [];
-    for (const r of t.match(/<tr\b[\s\S]*?<\/tr>/gi) ?? []) {
-      rows.push((r.match(/<t[dh]\b[\s\S]*?<\/t[dh]>/gi) ?? []).map(cellText));
-    }
-    out.push(rows);
+/**
+ * Each stretch from an opening tag to the next closing one, in order. It stops at the first opening with no closing tag
+ * after it (no later one can have one), so a page is read once however it is put together. Both patterns are global.
+ */
+function stretches(html: string, open: RegExp, close: RegExp): string[] {
+  const out: string[] = [];
+  open.lastIndex = 0;
+  for (let start = open.exec(html); start; start = open.exec(html)) {
+    close.lastIndex = open.lastIndex;
+    if (!close.exec(html)) break;
+    out.push(html.slice(start.index, close.lastIndex));
+    open.lastIndex = close.lastIndex;
   }
   return out;
+}
+
+/** Every table on a page as rows of cell texts. Simple patterns: the pages are simple and nothing is executed. */
+export function tablesOf(html: string): string[][][] {
+  return stretches(html, /<table\b/gi, /<\/table>/gi).map((t) =>
+    stretches(t, /<tr\b/gi, /<\/tr>/gi).map((r) => stretches(r, /<t[dh]\b/gi, /<\/t[dh]>/gi).map(cellText)),
+  );
 }
 
 /* ──────────────────────────────────── Wyre ─────────────────────────────────── */
@@ -289,24 +299,6 @@ interface Row {
   url: string;
   read_at: string;
   last_attempt_at: string;
-}
-
-async function readCapped(res: Response, cap: number): Promise<string | null> {
-  const reader = res.body?.getReader();
-  if (!reader) return null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > cap) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
 }
 
 export function registerNotices(

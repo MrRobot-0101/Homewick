@@ -9,6 +9,7 @@ import { useSettingsQuery } from './HouseholdSection';
 import { GoogleCalendarSetup } from './home/GoogleCalendarSetup';
 import { IntegrationHealthList } from '../admin/IntegrationHealthList';
 import { ProvidersPanel, useProviders } from './ProvidersPanel';
+import { isRefusal } from '../../lib/api';
 
 /** Outside services: data providers, Ticketmaster, Anthropic, Google Calendar and deal feeds. Admins only (the shell enforces that). */
 export function IntegrationsSection() {
@@ -16,7 +17,7 @@ export function IntegrationsSection() {
   const providers = useProviders();
   const ticketmaster = providers.data?.providers.find((p) => p.id === 'ticketmaster');
   if (settings.isLoading) return <LoadingBlock />;
-  if (settings.isError || !settings.data) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
+  if (!settings.data || isRefusal(settings.error)) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
   const s = settings.data;
   const cloud = s.integrationStatus.providedByCloud;
   return (

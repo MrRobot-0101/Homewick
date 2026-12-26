@@ -1,14 +1,17 @@
 /**
  * The calendar's part in the household platform: activity lines, Recently deleted and search.
- * Events are for the whole family, so none of these carry restrictions.
+ * Events are for the whole family, so none of these are hidden from anyone; putting back has the rules of deleting.
  */
 import type { FastifyInstance } from 'fastify';
-import type { SearchHit } from '@homewick/shared';
+import { mayDeleteEvent, type SearchHit, type SessionRole, type ID } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
-import { httpError, localDate } from '../../core/util.js';
+import { forbidden, httpError, localDate } from '../../core/util.js';
+import { floatOf, fromFloatOf, occurrencesOf, startFloatOf, zoneOf } from './occurrences.js';
+import { shiftUntilTime, withReadBudget } from './recurrence.js';
 import type { EventRecord, Store } from './store.js';
 import type { LocalEventChange } from './hooks.js';
+import { DAY, parseRange, toIso } from './time.js';
 
 export const EVENT_TRASH_TYPE = 'calendar.event';
 /** Dates taken out of a repeating event ("just this one" or "this and following"). */
@@ -31,6 +34,8 @@ interface EventSnapshot {
   event: EventRecord;
   /** Dates of the series that had been changed on their own. */
   detached: EventRecord[];
+  /** Changed dates that stayed on the calendar when the series went, to be tied to it again. */
+  released?: { id: string; seriesStart: string | null }[];
 }
 
 export function calendarPlatform(app: FastifyInstance, store: Store, emit: (changes: LocalEventChange[]) => void) {
@@ -66,19 +71,38 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
   const record = (actor: Actor, action: string, e: EventRecord, summary: string, changes?: { field: string; from: string | null; to: string | null }[]) =>
     app.services.activity?.record({ module: 'calendar', action, recordType: EVENT_TRASH_TYPE, recordId: e.id, summary, changes, url: action === 'deleted' ? null : urlOf(e), actor });
 
+  /** A category deleted since the snapshot was taken is left off. */
+  const fix = (e: EventRecord): EventRecord => ({ ...e, categoryId: e.categoryId && store.category(e.categoryId) ? e.categoryId : null });
+
+  /*
+   * Putting back follows the rule for deleting: a child brings back only what they could have deleted themselves (what
+   * they made or are named on), and nothing with a group booking when the event itself went.
+   */
+  type Viewer = { role: SessionRole; memberId: ID | null };
+  const mayPutBack = (viewer: Viewer, records: EventRecord[]): boolean =>
+    viewer.role !== 'child' || records.every((e) => mayDeleteEvent(e, viewer));
+  const someChildMay = (records: EventRecord[]): boolean =>
+    app.listMembers().some((m) => m.role === 'child' && mayPutBack({ role: 'child', memberId: m.id }, records));
+  const onlyGrownUps = () => forbidden('Only a grown-up can put this back');
+
   /* Recently deleted: a whole event (and the dates of it that had been changed on their own) comes back as it was. */
   app.services.trash?.handler(EVENT_TRASH_TYPE, {
     module: 'calendar',
-    restore(snapshot) {
+    restore(snapshot, viewer) {
       const s = snapshot as EventSnapshot;
       if (!s?.event?.id) throw httpError(409, 'broken', 'This event can’t be put back');
+      const records = [s.event, ...(s.detached ?? [])];
+      if (!mayPutBack(viewer, records) || (viewer.role === 'child' && records.some((e) => e.booking))) throw onlyGrownUps();
       for (const e of [s.event, ...(s.detached ?? [])]) {
         if (store.event(e.id)) throw httpError(409, 'already_exists', `“${s.event.title}” is already on the calendar`);
       }
       const household = tz();
-      const fix = (e: EventRecord): EventRecord => ({ ...e, categoryId: e.categoryId && store.category(e.categoryId) ? e.categoryId : null });
       const restored = [fix(s.event), ...(s.detached ?? []).map(fix)];
       for (const e of restored) store.saveEvent(e, household);
+      for (const r of s.released ?? []) {
+        const e = store.event(r.id);
+        if (e && !e.seriesId) store.saveEvent({ ...e, seriesId: s.event.id, seriesStart: r.seriesStart }, household);
+      }
       // Told after the restore has been committed, as a brand-new event (Google sync puts it back there too).
       queueMicrotask(() => {
         emit(restored.map((event, i): LocalEventChange => (i === 0 ? { kind: 'saved', event, previous: null } : { kind: 'saved', event, previous: null, parentId: s.event.id })));
@@ -90,22 +114,44 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
     /* Recently deleted: dates taken out of a series come back into it (the series itself must still be there). */
   app.services.trash?.handler(DATES_TRASH_TYPE, {
     module: 'calendar',
-    restore(snapshot) {
+    restore(snapshot, viewer) {
       const s = snapshot as DatesSnapshot;
       if (!s?.eventId || !s.from) throw httpError(409, 'broken', 'These dates can’t be put back');
       const current = store.event(s.eventId);
       if (!current) throw httpError(409, 'series_gone', `“${s.title}” itself has been deleted. Put that back first.`);
-      const before = (x: string) => (current.allDay ? x < s.from : Date.parse(x) < Date.parse(s.from));
+      const detachedThen = s.detached ?? [];
+      if (!mayPutBack(viewer, [current, ...detachedThen]) || (viewer.role === 'child' && detachedThen.some((e) => e.booking))) throw onlyGrownUps();
+      const household = tz();
+
+      // The series may have been moved to another time since: the same days are meant, at the time it has now.
+      const timeOfDay = (float: number): number => ((float % DAY) + DAY) % DAY;
+      const floatWas = (x: string): number => floatOf({ allDay: !x.includes('T'), tz: current.tz }, x, household);
+      const newTime = timeOfDay(startFloatOf(current, household));
+      const nowAt = (x: string): string => fromFloatOf(current, floatWas(x) - timeOfDay(floatWas(x)) + newTime, household);
+      const dayOfDate = (x: string): string => (x.includes('T') ? localDate(zoneOf(current, household), new Date(x)) : x);
+
+      const from = nowAt(s.from);
+      const before = (x: string) => (current.allDay ? x < from : Date.parse(x) < Date.parse(from));
+      let exdates: string[];
+      if (s.which === 'one') {
+        let back = current.exdates.filter((x) => x === s.from);
+        if (back.length === 0) back = current.exdates.filter((x) => dayOfDate(x) === dayOfDate(s.from));
+        if (back.length === 0 && !(s.detached ?? []).length) {
+          throw httpError(409, 'dates_changed', `“${s.title}” has changed since, so this date can’t be put back.`);
+        }
+        exdates = current.exdates.filter((x) => !back.includes(x));
+      } else {
+        exdates = [...new Set([...current.exdates.filter(before), ...(s.exdates ?? []).map(nowAt).filter((x) => !before(x))])].sort();
+      }
       const next: EventRecord = {
         ...current,
-        exdates: s.which === 'one' ? current.exdates.filter((x) => x !== s.from) : [...new Set([...current.exdates.filter(before), ...(s.exdates ?? []).filter((x) => !before(x))])].sort(),
-        rrule: s.which === 'following' && s.rrule ? s.rrule : current.rrule,
-        updatedAt: new Date().toISOString(),
+        exdates,
+        rrule: s.which === 'following' && s.rrule ? shiftUntilTime(s.rrule, floatWas(s.from), floatWas(from)) : current.rrule,
+        updatedAt: toIso(Date.now()),
       };
-      const household = tz();
       store.saveEvent(next, household);
       const detached = (s.detached ?? []).filter((d) => !store.event(d.id));
-      for (const d of detached) store.saveEvent(d, household);
+      for (const d of detached) store.saveEvent(fix(d), household);
       queueMicrotask(() => {
         emit([{ kind: 'saved', event: next, previous: current }, ...detached.map((event): LocalEventChange => ({ kind: 'saved', event, previous: null, parentId: current.id }))]);
         app.bus.publish('events');
@@ -115,13 +161,32 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
 
   /* Search: event titles and places (never descriptions). */
   const searchStmt = app.db.prepare(
-    `SELECT * FROM calendar_events WHERE (title LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\') AND series_id IS NULL ORDER BY start_ms DESC LIMIT 60`,
+    `SELECT * FROM calendar_events WHERE title LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\' ORDER BY start_ms DESC LIMIT 60`,
   );
-  /* A person's name ("Finn") also finds their upcoming events: the next 60 days, soonest first. */
+  /*
+   * A person's name ("Finn") also finds their upcoming events: the next 60 days, soonest first. (A repeating event's
+   * end_ms is that of its last date, so series that have ended are left out here.)
+   */
   const personStmt = app.db.prepare(
     `SELECT calendar_events.id FROM calendar_events, json_each(calendar_events.member_ids) AS m
-     WHERE m.value = ? AND series_id IS NULL AND (rrule IS NOT NULL OR (end_ms >= ? AND start_ms < ?)) ORDER BY start_ms LIMIT 20`,
+     WHERE m.value = ? AND end_ms >= ? AND start_ms < ? ORDER BY start_ms LIMIT 500`,
   );
+
+  /** These events in order of their next date in the next 60 days (those with none are left out), at most 20. */
+  function soonest(ids: { id: string }[], now: number): { id: string }[] {
+    const household = tz();
+    const range = parseRange(household, new Date(now).toISOString(), new Date(now + 60 * DAY).toISOString(), true);
+    const next: { id: string; at: number }[] = [];
+    withReadBudget(() => {
+      for (const { id } of ids) {
+        const e = store.event(id);
+        const first = e && occurrencesOf(e, range, household, 1)[0];
+        if (first) next.push({ id, at: Date.parse(first.occurrenceStart) });
+      }
+    });
+    return next.sort((a, b) => a.at - b.at).slice(0, 20);
+  }
+
   app.services.search?.provider('calendar', (q) => {
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = searchStmt.all(like, like) as { id: string }[];
@@ -130,7 +195,7 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
     if (person) {
       const now = Date.now();
       const seen = new Set(rows.map((r) => r.id));
-      for (const r of personStmt.all(person.id, now, now + 60 * 86_400_000) as { id: string }[]) if (!seen.has(r.id)) rows.push(r);
+      for (const r of soonest(personStmt.all(person.id, now, now + 60 * DAY) as { id: string }[], now)) if (!seen.has(r.id)) rows.push(r);
     }
     const out: SearchHit[] = [];
     for (const row of rows) {
@@ -162,8 +227,11 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
       record(actor, 'updated', after, `${whoDid(app, actor)} changed ${note ? `${note} of ` : ''}“${after.title}”`, changes);
     },
     /** Returns the Recently deleted id, for an Undo button. */
-    deleted(actor: Actor, e: EventRecord, detached: EventRecord[]): string | null {
-      const trashId = app.services.trash?.put({ recordType: EVENT_TRASH_TYPE, recordId: e.id, title: e.title, snapshot: { event: e, detached } satisfies EventSnapshot, actor, childrenMayRestore: true }) ?? null;
+    deleted(actor: Actor, e: EventRecord, detached: EventRecord[], released: EventRecord[]): string | null {
+      const snapshot: EventSnapshot = { event: e, detached, released: released.map(({ id, seriesStart }) => ({ id, seriesStart })) };
+      const records = [e, ...detached];
+      const childrenMayRestore = !records.some((r) => r.booking) && someChildMay(records);
+      const trashId = app.services.trash?.put({ recordType: EVENT_TRASH_TYPE, recordId: e.id, title: e.title, snapshot, actor, childrenMayRestore }) ?? null;
       record(actor, 'deleted', e, `${whoDid(app, actor)} deleted “${e.title}” from the calendar`, [{ field: 'When', from: when(e), to: null }]);
       return trashId;
     },
@@ -178,7 +246,7 @@ export function calendarPlatform(app: FastifyInstance, store: Store, emit: (chan
           title: which === 'one' ? `${before.title} (${day})` : `${before.title} (from ${day})`,
           snapshot,
           actor,
-          childrenMayRestore: true,
+          childrenMayRestore: !detached.some((r) => r.booking) && someChildMay([before, ...detached]),
         }) ?? null;
       record(actor, 'updated', before, which === 'one' ? `${whoDid(app, actor)} removed ${day} from “${before.title}”` : `${whoDid(app, actor)} stopped “${before.title}” from ${day}`);
       return trashId;

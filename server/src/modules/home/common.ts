@@ -26,7 +26,36 @@ export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgen
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new ProviderError(res.status, url);
-  return (await res.json()) as unknown;
+  return readJson(res);
+}
+
+/** Far more than any of these providers sends, counted after decompression. */
+export const MAX_REPLY_BYTES = 2 * 1024 * 1024;
+
+/** A reply's body as text. Null when it is longer than `max` bytes: reading stops there. */
+export async function readCapped(res: Response, max: number): Promise<string | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** A provider's JSON reply, read no further than MAX_REPLY_BYTES. */
+export async function readJson(res: Response): Promise<unknown> {
+  const text = await readCapped(res, MAX_REPLY_BYTES);
+  if (text === null) throw new Error('Unexpected reply: too large');
+  return JSON.parse(text) as unknown;
 }
 
 const tzOk = new Map<string, boolean>();

@@ -7,23 +7,24 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, EmberMessageFlag, ID } from '@homewick/shared';
 import { httpError, notFound, parse } from '../../core/util.js';
-import { isGrownUp, requireEmber, sameAudience } from './access.js';
+import { accessFor, isGrownUp, requireEmber, sameAudience } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';
 import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, wrapData, type SafetyAudience } from './safety/index.js';
 import { policyRefusal, readsHousehold, TOOL_POLICY, type PolicyAudience } from './tool-policy.js';
+import { apiKeyOf } from './model.js';
 import type { Reservation, Refusal } from './budget.js';
 import { answerBuiltIn } from './builtin.js';
 import type { UsageTier } from './ember-store.js';
 import { oneLine } from './format.js';
 import { EMBER_SYSTEM, buildContext } from './prompt.js';
-import { ProviderError, type ChatRequest, type ChatResult, type ModelCall, type NeutralMessage, type NeutralTool, type ToolResult } from './providers/index.js';
+import { answerLimit, ProviderError, type ChatRequest, type ChatResult, type ModelCall, type NeutralMessage, type NeutralTool, type ToolResult } from './providers/index.js';
 import { route } from './routing.js';
 import type { AssistantState } from './state.js';
 import type { HistoryMessage } from './store.js';
 import { allTerminal, checkToolInput, mustConfirm, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
 // Adds the household-area tools (meals, pets, trips, occasions, home, money, vehicles, smart home)
 // to the tool list. Imported here rather than from tools.ts so neither file depends on load order.
-import './tools-household.js';
+import { DIETARY_TOOLS } from './tools-household.js';
 // Adds the local-events and things-to-do tools (Discover). Suggestions only.
 import { autoPicks } from './tools-discover.js';
 // Adds the offers tool (Discover → Exclusive Offers and Free Tickets). Suggestions only; never codes.
@@ -48,6 +49,8 @@ export const DISABLED_MESSAGE =
 export const NO_MODEL_MESSAGE =
   "There's no AI model Ember is allowed to use for this right now. An admin can check the providers and models in Settings → Ember.";
 
+/** The provider or cloud AI settings a reply was using were changed while it was being written. */
+export const SETTINGS_CHANGED = 'I stopped there, because Ember’s AI settings have changed. Ask me again.';
 /** The person changed role, was signed out or lost Ember while a reply was being written. */
 export const AUDIENCE_CHANGED = 'I stopped there, because who is signed in here, or what they can use, has changed.';
 
@@ -100,11 +103,29 @@ function fromFirstQuestion(history: HistoryMessage[]): HistoryMessage[] {
   return first < 0 ? [] : history.slice(first);
 }
 
+/**
+ * May a stored reply still go to a model? Not once something it was written from is closed to this person, or someone
+ * whose allergies or diets it may name has stopped sharing them.
+ */
+function replayTest(app: FastifyInstance, state: AssistantState, toolContext: ToolContext): (m: HistoryMessage) => boolean {
+  const offered = new Set(toolsFor(toolContext).map((t) => t.name));
+  const sharers = dietarySharers(app, state.ember);
+  const stopped = Object.values(state.ember.dietaryConsents()).filter((c) => !sharers.has(c.memberId));
+  return (m) => {
+    if (m.drew) return m.drew.tools.every((name) => offered.has(name)) && m.drew.diet.every((id) => sharers.has(id));
+    // A model's reply with no such note is held back when it may hold household text from before someone stopped.
+    return m.composed || m.bare || !stopped.some((c) => !c.withdrawnAt || c.withdrawnAt > m.createdAt);
+  };
+}
+
 /** Stored messages → model messages. Only words are replayed; each turn's tool calls stay in that turn. */
-function toNeutral(history: HistoryMessage[], who: PolicyAudience): NeutralMessage[] {
+function toNeutral(history: HistoryMessage[], who: PolicyAudience, mayReplay: (m: HistoryMessage) => boolean): NeutralMessage[] {
   return fromFirstQuestion(history)
     .filter((m) => m.text.trim() !== '')
-    .map((m) => (m.role === 'user' ? { role: 'user', text: m.text } : { role: 'assistant', text: m.composed ? replayed(m.text, who) : m.text }));
+    .map((m) => {
+      if (m.role === 'user') return { role: 'user', text: m.text };
+      return { role: 'assistant', text: !mayReplay(m) ? ANSWERED_HERE : m.composed ? replayed(m.text, who) : m.text };
+    });
 }
 
 /** A model call could not be made: a limit, a price, or every model in the chain failed. */
@@ -120,6 +141,8 @@ export class TurnStopped extends Error {
 interface TurnResult {
   text: string;
   actions: AssistantAction[];
+  /** What the reply could hold, kept with it (store.ts: Drew). */
+  drew: { tools: Set<string>; diet: Set<ID> };
 }
 
 interface TurnInput {
@@ -138,6 +161,10 @@ interface TurnInput {
   emit(event: AssistantStreamEvent): void;
   /** Throws once the reply has been stopped, or the person it is for has changed. Asked before every model call and tool. */
   ensureLive(): void;
+  /** The settings as they are now, or null when this model may no longer be sent the chat. Asked before every model call. */
+  current(call: ModelCall): EmberConfig | null;
+  /** The member's own daily message allowance, when they have one. */
+  memberDaily: number | null;
   /** Every word the model writes passes through here: shown only once checked. */
   output: SafeOutput;
   /** Filled in as the turn progresses, so a failure part-way still knows what was said and done. */
@@ -151,22 +178,28 @@ interface TurnInput {
  * A fallback is only tried when nothing has reached the person yet.
  */
 async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, round: number, onText: (d: string) => void): Promise<ChatResult> {
-  const { state, config } = input;
+  const { state } = input;
   let lastRefusal: Refusal | null = null;
   let lastError: unknown = null;
+  // A message counts once: the first attempt that is reserved, and never a fallback after it.
+  let counted = round > 0;
   for (const [i, call] of input.calls.entries()) {
+    const config = input.current(call);
+    if (!config) continue;
     const busy = state.budget.enter(config);
     if (busy) throw new TurnStopped(busy.message, busy);
     let reservation: Reservation | null = null;
     let streamed = '';
+    const maxOutputTokens = answerLimit(call.row.kind, call.model, request.maxOutputTokens);
     try {
-      const full: ChatRequest = { ...request, model: call.model, tools: call.capabilities.tools ? request.tools : undefined };
-      const reserved = state.budget.reserve({ config, memberId: input.memberId, kind: round === 0 ? 'chat' : 'chat-round', tier: i === 0 ? input.tier : 'fallback', call, request: full });
+      const full: ChatRequest = { ...request, model: call.model, tools: call.capabilities.tools ? request.tools : undefined, maxOutputTokens };
+      const reserved = state.budget.reserve({ config, memberId: input.memberId, memberDaily: input.memberDaily, kind: counted ? 'chat-round' : 'chat', tier: i === 0 ? input.tier : 'fallback', call, request: full });
       if (!reserved.ok) {
         lastRefusal = reserved;
         continue;
       }
       reservation = reserved.reservation;
+      counted = true;
       if (call.row.location === 'cloud') input.sentToCloud();
       const result = await state.providers.call(call, full, (d) => {
         streamed += d;
@@ -175,7 +208,9 @@ async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, 
       state.budget.settle(reservation, { ok: true, usage: result.usage, outputText: result.text, config });
       return result;
     } catch (err) {
-      if (reservation) state.budget.settle(reservation, { ok: false, usage: null, outputText: streamed, config });
+      // Stopped or timed out while the model was answering: it may have written far more than arrived here.
+      const cutOff = streamed !== '' || input.signal.aborted || (err instanceof ProviderError && (err.code === 'aborted' || err.code === 'timeout'));
+      if (reservation) state.budget.settle(reservation, { ok: false, usage: null, outputText: streamed, config, ...(cutOff ? { unheard: maxOutputTokens } : {}) });
       if (err instanceof ProviderError && err.code === 'aborted') throw err;
       if (input.signal.aborted) throw err;
       lastError = err;
@@ -186,7 +221,8 @@ async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, 
     }
   }
   if (lastError) throw lastError;
-  throw new TurnStopped(lastRefusal?.message ?? NO_MODEL_MESSAGE, lastRefusal);
+  // Neither refused nor tried: every model this reply could use has been switched off or changed.
+  throw new TurnStopped(lastRefusal?.message ?? SETTINGS_CHANGED, lastRefusal);
 }
 
 /** The agentic loop: call the model, run the tools it asks for, feed results back, repeat until it answers. */
@@ -284,6 +320,9 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   };
   if (refusal) return error(refusal);
   if (!state.toolLimiter.take(toolContext.memberId, name, state.now().getTime())) return error('That has been used a lot in the last hour. Try again later.');
+  // Noted before the tool runs, so a result and an error are both covered.
+  if (readsHousehold(name)) progress.drew.tools.add(name);
+  if (DIETARY_TOOLS.has(name)) dietarySharers(toolContext.app, state.ember).forEach((id) => progress.drew.diet.add(id));
   const ask = await mustConfirm(name, args, toolContext);
   input.ensureLive();
   if (ask) {
@@ -427,7 +466,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     if (!raw.writableEnded && !raw.destroyed) raw.end();
   };
 
-  const progress: TurnResult = { text: '', actions: [] };
+  const progress: TurnResult = { text: '', actions: [], drew: { tools: new Set(), diet: new Set() } };
   let conversationId: ID | null = null;
   let toolContext: ToolContext | null = null;
   const storeReply = (fallback: string, composed = false): ChatMessage => {
@@ -435,6 +474,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     const message = store.addMessage(conversationId as ID, 'assistant', text, progress.actions, composed);
     // A reply written with no household text in front of its author holds none when it is read back.
     if (!composed && !toolContext?.readHousehold) store.setBare(message.id);
+    if (!composed) store.setDrew(message.id, { tools: [...progress.drew.tools], diet: [...progress.drew.diet] });
     store.touchConversation(conversationId as ID, previewFrom(text));
     app.bus.publish('assistant');
     return message;
@@ -591,6 +631,23 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     toolContext.said = [body.message];
     // What the model is given that somebody else may have written: a reply made with household text, or the notes.
     toolContext.readHousehold = notes !== '' || sending.some((m) => m.role === 'assistant' && !m.bare);
+    const mayReplay = replayTest(app, state, toolContext);
+    // A new reply can repeat an earlier one, so it holds whatever the earlier ones sent with it did.
+    for (const m of sending) {
+      if (!m.drew || !mayReplay(m)) continue;
+      m.drew.tools.forEach((name) => progress.drew.tools.add(name));
+      m.drew.diet.forEach((id) => progress.drew.diet.add(id));
+    }
+    // An Anthropic provider without a key of its own uses the one in Settings → Integrations.
+    const integrationKey = apiKeyOf(app);
+    const current = (call: ModelCall): EmberConfig | null => {
+      const row = ember.provider(call.row.id);
+      if (!row || !row.enabled || row.apiKey !== call.row.apiKey || row.baseUrl !== call.row.baseUrl || row.location !== call.row.location) return null;
+      if (row.kind === 'anthropic' && !row.apiKey && apiKeyOf(app) !== integrationKey) return null;
+      const latest = ember.config();
+      if (row.location === 'cloud' && (!latest.privacy.allowCloud || ember.access(memberId)?.localOnly || ember.personal(memberId).localOnly)) return null;
+      return latest;
+    };
 
     await runTurn({
       app,
@@ -610,7 +667,9 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
         .join('\n\n'),
       conversationId: conversation.id,
       output,
-      messages: toNeutral(history, toolContext.policy!),
+      messages: toNeutral(history, toolContext.policy!, mayReplay),
+      current,
+      memberDaily: access.dailyMessages,
       sentToCloud: () => history.forEach((m) => m.role === 'user' && store.setCleared(m.id)),
       toolContext,
       signal: abort.signal,
@@ -618,6 +677,9 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       ensureLive: () => {
         if (abort.signal.aborted) throw new DOMException('Client went away', 'AbortError');
         ensureAudience();
+        // The tool switches and this person's groups as they are now: one taken away part-way through is refused from here on.
+        const latest = ember.config();
+        toolContext!.policy = toolContextFor(app, state, req, { ...who, config: latest, access: accessFor(ember, latest, memberId, who.role) }).policy;
       },
       progress,
     });

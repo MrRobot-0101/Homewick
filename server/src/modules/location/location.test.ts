@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildLocationSharing, EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
 import type { Services } from '../../core/types.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
-import { createLocationEngine } from './engine.js';
+import { LOOKUPS_PER_RUN, createLocationEngine } from './engine.js';
 import { estimateTravel, exitMarginM, geocodeCandidates, haversineM, matchPlaceByName, resolvePlace } from './geo.js';
 import { destinationKey, leaveKey, planLeaveNow, type LeaveMember, type ResolvedDestination } from './leave.js';
 
@@ -1310,5 +1310,104 @@ describe('moving between grown-up and child', () => {
     await setRole(blake.member.id, 'admin');
     expect((await prefs(blake.cookie)).sharing).toBe(true);
     expect(storedPositions()).toBe(1);
+  });
+});
+
+describe('a child is told the place, never the distance', () => {
+  it('says "Near Home" to a child and keeps the distance for grown-ups', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    await optIn(t.cookie, { shareWith: 'everyone' });
+    await report(t.cookie, north(800));
+    expect((await family(t.cookie)).body[0].label).toBe('Near Home (0.8 km)');
+    expect((await family(sam.cookie)).body[0]).toMatchObject({ label: 'Near Home', latitude: null, longitude: null });
+  });
+});
+
+describe('looking up where events are', () => {
+  const LOOK = new Date(T0.getTime() + hours(2)).toISOString();
+  const later = (n: number) => new Date(T0.getTime() + minutes(n));
+  type Status = 'ok' | 'no-match' | 'invalid' | 'timeout' | 'offline';
+  let asked: string[];
+  let answers: Record<string, Status>;
+
+  /** A place search that answers, or fails to, per query. */
+  function fakeSearch() {
+    const lookup = async (query: string) => {
+      asked.push(query);
+      const status = answers[query] ?? 'no-match';
+      const results = status === 'ok' ? [{ name: query, ...north(10_000) }] : [];
+      return { status, results, kind: null, message: '' };
+    };
+    t.app.services.geocode = { lookup, search: async (query) => (await lookup(query)).results };
+  }
+  const cached = () => (t.app.db.prepare('SELECT query, found, precise FROM location_geocode_cache ORDER BY query').all() as { query: string; found: number; precise: number }[]);
+
+  beforeEach(() => {
+    asked = [];
+    answers = {};
+    fakeSearch();
+  });
+
+  it('does not remember an outage as "not found"', async () => {
+    const engine = createLocationEngine(t.app);
+    answers['Hippodrome'] = 'offline';
+    expect(await engine.resolveDestination('Hippodrome', T0)).toBeNull();
+    expect(cached()).toEqual([]);
+    // Not asked again straight away, but soon.
+    await engine.resolveDestination('Hippodrome', later(1));
+    expect(asked).toEqual(['Hippodrome']);
+    answers['Hippodrome'] = 'ok';
+    expect(await engine.resolveDestination('Hippodrome', later(6))).toMatchObject({ precise: true });
+    expect(cached()).toEqual([{ query: 'hippodrome', found: 1, precise: 1 }]);
+  });
+
+  it('uses a town for now, and asks again, when the closer look-up got no answer', async () => {
+    const engine = createLocationEngine(t.app);
+    const text = 'Hippodrome, BS1 4UZ, Smalltown';
+    answers['BS1 4UZ'] = 'timeout';
+    answers['Smalltown'] = 'ok';
+    expect(await engine.resolveDestination(text, T0)).toMatchObject({ name: 'Smalltown', precise: false });
+    expect(cached()).toEqual([]);
+    answers['BS1 4UZ'] = 'ok';
+    expect(await engine.resolveDestination(text, later(6))).toMatchObject({ name: 'BS1 4UZ', precise: true });
+  });
+
+  it('looks a town-only answer up again after a day', async () => {
+    const engine = createLocationEngine(t.app);
+    answers['Smalltown'] = 'ok';
+    await engine.resolveDestination('The Old Barn, Smalltown', T0);
+    expect(cached()).toEqual([{ query: 'the old barn smalltown', found: 1, precise: 0 }]);
+    asked.length = 0;
+    await engine.resolveDestination('The Old Barn, Smalltown', later(23 * 60));
+    expect(asked).toEqual([]);
+    await engine.resolveDestination('The Old Barn, Smalltown', later(25 * 60));
+    expect(asked).not.toEqual([]);
+  });
+
+  it('looks up only a few new places each minute, the family’s own events first', async () => {
+    const engine = createLocationEngine(t.app);
+    const feed = Array.from({ length: 30 }, (_, i) => occurrence({ id: `feed${i}`, start: LOOK, location: `Feed venue ${i}`, source: 'feed' as EventOccurrence['source'] }));
+    const own = occurrence({ id: 'own', start: new Date(T0.getTime() + hours(2.5)).toISOString(), location: 'Our venue' });
+    t.app.services.events = { occurrences: () => [...feed, own] };
+    await optIn(t.cookie);
+    await report(t.cookie, HOME);
+
+    await engine.runLeaveNow(T0);
+    expect(asked).toHaveLength(LOOKUPS_PER_RUN);
+    expect(asked[0]).toBe('Our venue');
+    await engine.runLeaveNow(later(1));
+    expect(asked).toHaveLength(2 * LOOKUPS_PER_RUN);
+    expect(new Set(asked).size).toBe(2 * LOOKUPS_PER_RUN);
+  });
+
+  it('forgets out-of-date look-ups', async () => {
+    const engine = createLocationEngine(t.app);
+    answers['Found venue'] = 'ok';
+    await engine.resolveDestination('Found venue', T0);
+    await engine.resolveDestination('Nowhere at all', T0);
+    engine.pruneLookups(later(4 * 60));
+    expect(cached().map((r) => r.query)).toEqual(['found venue']);
+    engine.pruneLookups(later(91 * 24 * 60));
+    expect(cached()).toEqual([]);
   });
 });

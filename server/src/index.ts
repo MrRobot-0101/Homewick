@@ -1,12 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
+import { restrictNewFiles } from './core/file-access.js';
 import { RestoreStuck } from './core/restore-undo.js';
 import { UpgradeRefused } from './core/upgrade.js';
 
-// Files Homewick makes (the database, backups, photos, documents) are for its own user and group, not for every
-// account on the machine. HOMEWICK_UMASK overrides it (octal, for a set-up where something else must read them).
-const umask = Number.parseInt(process.env.HOMEWICK_UMASK ?? '027', 8);
-process.umask(Number.isInteger(umask) && umask >= 0 && umask <= 0o777 ? umask : 0o027);
+restrictNewFiles();
 
 let app: FastifyInstance;
 try {

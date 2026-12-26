@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addMonths, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { IsoDate, Renewal, RenewalHistoryEntry } from '@homewick/shared';
+import type { EnergyComparison, IsoDate, Renewal, RenewalHistoryEntry } from '@homewick/shared';
 import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
@@ -55,6 +55,14 @@ export function yearlyCost(r: Priced): number | null {
   if (r.price === null || r.repeatMonths === null) return null;
   if (r.pricePeriod === 'month') return r.price * 12;
   return r.repeatMonths > 12 ? (r.price * 12) / r.repeatMonths : r.price;
+}
+
+/**
+ * The tariff looks no worse, but there is nothing up to date to say so from: at most a price cap that is out of
+ * date or has not started.
+ */
+export function cannotTell(c: Pick<EnergyComparison, 'verdict' | 'references'>): boolean {
+  return c.verdict === 'stay' && c.references.every((r) => r.source === 'price-cap' && (r.stale || Boolean(r.startsOn)));
 }
 
 /** "today", "tomorrow", "in 23 days", "in about 3 months", "5 days ago". */

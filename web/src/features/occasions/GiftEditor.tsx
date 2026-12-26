@@ -21,6 +21,33 @@ export type GiftEditorTarget = {
 /** Choosing Christmas hides a grown-up's present from the children; they can still turn that off below. */
 export const hiddenAfterChoosing = (occasionId: string, hidden: boolean, isAdult: boolean): boolean => hidden || (isAdult && occasionId === 'christmas');
 
+/** What the sheet changed, compared with the present as it was when the sheet opened. */
+function changedSince(opened: GiftIdea, input: GiftIdeaInput): Partial<GiftIdeaInput> {
+  const before: GiftIdeaInput = {
+    recipient: opened.recipient,
+    name: opened.name.trim(),
+    price: opened.price,
+    shop: opened.shop.trim(),
+    link: opened.link.trim(),
+    occasionId: opened.occasionId,
+    buyerId: opened.buyerId,
+    status: opened.status,
+    notes: opened.notes.trim(),
+    hiddenFrom: opened.hiddenFrom,
+    hideFromChildren: opened.hideFromChildren,
+  };
+  const same = (key: keyof GiftIdeaInput) =>
+    key === 'recipient'
+      ? input.recipient.type === before.recipient.type && input.recipient.id === before.recipient.id
+      : key === 'hiddenFrom'
+        ? [...(input.hiddenFrom ?? [])].sort().join() === [...(before.hiddenFrom ?? [])].sort().join()
+        : input[key] === before[key];
+  const keys = (Object.keys(input) as (keyof GiftIdeaInput)[]).filter((key) => !same(key));
+  // Taking a bought present back a step says who is buying it too, so anyone who can see it may put a slip right.
+  if (input.status && input.status !== 'idea' && before.status && STATUS_ORDER.indexOf(input.status) < STATUS_ORDER.indexOf(before.status) && !keys.includes('buyerId')) keys.push('buyerId');
+  return Object.fromEntries(keys.map((key) => [key, input[key]]));
+}
+
 /** Add a gift idea or change one: what, for whom, how much, who is buying, and who must not see it. */
 export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onClose: () => void }) {
   const { me, isAdult } = useAuth();
@@ -98,8 +125,9 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
     };
     // "Bought" with nobody down as buying it: the server takes it to be whoever is saving.
     if (!buyerId && status !== 'idea' && (!editing || editing.status === 'idea')) delete input.buyerId;
+    // Only what was changed here is sent, so that what someone else has done meanwhile (“Bought it”, say) stays.
     save.mutate(
-      { id: editing?.id, input },
+      { id: editing?.id, input: editing ? changedSince(editing, input) : input },
       {
         onSuccess: () => {
           toast(editing ? 'Saved' : `Added for ${nameOf(recipient)}`, 'success');

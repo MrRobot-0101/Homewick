@@ -41,10 +41,10 @@ export function photoDay(iso: string | null): string | null {
 }
 
 /** "3 years ago" for the memories strip. */
-export function yearsAgoLabel(photo: Pick<Photo, 'takenAt' | 'createdAt'>, now = new Date()): string {
-  const d = parse(photo.takenAt) ?? parse(photo.createdAt);
+export function yearsAgoLabel(photo: Pick<Photo, 'takenAt' | 'createdAt' | 'memoryDate' | 'memoryYear'>, now = new Date()): string {
+  const d = parse(photo.memoryDate ?? null) ?? parse(photo.takenAt) ?? parse(photo.createdAt);
   if (!d) return 'A while ago';
-  const years = differenceInCalendarYears(now, d);
+  const years = photo.memoryYear === undefined ? differenceInCalendarYears(now, d) : now.getFullYear() - photo.memoryYear;
   if (years <= 0) return format(d, 'd MMMM');
   return years === 1 ? 'A year ago' : `${years} years ago`;
 }

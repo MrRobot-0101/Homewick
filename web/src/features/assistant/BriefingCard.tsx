@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, MessageCircle, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 import type { Briefing, BriefingKind } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, isRefusal } from '../../lib/api';
 import { Button, Card, IconButton, toastError, useHeadingTag } from '../../ui';
 import { Ember, type EmberMood } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
@@ -73,7 +73,7 @@ function BriefingPanel() {
   });
 
   const b = briefing.data;
-  if (!b || briefing.isError) return null;
+  if (!b || isRefusal(briefing.error)) return null;
 
   const mood: EmberMood = refresh.isPending ? 'thinking' : pleased ? 'happy' : 'idle';
   return (
@@ -204,7 +204,7 @@ function BriefingDisplay({ refetchInterval = 5 * 60_000 }: { refetchInterval?: C
   const stale = !b || now.getTime() - new Date(b.createdAt).getTime() > DISPLAY_MAX_AGE_MS;
   useWholeLines(card, text, stale || !b ? '' : `${b.id}:${b.text.length}`);
 
-  if (!b || briefing.isError || stale) return null;
+  if (!b || isRefusal(briefing.error) || stale) return null;
 
   return (
     <section className="ember-briefing-display" aria-label="Ember's briefing" ref={card}>
