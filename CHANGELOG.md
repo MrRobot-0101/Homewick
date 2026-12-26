@@ -2,6 +2,9 @@
 
 ## 0.9.17
 
+**This version brings everything in 0.9.16 below.** That one was not published by itself, so an update from 0.9.15 brings
+both at once. Please also read **Worth knowing before you update** under 0.9.16 in [the full list of changes](CHANGELOG.md).
+
 This update is about getting the small things right: dates, totals, half-finished changes and screens that did not keep up. Several hundred corrections, and no new areas to learn.
 
 **Worth knowing before you update**
