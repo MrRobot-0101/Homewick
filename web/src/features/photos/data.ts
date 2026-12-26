@@ -21,6 +21,21 @@ export function useRemoveRights() {
   };
 }
 
+/**
+ * Which photos may go from this album into a private one: those you added, or any of them in an album you made (an
+ * admin, once its maker has left). The server has the same rule.
+ */
+export function useHideRights() {
+  const { isAdult, isAdmin, me } = useAuth();
+  return (from: Pick<Album, 'private' | 'ownerless' | 'createdBy'>, photo: Pick<Photo, 'uploadedBy'>): boolean => {
+    if (!isAdult || !me) return false;
+    if (photo.uploadedBy === me.id) return true;
+    // A private album you can see is your own, unless its owner has left.
+    if (from.private) return !from.ownerless || isAdmin;
+    return from.createdBy ? from.createdBy === me.id : isAdmin;
+  };
+}
+
 export const keys = {
   all: ['albums'] as const,
   list: ['albums', 'list'] as const,

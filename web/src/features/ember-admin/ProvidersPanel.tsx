@@ -128,9 +128,9 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
       ...(rpm !== null ? { requestsPerMinute: rpm } : {}),
       ...(retries !== null ? { retries } : {}),
     };
-    const after = { onSuccess: onClose };
-    if (provider) m.update.mutate({ id: provider.id, input }, after);
-    else m.create.mutate(input, after);
+    // Cancelling the PIN leaves this open, with everything typed still there.
+    if (provider) m.update.mutate({ id: provider.id, input }, { onSuccess: (saved) => saved && onClose() });
+    else m.create.mutate(input, { onSuccess: onClose });
   }
 
   return (

@@ -229,7 +229,8 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <MemberChips label="Also hide from" value={hiddenFrom} onChange={setHiddenFrom} exclude={[me?.id, recipientMemberId, ...(hideFromChildren ? members.filter((m) => m.role === 'child').map((m) => m.id) : [])]} />
           </Group>
         </fieldset>
-        {editing && <Attachments ownerType="occasions.gift" ownerId={editing.id} readOnly={!canChange} childrenMayChange={!isAdult && editing.createdBy === me?.id} title="Receipt" labels={['Receipt', 'Order confirmation', 'Gift receipt']} compact />}
+        {/* A receipt shows the price: a child has the files of their own ideas only (the server holds to the same). */}
+        {editing && (isAdult || editing.createdBy === me?.id) && <Attachments ownerType="occasions.gift" ownerId={editing.id} childrenMayChange={!isAdult} title="Receipt" labels={['Receipt', 'Order confirmation', 'Gift receipt']} compact />}
         <FormError message={recipient ? error : null} />
       </form>
     </Modal>

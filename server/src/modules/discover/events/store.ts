@@ -102,6 +102,18 @@ export const eventMigrations: Migration[] = [
     id: 'discover-014-separate-performances',
     sql: `INSERT OR IGNORE INTO discover_prefs (scope, value) VALUES ('performances-split', '"pending"');`,
   },
+  {
+    // Venue positions looked up by postcode (postcodes.ts). No position: there is no such postcode.
+    id: 'discover-015-venue-postcodes',
+    sql: `
+      CREATE TABLE discover_postcodes (
+        postcode   TEXT PRIMARY KEY,
+        latitude   REAL,
+        longitude  REAL,
+        checked_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export interface EventRow {

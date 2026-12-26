@@ -886,7 +886,7 @@ describe('privacy: nothing about a present reaches the person it is for', () => 
     const list = `/api/attachments?ownerType=occasions.gift&ownerId=${gift.id}`;
 
     expect((await t.api('GET', list)).body).toHaveLength(1);
-    expect((await as(t, f.sam.cookie, 'GET', list)).status).toBe(404); // an adult's Christmas idea is hidden from the children
+    expect((await as(t, f.sam.cookie, 'GET', list)).status).toBe(404); // children have no files of an adult's present
     // For Jo the receipt, like the present, does not exist — the same answer as for an id nobody has used.
     const hidden = await as(t, f.jo.cookie, 'GET', list);
     expect(hidden.status).toBe(404);
@@ -1445,6 +1445,115 @@ describe('agenda and search', () => {
 /* ─────────────────────────── Fixes after the privacy review ─────────────────────────── */
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+describe('files on presents and a child', () => {
+  const inSearch = async (cookie: string) => (await as<{ hits: { title: string }[] }>(t, cookie, 'GET', '/api/search?q=photo')).body.hits.map((h) => h.title);
+  const inActivity = async (cookie: string) => (await as<{ entries: { module: string; summary: string }[] }>(t, cookie, 'GET', '/api/activity?limit=100')).body.entries.filter((e) => e.module === 'attachments');
+  const inBin = async (cookie: string) => (await as<{ title: string }[]>(t, cookie, 'GET', '/api/trash')).body.map((i) => i.title);
+  const firstId = (res: { json(): unknown }) => (res.json() as { id: string }[])[0].id;
+
+  it('are in no search, activity or Recently deleted unless the present is their own idea, lines written earlier included', async () => {
+    const f = await family(t);
+    const idea = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: member(f.jo.member.id), name: 'Scarf' })).body;
+    const fileId = firstId(await uploadFile(t.cookie, 'occasions.gift', idea.id));
+    // A line as an earlier version wrote it: nobody left out.
+    t.app.db.prepare("UPDATE platform_activity SET hidden_from = '[]', adult_only = 0, at = '2026-01-01T09:00:00.000Z' WHERE module = 'attachments'").run();
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect(await inSearch(f.sam.cookie)).toEqual([]);
+    expect(await inActivity(f.jo.cookie)).toHaveLength(1); // grown-ups' logs are as they were
+
+    expect((await t.api('DELETE', `/api/attachments/${fileId}`)).status).toBe(200);
+    t.app.db.prepare("UPDATE platform_trash SET hidden_from = '[]' WHERE record_type = 'attachments.file'").run();
+    t.app.db.prepare("UPDATE platform_activity SET hidden_from = '[]' WHERE module = 'attachments'").run();
+    expect(await inBin(f.sam.cookie)).toEqual([]);
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect(await inBin(t.cookie)).toEqual(['photo.png']);
+
+    // The present goes too: still nothing for the child, while it waits and once it has gone for good.
+    expect((await t.api('DELETE', `/api/occasions/gifts/${idea.id}`)).status).toBe(200);
+    expect(await inBin(f.sam.cookie)).toEqual([]);
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect(await inBin(t.cookie)).toContain('photo.png');
+    for (const item of (await t.api<{ id: string }[]>('GET', '/api/trash')).body) await t.api('DELETE', `/api/trash/${item.id}`);
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect((await inActivity(t.cookie)).length).toBeGreaterThan(0);
+  });
+
+  it('are all there on the child’s own idea, to see, find, delete and put back', async () => {
+    // One child and a present for someone outside the household: nobody it has to be kept from.
+    const sam = await join(t, { name: 'Sam', role: 'child' });
+    const gran = (await t.api<OccasionPerson>('POST', '/api/occasions/people', { name: 'Gran' })).body;
+    const mine = (await as<GiftIdea>(t, sam.cookie, 'POST', '/api/occasions/gifts', { recipient: person(gran.id), name: 'Drawing' })).body;
+    const fileId = firstId(await uploadFile(sam.cookie, 'occasions.gift', mine.id));
+    expect((await as(t, sam.cookie, 'GET', `/api/attachments/${fileId}/file`)).status).toBe(200);
+    expect(await inSearch(sam.cookie)).toEqual(['photo.png']);
+    expect(await inActivity(sam.cookie)).toHaveLength(1);
+
+    expect((await as(t, sam.cookie, 'DELETE', `/api/attachments/${fileId}`)).status).toBe(200);
+    expect(await inActivity(sam.cookie)).toHaveLength(2);
+    const [item] = (await as<{ id: string; title: string }[]>(t, sam.cookie, 'GET', '/api/trash')).body;
+    expect(item.title).toBe('photo.png');
+    expect((await as(t, sam.cookie, 'POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+    expect((await as(t, sam.cookie, 'GET', `/api/attachments/${fileId}`)).status).toBe(200);
+  });
+
+  it('are there for the child who added the idea, and not for another child, in a home with two', async () => {
+    const f = await family(t);
+    const mine = (await as<GiftIdea>(t, f.sam.cookie, 'POST', '/api/occasions/gifts', { recipient: person(f.gran.id), name: 'Drawing' })).body;
+    const fileId = firstId(await uploadFile(f.sam.cookie, 'occasions.gift', mine.id));
+    expect(await inSearch(f.sam.cookie)).toEqual(['photo.png']);
+    expect(await inActivity(f.sam.cookie)).toHaveLength(1);
+    expect((await as(t, f.sam.cookie, 'DELETE', `/api/attachments/${fileId}`)).status).toBe(200);
+    expect(await inActivity(f.sam.cookie)).toHaveLength(2);
+    expect(await inBin(f.kit.cookie)).toEqual([]);
+    const [item] = (await as<{ id: string; title: string }[]>(t, f.sam.cookie, 'GET', '/api/trash')).body;
+    expect(item.title).toBe('photo.png');
+    expect((await as(t, f.sam.cookie, 'POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
+    expect(await inActivity(f.sam.cookie)).toHaveLength(3);
+    expect(await inSearch(f.kit.cookie)).toEqual([]);
+    expect(await inActivity(f.kit.cookie)).toEqual([]);
+    expect(await inActivity(t.cookie)).toHaveLength(3);
+  });
+
+  it('keep their lines once removed for good as they were stored, and leave out those from before the update', async () => {
+    const f = await family(t);
+    const idea = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(f.gran.id), name: 'Scarf' })).body;
+    const wish = (await t.api<{ id: string }>('POST', '/api/occasions/bucket', { title: 'See the sea' })).body;
+    for (const [type, id] of [['occasions.gift', idea.id], ['occasions.bucket', wish.id]]) {
+      const fileId = firstId(await uploadFile(t.cookie, type, id));
+      expect((await t.api('DELETE', `/api/attachments/${fileId}`)).status).toBe(200);
+    }
+    for (const item of (await t.api<{ id: string }[]>('GET', '/api/trash')).body) expect((await t.api('DELETE', `/api/trash/${item.id}`)).status).toBe(200);
+    // The bucket-list photo's two lines; nothing about the receipt.
+    expect(await inActivity(f.sam.cookie)).toHaveLength(2);
+    expect(await inActivity(t.cookie)).toHaveLength(4);
+    t.app.db.prepare("UPDATE platform_activity SET at = '2026-01-01T09:00:00.000Z' WHERE module = 'attachments'").run();
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect(await inActivity(t.cookie)).toHaveLength(4);
+  });
+
+  it('do not slow a child’s activity log when it holds thousands of lines about them', async () => {
+    const f = await family(t);
+    const idea = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: person(f.gran.id), name: 'Scarf' })).body;
+    await uploadFile(t.cookie, 'occasions.gift', idea.id);
+    const db = t.app.db;
+    // Many presents, and many lines as an earlier version wrote them.
+    db.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+       INSERT INTO occasions_gifts (id, recipient_type, recipient_id, name, created_at, updated_at)
+       SELECT 'more-' || i, 'person', ?, 'Idea ' || i, '2026-01-01', '2026-01-01' FROM n`,
+    ).run(f.gran.id);
+    const columns = (db.prepare('PRAGMA table_info(platform_activity)').all() as { name: string }[]).map((c) => c.name);
+    const copied = columns.map((c) => (c === 'id' ? "'copy-' || n.i" : c === 'adult_only' ? '0' : c === 'hidden_from' || c === 'member_ids' ? "'[]'" : c));
+    db.exec(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000)
+       INSERT INTO platform_activity (${columns.join(', ')}) SELECT ${copied.join(', ')} FROM platform_activity, n WHERE module = 'attachments'`,
+    );
+    const started = performance.now();
+    expect(await inActivity(f.sam.cookie)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
 function uploadFile(cookie: string, ownerType: string, ownerId: string) {
   const boundary = '----occasions';
   const head = (name: string, value: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
@@ -1644,7 +1753,7 @@ describe('presents: fixes after review', () => {
     expect((await as(t, f.sam.cookie, 'PATCH', `/api/occasions/gifts/${gift.id}`, { status: 'bought' })).status).toBe(404);
   });
 
-  it('lets a child change files only on their own idea; grown-ups on anything they can see', async () => {
+  it('gives a child the files of their own ideas only; grown-ups those of anything they can see', async () => {
     const f = await family(t);
     const bday = `birthday-m-${f.jo.member.id}`;
     const alexs = (await t.api<GiftIdea>('POST', '/api/occasions/gifts', { recipient: member(f.jo.member.id), name: 'Scarf', occasionId: bday })).body;
@@ -1652,18 +1761,24 @@ describe('presents: fixes after review', () => {
     expect(up.statusCode).toBe(200);
     const fileId = (up.json() as { id: string }[])[0].id;
 
-    // Sam can see Alex's present and its receipt, but not change them.
-    expect((await as(t, f.sam.cookie, 'GET', `/api/attachments?ownerType=occasions.gift&ownerId=${alexs.id}`)).status).toBe(200);
-    expect((await as(t, f.sam.cookie, 'DELETE', `/api/attachments/${fileId}`)).status).toBe(403);
-    expect((await as(t, f.sam.cookie, 'PATCH', `/api/attachments/${fileId}`, { name: 'mine.png' })).status).toBe(403);
-    expect((await uploadFile(f.sam.cookie, 'occasions.gift', alexs.id)).statusCode).toBe(403);
+    // Sam can see Alex's present, but has no files of it.
+    expect((await as<GiftIdea[]>(t, f.sam.cookie, 'GET', '/api/occasions/gifts')).body.map((g) => g.id)).toContain(alexs.id);
+    expect((await as(t, f.sam.cookie, 'GET', `/api/attachments?ownerType=occasions.gift&ownerId=${alexs.id}`)).status).toBe(404);
+    expect((await as(t, f.sam.cookie, 'GET', '/api/attachments/counts?ownerType=occasions.gift')).body).toEqual({});
+    for (const url of [`/api/attachments/${fileId}`, `/api/attachments/${fileId}/file`, `/api/attachments/${fileId}/thumb`]) {
+      expect((await as(t, f.sam.cookie, 'GET', url)).status).toBe(404);
+    }
+    expect((await as(t, f.sam.cookie, 'DELETE', `/api/attachments/${fileId}`)).status).toBe(404);
+    expect((await as(t, f.sam.cookie, 'PATCH', `/api/attachments/${fileId}`, { name: 'mine.png' })).status).toBe(404);
+    expect((await uploadFile(f.sam.cookie, 'occasions.gift', alexs.id)).statusCode).toBe(404);
     expect((await t.api('GET', `/api/attachments?ownerType=occasions.gift&ownerId=${alexs.id}`)).body).toHaveLength(1);
 
     // Sam's own idea: Sam can, Kit cannot, Jo (an adult) can.
     const sams = (await as<GiftIdea>(t, f.sam.cookie, 'POST', '/api/occasions/gifts', { recipient: member(f.alex.member.id), name: 'Drawing' })).body;
     const samUp = await uploadFile(f.sam.cookie, 'occasions.gift', sams.id);
     expect(samUp.statusCode).toBe(200);
-    expect((await uploadFile(f.kit.cookie, 'occasions.gift', sams.id)).statusCode).toBe(403);
+    expect((await uploadFile(f.kit.cookie, 'occasions.gift', sams.id)).statusCode).toBe(404);
+    expect((await as(t, f.sam.cookie, 'GET', '/api/attachments/counts?ownerType=occasions.gift')).body).toEqual({ [sams.id]: 1 });
     expect((await uploadFile(f.jo.cookie, 'occasions.gift', sams.id)).statusCode).toBe(200);
     expect((await as(t, f.sam.cookie, 'DELETE', `/api/attachments/${(samUp.json() as { id: string }[])[0].id}`)).status).toBe(200);
 

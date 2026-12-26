@@ -349,6 +349,8 @@ export function registerPlanner(
       synced = true;
       catalogue.sync();
     }
+    // Whether or not the catalogue is on: positions with a time limit go when it is up.
+    deps.events.postcodes.forgetExpired();
     if (!cache.config || cache.config.mode === 'off') return;
     if (!started) {
       started = true;

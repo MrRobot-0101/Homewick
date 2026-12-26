@@ -93,7 +93,8 @@ with it on a phone you haven't approved.
 Young children can be part of the family without a device of their own.
 Under **People**, choose **Add person**, then **Child**, pick their avatar and colour
 and, if you like, enter their birthday (it then appears on the calendar every
-year). They will show up everywhere — on events, chores and the wall display
+year). A family admin sets or changes a child's birthday in **Settings →
+Family**; the child can see it but not change it. They will show up everywhere — on events, chores and the wall display
 — and can be chosen on the "Who's this?" screen of a shared tablet.
 
 ### Roles
@@ -264,6 +265,14 @@ You can always add photos from inside Homewick as well: **Photos** → open an
 album → add photos. That is the way to do it on iPhones and on computers,
 where the share sheet does not offer Homewick. Photos can be up to 40 MB each,
 50 at a time; JPEG, PNG, WebP, GIF and AVIF are accepted.
+
+To move a photo from a family album into a private one, you need to be the
+person who added it or who made the album it is in (an admin, if the album's
+maker has left).
+
+The activity log says when someone moves another person's photo from one
+family album to another, and when an album holding photos other people added is
+made private.
 
 ## Seeing Homewick events in Google Calendar
 

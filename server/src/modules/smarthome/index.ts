@@ -14,6 +14,7 @@ import type {
   SmartHomeView,
 } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
+import { isMaskedSecret } from '../../core/settings.js';
 import { badRequest, forbidden, httpError, notFound, parse } from '../../core/util.js';
 import { registerAccess } from './access.js';
 import { initialCycle, type CycleState } from './appliances.js';
@@ -22,6 +23,7 @@ import { bucketSamples } from './energy.js';
 import { createLog, whoOf, type Log } from './log.js';
 import { ENERGY_ROLES, POWER_DEFAULTS, ROLE_KINDS } from './discover.js';
 import { assertPublicHaAddress, haFetch } from './public-only.js';
+import { addressToUse, createAddressWarning, sameOrigin, whereIs } from './address.js';
 import { normaliseHaUrl, testHaConnection, type HaFailure } from './ha.js';
 import { createRuntime, HISTORY_KINDS, type Runtime } from './runtime.js';
 import { startSimulatedHouse } from './demo.js';
@@ -134,14 +136,6 @@ const applianceInput = z
 /** A change to an appliance. No defaults here: Zod 4 fills defaults in even for optional fields, which would reset them. */
 const appliancePatch = z.object(applianceFields).partial().strict();
 
-const sameOrigin = (a: string, b: string): boolean => {
-  try {
-    return new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
-};
-
 function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   const store = rt.store;
 
@@ -152,7 +146,12 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
       : FAILURE_WORDS[failure];
 
   // An admin sees the saved address even after disconnecting, so reconnecting only needs a token.
-  const statusFor = (req: FastifyRequest): SmartHomeStatus => rt.status(req.auth!);
+  const addressWarning = createAddressWarning(() => rt.publishNow());
+  const statusFor = async (req: FastifyRequest, waitForLookup = false): Promise<SmartHomeStatus> => {
+    const own = !app.config.cloud && !app.config.demo;
+    const warning = own && req.auth!.role === 'admin' && rt.configured() ? await addressWarning(store.address(), waitForLookup) : null;
+    return { ...rt.status(req.auth!), ...(warning ? { addressWarning: warning } : {}) };
+  };
 
   /**
    * Keep only people who are still in the family. Someone removed from the family must not
@@ -167,7 +166,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
 
   app.get('/api/smarthome', async (req): Promise<SmartHomeView> => {
     const view = buildView(rt, req.auth!);
-    view.status = statusFor(req);
+    view.status = await statusFor(req);
     return view;
   });
   app.get('/api/smarthome/status', async (req): Promise<SmartHomeStatus> => statusFor(req));
@@ -261,30 +260,59 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
 
   /* ───────────── Connection (admin) ───────────── */
 
+  // Home Assistant details typed into the household settings become the connection too (see `runtime.ts`),
+  // so the same rule about the address applies there.
+  app.addHook('preHandler', async (req) => {
+    if (app.config.cloud || app.config.demo || req.method !== 'PATCH' || req.routeOptions.url !== '/api/settings' || req.auth?.role !== 'admin') return;
+    const sent = (req.body as { integrations?: Record<string, unknown> } | null)?.integrations;
+    if (!sent || typeof sent !== 'object') return;
+    const before = app.settings.get().integrations;
+    const newToken = typeof sent.homeAssistantToken === 'string' && !isMaskedSecret(sent.homeAssistantToken) ? sent.homeAssistantToken : before.homeAssistantToken;
+    const typed = typeof sent.homeAssistantUrl === 'string' ? sent.homeAssistantUrl : before.homeAssistantUrl;
+    const url = normaliseHaUrl(typed, 'http');
+    if (!newToken || !url || (typed === before.homeAssistantUrl && newToken === before.homeAssistantToken)) return;
+    const use = await addressToUse(typed, url, store.address(), newToken === before.homeAssistantToken);
+    if (use !== url) sent.homeAssistantUrl = use;
+  });
+
   /** Work out which address and token a connect/test request means. The saved token is only reused for the same address. */
-  function resolveConnection(raw: unknown): { url: string; token: string } {
+  async function resolveConnection(raw: unknown): Promise<{ url: string; token: string; madeHttps: boolean }> {
     const body = parse(connectionInput, raw);
-    const url = normaliseHaUrl(body.url, app.config.cloud ? 'https' : 'http');
+    let url = normaliseHaUrl(body.url, app.config.cloud ? 'https' : 'http');
     if (!url) throw badRequest(`That does not look like an address. It should be something like ${app.config.cloud ? 'https://your-home.ui.nabu.casa' : 'http://homeassistant.local:8123'}`);
+    const typed = url;
     if (app.config.cloud) assertPublicHaAddress(url);
-    if (body.token) return { url, token: body.token };
+    else url = await addressToUse(body.url, url, store.address(), !body.token);
+    const madeHttps = url !== typed;
+    if (body.token) return { url, token: body.token, madeHttps };
     // The saved token only ever goes to the address it was saved with.
     const saved = store.token();
     if (!saved || !sameOrigin(url, store.address())) throw badRequest('Paste the long-lived access token as well');
-    return { url, token: saved };
+    return { url, token: saved, madeHttps };
+  }
+
+  /** As `failureWords`, saying which address was tried where that is not quite the one typed. */
+  async function testWords(failure: HaFailure, url: string, madeHttps: boolean): Promise<string> {
+    if (failure !== 'unreachable' || !madeHttps) return failureWords(failure);
+    // Only the saved https address is used for a home name typed without it.
+    const why =
+      (await whereIs(url)) === 'home'
+        ? 'If your Home Assistant now uses http, paste the access token again as well.'
+        : 'An address on the internet has to use https, like your Nabu Casa one.';
+    return `Homewick tried ${url} and could not reach it. ${why} Check it is right and that Home Assistant is running.`;
   }
 
   app.post('/api/smarthome/connection/test', { config: { admin: true } }, async (req): Promise<SmartHomeConnectionTest> => {
-    const { url, token } = resolveConnection(req.body);
+    const { url, token, madeHttps } = await resolveConnection(req.body);
     const result = await testHaConnection(url, token, haFetch(app, rt.seams));
-    if (!result.ok) return { ok: false, message: failureWords(result.failure), houseName: null, version: null };
+    if (!result.ok) return { ok: false, message: await testWords(result.failure, url, madeHttps), houseName: null, version: null };
     return { ok: true, message: result.config.locationName ? `Connected to “${result.config.locationName}”.` : 'Connected to Home Assistant.', houseName: result.config.locationName, version: result.config.version };
   });
 
   app.put('/api/smarthome/connection', { config: { admin: true } }, async (req): Promise<SmartHomeStatus> => {
-    const { url, token } = resolveConnection(req.body);
+    const { url, token, madeHttps } = await resolveConnection(req.body);
     const result = await testHaConnection(url, token, haFetch(app, rt.seams));
-    if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, failureWords(result.failure));
+    if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, await testWords(result.failure, url, madeHttps));
     // Home Assistant can take a while to answer: the caller must still be an admin when it is saved.
     app.homewickAuth.checkStillAllowed(req);
     // The address and the token are kept together in this module's own table; the household
@@ -303,7 +331,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     }
     app.bus.publish('settings');
     rt.publishNow();
-    return statusFor(req);
+    return statusFor(req, true);
   });
 
   /** Disconnect: forget the token and stop talking to Home Assistant. `?forget=1` also forgets the set-up, which takes the admin's PIN. */
@@ -341,7 +369,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
 
   app.get('/api/smarthome/setup', { config: { admin: true } }, async (req): Promise<SmartHomeSetup> => {
     const setup = buildSetup(rt, req.auth!);
-    setup.status = statusFor(req);
+    setup.status = await statusFor(req);
     return setup;
   });
 

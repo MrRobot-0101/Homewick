@@ -56,7 +56,7 @@ const STATUS_ONLY: SmartThingKind[] = ['lock', 'alarm', 'garage', 'door', 'windo
 const SCENE_ICONS = ['✨', '🎬', '🌅', '🌙', '🕯️', '🍽️', '🎉', '📖', '👋', '🏡', '💡', '🌱', '🎮', '☀️', '🛁', '▶️'];
 const ROOM_ICONS = ['🏠', '🛋️', '🍳', '🍽️', '🛏️', '🛁', '🚪', '💻', '🧺', '🚗', '🌳', '🧸', '📦', '🪴'];
 
-/** The same tidying the server does: http:// when missing (https:// on Homewick Cloud), and only the address itself (no page after it). */
+/** The address itself (no page after it), with `scheme` where none was typed. */
 function tidyAddress(text: string, scheme: 'http' | 'https'): string {
   const raw = text.trim();
   if (!raw) return '';
@@ -65,6 +65,26 @@ function tidyAddress(text: string, scheme: 'http' | 'https'): string {
   } catch {
     return raw;
   }
+}
+
+/**
+ * Whether what was typed is the saved address. Without http or https it may be either: a server of your own
+ * gives an address on the internet https. Homewick Cloud only uses https.
+ */
+function isSavedAddress(typed: string, saved: string, cloud: boolean): boolean {
+  if (tidyAddress(typed, cloud ? 'https' : 'http') === saved) return true;
+  return !/^[a-z][a-z0-9+.-]*:\/\//i.test(typed.trim()) && tidyAddress(typed, 'https') === saved;
+}
+
+/** The server's words about a saved address that needs attention (admins only). */
+function AddressWarning({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p className="sh-banner" role="status">
+      <CircleAlert size={18} aria-hidden />
+      <span>{text}</span>
+    </p>
+  );
 }
 
 /* ───────────── Step 1: connect ───────────── */
@@ -78,7 +98,7 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
   const disconnect = useDisconnect();
   const cloud = Boolean(useLicence().data?.cloud);
   // The saved token is only ever sent to the address it was saved with.
-  const sameAddress = status.configured && tidyAddress(url, cloud ? 'https' : 'http') === (status.address ?? '');
+  const sameAddress = status.configured && isSavedAddress(url, status.address ?? '', cloud);
   const canSubmit = url.trim() !== '' && (token.trim() !== '' || sameAddress);
   const input = () => ({ url: url.trim(), ...(token.trim() ? { token: token.trim() } : {}) });
   const fail = (err: unknown) => setResult({ ok: false, message: err instanceof ApiRequestError ? err.message : 'Something went wrong' });
@@ -104,6 +124,7 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
             <span>{status.connected ? `Connected${status.houseName ? ` to “${status.houseName}”` : ''}.` : (status.problem ?? 'Connecting…')}</span>
           </p>
         )}
+        <AddressWarning text={status.addressWarning} />
         <form
           className="sh-form"
           onSubmit={(e) => {
@@ -111,7 +132,9 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
             if (!canSubmit) return;
             setResult(null);
             connect.mutate(input(), {
-              onSuccess: () => {
+              onSuccess: (now) => {
+                // As the server saved it, which may not be quite as it was typed.
+                if (now.address) setUrl(now.address);
                 setToken('');
                 toast('Connected to Home Assistant', 'success');
                 onConnected();
@@ -786,6 +809,7 @@ export function Setup() {
         ))}
       </ol>
 
+      {step !== 1 && <AddressWarning text={setup.status.addressWarning} />}
       {step === 1 && <ConnectStep status={setup.status} onConnected={() => show(2)} />}
       {step === 2 && <ReviewStep setup={setup} />}
       {step === 3 && (

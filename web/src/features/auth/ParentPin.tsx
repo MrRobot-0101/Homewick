@@ -21,12 +21,15 @@ export interface ParentPinOptions {
 }
 
 interface Pending extends ParentPinOptions {
+  /** Tells one request's form from the next, so that each starts with the cursor in an empty box. */
+  id: number;
   run: (pin: string) => Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (err: unknown) => void;
 }
 
 let show: ((p: Pending) => void) | null = null;
+let asked = 0;
 
 /** With no answer for this long, the box can be closed again. */
 export const PIN_WAIT_MS = 20_000;
@@ -38,7 +41,7 @@ export function withParentPin<T>(opts: ParentPinOptions, run: (parentPin: string
       reject(new Error('The PIN prompt is not ready yet. Try again.'));
       return;
     }
-    show({ ...opts, run, resolve: resolve as (v: unknown) => void, reject });
+    show({ ...opts, id: ++asked, run, resolve: resolve as (v: unknown) => void, reject });
   });
 }
 
@@ -61,12 +64,18 @@ export function ParentPinHost() {
   const [slow, setSlow] = useState(false);
   /** The request the box on screen is for: an answer to any other one leaves the box alone. */
   const current = useRef<Pending | null>(null);
-  show = (p) => {
+  /** Requests made while the box was taken, asked one after another. */
+  const waiting = useRef<Pending[]>([]);
+  const open = (p: Pending | null) => {
     current.current = p;
     setPin('');
     setError(null);
     setBusy(false);
     setPending(p);
+  };
+  show = (p) => {
+    if (current.current) waiting.current.push(p);
+    else open(p);
   };
 
   useEffect(() => {
@@ -76,12 +85,7 @@ export function ParentPinHost() {
     return () => window.clearTimeout(timer);
   }, [busy]);
 
-  const done = () => {
-    current.current = null;
-    setPending(null);
-    setPin('');
-    setBusy(false);
-  };
+  const done = () => open(waiting.current.shift() ?? null);
 
   // Once sent, the change cannot be called back. The box stays until the answer comes, and if none does, closing it
   // says that the change may still happen.
@@ -117,7 +121,7 @@ export function ParentPinHost() {
 
   return (
     <Modal open={Boolean(pending)} onClose={close} title={pending?.title} size="sm">
-      <form className="h-form parent-pin" onSubmit={submit}>
+      <form key={pending?.id} className="h-form parent-pin" onSubmit={submit}>
         <p className="parent-pin__why">
           <ShieldCheck size={18} aria-hidden /> {pending?.body ?? 'Confirm it’s you.'}
         </p>

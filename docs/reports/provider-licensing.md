@@ -38,6 +38,13 @@ the whole application, an identifying User-Agent, no autocomplete, caching, no b
 one-a-second limit across every household only if they share an outbound address, so the Cloud proxy (`HOMEWICK_MAPS_PROXY`) should
 be reviewed if Cloud grows; a paid or self-run Nominatim would then be needed.
 
+## Postcodes.io venue postcodes (What's On)
+
+`postcodes-io` is also used to place the venues of Homewick Cloud catalogue listings (bulk lookup, Open Government Licence
+v3.0, credited above the Events list and on the event's page). Only venue postcodes are sent. Positions are kept without a
+time limit, at most 5,000. Northern Ireland postcodes come under `postcodes-io-ni`: looked up only where that is permitted,
+and deleted after 24 hours.
+
 ## Postcodes.io place names (town search)
 
 `postcodes-io-places` (api.postcodes.io/places, data from Ordnance Survey Open Names) is approved and on by default, on Homewick

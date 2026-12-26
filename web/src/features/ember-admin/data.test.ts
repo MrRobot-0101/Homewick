@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EmberConfig } from '@homewick/shared';
+import type { EmberConfig, EmberMemberAccess } from '@homewick/shared';
 
 const page = await vi.hoisted(async () => (await import('../../test/page')).standInPage());
 
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import * as apiModule from '../../lib/api';
 import { api } from '../../lib/api';
 import { until } from '../../test/page';
 import type { ParentPinOptions } from '../auth/ParentPin';
-import { configChanges, emberAdminKeys, saveEmberConfig, useSaveConfig } from './data';
+import { configChanges, emberAdminKeys, saveEmberConfig, useProviderMutations, useRules, useSaveConfig, useSetMemberAccess } from './data';
 
 const asked: ParentPinOptions[] = [];
 let typed: string | undefined;
@@ -40,6 +41,38 @@ describe('saving Ember’s settings', () => {
     await saveEmberConfig(config);
     expect(put).toHaveBeenLastCalledWith('/api/admin/ember/config', { ...config, parentPin: '739104' });
     expect(asked[0]).toMatchObject({ title: 'Keep chats for less time?', danger: true });
+  });
+});
+
+describe('changes that can protect children less', () => {
+  it('go through the PIN prompt: blocked words, categories, a child’s limits and the AI services', async () => {
+    let rules!: ReturnType<typeof useRules>;
+    let providers!: ReturnType<typeof useProviderMutations>;
+    let access!: ReturnType<typeof useSetMemberAccess>;
+    function Page() {
+      rules = useRules();
+      providers = useProviderMutations();
+      access = useSetMemberAccess();
+      return null;
+    }
+    const qc = new QueryClient();
+    qc.setQueryData(emberAdminKeys.state, { safety: { childRestricted: ['gambling'], householdRestricted: [] }, members: [] });
+    await act(async () => createRoot(page.container()).render(createElement(QueryClientProvider, { client: qc }, createElement(Page))));
+    const put = vi.spyOn(api, 'put').mockResolvedValue({});
+    const request = vi.spyOn(apiModule, 'apiRequest').mockResolvedValue({ ok: true });
+    typed = '739104';
+
+    await act(async () => void (await rules.remove.mutateAsync({ id: 'r1', text: 'marbles' })));
+    expect(request).toHaveBeenLastCalledWith('DELETE', '/api/admin/ember/rules/r1', { parentPin: '739104' });
+    await act(async () => void (await rules.safety.mutateAsync(() => ({ childRestricted: [] }))));
+    expect(put).toHaveBeenLastCalledWith('/api/admin/ember/safety', { childRestricted: [], parentPin: '739104' });
+    const member = { memberId: 'm1', name: 'Mia', role: 'child' } as EmberMemberAccess;
+    await act(async () => void (await access.mutateAsync({ member, change: () => ({ localOnly: false }) })));
+    expect(put).toHaveBeenLastCalledWith('/api/admin/ember/members/m1', { localOnly: false, parentPin: '739104' });
+    await act(async () => void (await providers.remove.mutateAsync('p1')));
+    expect(request).toHaveBeenLastCalledWith('DELETE', '/api/admin/ember/providers/p1', { parentPin: '739104' });
+    await saveEmberConfig({ safeguarding: { requireModerationForChildren: false } });
+    expect(asked.map((a) => a.title)).toEqual(['Stop blocking “marbles”?', 'Loosen a safeguard for children?', 'Give Mia more with Ember?', 'Loosen a safeguard for children?', 'Loosen a safeguard for children?']);
   });
 });
 

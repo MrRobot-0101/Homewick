@@ -47,8 +47,14 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
   const set = useSetMemberAccess();
   const child = member.role === 'child';
   const groups = [...new Set(state.tools.filter((t) => !child || t.children).map((t) => t.group))];
-  // Only what changed is sent. Only switching a child on asks for the PIN.
-  const save = (patch: EmberMemberAccessInput) => set.mutate({ member, change: () => patch });
+  // Only what changed is sent. Switching a child on, or giving them more, asks for the PIN.
+  const [cancelled, setCancelled] = useState(0);
+  // Each save answers for itself: a second one made while the first waits would otherwise take its place.
+  const save = (patch: EmberMemberAccessInput) =>
+    void set.mutateAsync({ member, change: () => patch }).then(
+      (saved) => saved || setCancelled((n) => n + 1),
+      () => undefined,
+    );
   /** Add or remove one area, on top of any change still being saved. */
   const setGroup = (g: EmberToolGroup, on: boolean) =>
     set.mutate({
@@ -84,7 +90,7 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
       />
       {member.enabled && (
         <Advanced label={`Limits for ${member.name}`}>
-          <NumberField label="AI messages a day" hint="Empty: household limit" nullable max={5000} value={member.dailyMessages} onChange={(v) => save({ dailyMessages: v })} />
+          <NumberField revert={cancelled} label="AI messages a day" hint="Empty: household limit" nullable max={5000} value={member.dailyMessages} onChange={(v) => save({ dailyMessages: v })} />
           <Switch checked={member.localOnly} onChange={(v) => save({ localOnly: v })} label="Only local AI" />
           <FormGroup label="What Ember can help with">
             <div className="emb-chips">
@@ -221,7 +227,7 @@ export function BlockedContentPanel({ state }: { state: EmberAdminState }) {
               <li key={r.id} className="emb-list__row">
                 <span className="emb-list__main">{r.text}</span>
                 <Pill tone={r.scope === 'children' ? 'accent' : 'neutral'}>{r.scope === 'children' ? 'Children' : 'Everyone'}</Pill>
-                <IconButton label={`Remove ${r.text}`} onClick={() => rules.remove.mutate(r.id)}>
+                <IconButton label={`Remove ${r.text}`} onClick={() => rules.remove.mutate({ id: r.id, text: r.text })}>
                   <Trash2 size={16} />
                 </IconButton>
               </li>

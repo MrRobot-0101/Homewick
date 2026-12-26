@@ -16,8 +16,8 @@
  *    events never reach Ember;
  *  - the provider's credit is shown wherever its events appear (web ProviderCredits).
  *
- * Privacy: nothing new leaves the household. The catalogue is asked for the same coarse areas (geohash-4 cells) as
- * before, from the same approximate home position; Discover only reads what is already cached here.
+ * Privacy: the catalogue is asked for the same coarse areas (geohash-4 cells) as for Plan my day, from the same
+ * approximate home position. The only other thing sent is the venues' postcodes, to place them (events/postcodes.ts).
  */
 import type { FastifyInstance } from 'fastify';
 import type { CatalogueEventsStatus, LocalEventStatus } from '@homewick/shared';
@@ -166,6 +166,20 @@ export function catalogueEvents(app: FastifyInstance, deps: CatalogueEventsDeps)
     return changed;
   }
 
+  /** Look up where the venues of listings without a position are (events/postcodes.ts). */
+  async function locate(): Promise<void> {
+    if (!on()) return;
+    const t = localDate(deps.events.tz());
+    const wanted = deps.events.store
+      .sourceIdsWithPrefix(CATALOGUE_SOURCE_PREFIX)
+      .filter((sid) => app.providers.sourceVisible(sid))
+      .flatMap((sid) => deps.events.store.linksForSource(sid))
+      .filter((l) => l.data.latitude === null && l.data.endDate >= t)
+      .sort((a, b) => a.data.startDate.localeCompare(b.data.startDate))
+      .map((l) => l.data.postcode);
+    if (await deps.events.postcodes.locate(wanted)) app.bus.publish('discover');
+  }
+
   let running: Promise<void> | null = null;
   /** Ask the catalogue (only areas that are due, unless `force`), then sync. One at a time. */
   function refresh(force = false): Promise<void> {
@@ -177,6 +191,8 @@ export function catalogueEvents(app: FastifyInstance, deps: CatalogueEventsDeps)
         app.log.warn({ err: (err as Error).message }, 'discover: catalogue refresh failed');
       } finally {
         sync();
+        // Not waited for: whoever asked for the check gets the listings now, and their distances when found.
+        if (!app.config.disableJobs) void locate().catch((err: unknown) => app.log.warn({ err: (err as Error).message }, 'discover: venue postcodes not looked up'));
       }
     })().finally(() => {
       running = null;

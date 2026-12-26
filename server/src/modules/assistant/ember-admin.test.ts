@@ -173,8 +173,8 @@ describe('Settings → Ember AI', () => {
     const log = (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body;
     expect(JSON.stringify(log).toLowerCase()).not.toMatch(/fortnite|f0rtn1te|energy drinks/);
 
-    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`)).status).toBe(200);
-    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`)).status).toBe(404);
+    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`, { parentPin: TEST_PIN })).status).toBe(404);
     expect((await t.api<EmberRuleTestResult>('POST', '/api/admin/ember/rules/test', { text: 'can I play fortnite', child: true })).body.outcome).toBe('allow');
   });
 
@@ -223,6 +223,138 @@ describe('Settings → Ember AI', () => {
     expect(u.warnings.some((w) => w.includes('daily limit'))).toBe(true);
     expect(u.warnings.some((w) => w.includes('no price'))).toBe(true);
     expect((await t.api('GET', '/api/admin/ember/usage?days=abc')).status).toBe(200);
+  });
+});
+
+describe('the PIN for protecting children less', () => {
+  type Refusal = { error?: string; message?: string };
+  const send = (method: 'PUT' | 'DELETE', url: string, payload?: object) => t.api<Refusal & Record<string, any>>(method, url, payload);
+  /** Refused without a PIN and with a wrong one, with nothing changed; accepted with the admin's own. */
+  async function asks(method: 'PUT' | 'DELETE', url: string, body: object = {}) {
+    const before = await state();
+    const without = await send(method, url, method === 'DELETE' && !Object.keys(body).length ? undefined : body);
+    expect([url, body, without.status, without.body.error]).toEqual([url, body, 403, 'parent_pin_required']);
+    expect(without.body.message).toContain('reload Homewick');
+    expect((await send(method, url, { ...body, parentPin: '000000' })).status).toBe(401);
+    expect(await state()).toEqual(before);
+    expect((await send(method, url, { ...body, parentPin: TEST_PIN })).status).toBe(200);
+  }
+  const free = async (method: 'PUT' | 'DELETE', url: string, body: object) => expect([url, body, (await send(method, url, body)).status]).toEqual([url, body, 200]);
+  const CONFIG = '/api/admin/ember/config';
+  const logged = async (summary: string) => (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body.filter((a) => a.summary.includes(summary)).length;
+
+  it('is asked to remove a blocked word, for everyone or for children', async () => {
+    for (const scope of ['household', 'children']) {
+      const rule = (await t.api<EmberRule>('POST', '/api/admin/ember/rules', { text: `marbles ${scope}`, scope })).body;
+      await asks('DELETE', `/api/admin/ember/rules/${rule.id}`);
+    }
+    expect((await state()).rules).toEqual([]);
+    expect(await logged('Removed a blocked word or phrase')).toBe(2);
+  });
+
+  it('is asked to lift a restriction from children, not to add one or move it between the lists', async () => {
+    const url = '/api/admin/ember/safety';
+    await free('PUT', url, { childRestricted: ['gambling', 'substances'] });
+    await free('PUT', url, { householdRestricted: ['gambling'] });
+    // Gambling is still restricted for children through the household's list.
+    await free('PUT', url, { childRestricted: ['substances'] });
+    await free('PUT', url, { childRestricted: ['gambling'], householdRestricted: ['substances'] });
+    await asks('PUT', url, { childRestricted: [] });
+    await asks('PUT', url, { householdRestricted: [] });
+    expect((await state()).safety).toEqual({ childRestricted: [], householdRestricted: [] });
+  });
+
+  it('is not asked to raise the daily allowance where there are no children', async () => {
+    await free('PUT', CONFIG, { limits: { memberDailyMessages: 10 } });
+    await free('PUT', CONFIG, { limits: { memberDailyMessages: 50 } });
+    expect((await state()).config).toMatchObject({ limits: { memberDailyMessages: 50 } });
+  });
+
+  it('is asked to raise the daily allowance or give children a tool back, and only then', async () => {
+    await t.addMember({ name: 'Mia', role: 'child' });
+    await free('PUT', CONFIG, { limits: { memberDailyMessages: 10 } });
+    await free('PUT', CONFIG, { tools: { disabled: ['get_lists', 'get_money'], money: true, smarthome: true } });
+    await free('PUT', CONFIG, { tools: { money: false, smarthome: false }, access: { adultsByDefault: false }, currency: 'EUR' });
+    // Children may not use get_money, so switching it back on changes nothing for them.
+    await free('PUT', CONFIG, { tools: { disabled: ['get_lists'] } });
+    await asks('PUT', CONFIG, { tools: { disabled: [] } });
+    await asks('PUT', CONFIG, { limits: { memberDailyMessages: 11 } });
+    expect((await state()).config).toMatchObject({ limits: { memberDailyMessages: 11 }, tools: { disabled: [] } });
+    expect((await state()).config).not.toHaveProperty('parentPin');
+    expect(await logged('Changed Ember settings: tools')).toBeGreaterThan(0);
+  });
+
+  it('is asked to weaken or switch off the content check', async () => {
+    const add = async (kind: string, extra: object) => (await t.api<EmberProvider>('POST', '/api/admin/ember/providers', { kind, ...extra })).body;
+    setOutboundTransport(async () => new Response('{}', { status: 200 }));
+    const one = await add('openai', { apiKey: 'sk-made-up-one-000000', label: 'One' });
+    const two = await add('openai', { apiKey: 'sk-made-up-two-000000', label: 'Two' });
+    const check = (safeguarding: object) => ({ safeguarding });
+    const on = { providerModeration: true, moderationProviderId: one.id };
+
+    await free('PUT', CONFIG, check(on));
+    await free('PUT', CONFIG, check({ requireModerationForChildren: true }));
+    await asks('PUT', CONFIG, check({ requireModerationForChildren: false }));
+    await asks('PUT', CONFIG, check({ moderationProviderId: two.id }));
+    await free('PUT', CONFIG, check({ moderationProviderId: two.id }));
+    await asks('PUT', CONFIG, check({ providerModeration: false }));
+    await free('PUT', CONFIG, check(on));
+    // Required for children: without a check their chats with AI stop, so switching it off is not weaker.
+    await free('PUT', CONFIG, check({ requireModerationForChildren: true }));
+    await free('PUT', CONFIG, check({ providerModeration: false }));
+    await asks('PUT', CONFIG, check({ requireModerationForChildren: false }));
+
+    // Switching the service off, or removing it, is the same change made another way.
+    await free('PUT', CONFIG, check(on));
+    // So is a new key for it. The same key, or one for a service that does no checking, is not.
+    await free('PUT', `/api/admin/ember/providers/${one.id}`, { apiKey: 'sk-made-up-one-000000' });
+    await asks('PUT', `/api/admin/ember/providers/${one.id}`, { apiKey: 'sk-made-up-one-111111' });
+    await free('PUT', `/api/admin/ember/providers/${two.id}`, { apiKey: 'sk-made-up-two-111111' });
+    await asks('PUT', `/api/admin/ember/providers/${one.id}`, { enabled: false });
+    await free('PUT', `/api/admin/ember/providers/${one.id}`, { enabled: true });
+    await free('PUT', `/api/admin/ember/providers/${two.id}`, { enabled: false });
+    await free('DELETE', `/api/admin/ember/providers/${two.id}`, {});
+    await asks('DELETE', `/api/admin/ember/providers/${one.id}`);
+  });
+
+  it('is asked to give a child more, not less', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const url = `/api/admin/ember/members/${mia.member.id}`;
+    await free('PUT', url, { enabled: true, parentPin: TEST_PIN });
+    // The household's limit is 40: a lower one of their own tightens, the same number changes nothing.
+    await free('PUT', url, { dailyMessages: 10 });
+    await free('PUT', url, { dailyMessages: 10, groups: ['lists'], localOnly: true });
+    await asks('PUT', url, { dailyMessages: 11 });
+    await asks('PUT', url, { dailyMessages: null });
+    await free('PUT', url, { dailyMessages: 40 });
+    await free('PUT', url, { dailyMessages: null });
+    await asks('PUT', url, { groups: ['lists', 'meals'] });
+    await asks('PUT', url, { groups: null });
+    await asks('PUT', url, { localOnly: false });
+    await free('PUT', url, { localOnly: true });
+    await free('PUT', url, { enabled: false });
+    expect((await state()).members.find((m) => m.memberId === mia.member.id)).toMatchObject({ localOnly: true, groups: null, dailyMessages: null });
+    expect(await logged('Changed limits on Ember for Mia')).toBeGreaterThan(0);
+
+    // A grown-up's limits are not a child's safeguard.
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    await free('PUT', `/api/admin/ember/members/${sam.member.id}`, { dailyMessages: 500, localOnly: true });
+    await free('PUT', `/api/admin/ember/members/${sam.member.id}`, { localOnly: false });
+  });
+
+  it('is asked to allow cloud AI again only where that reaches a child', async () => {
+    await free('PUT', CONFIG, { privacy: { allowCloud: false } });
+    await free('PUT', CONFIG, { privacy: { allowCloud: true } });
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    await free('PUT', `/api/admin/ember/members/${mia.member.id}`, { enabled: true, parentPin: TEST_PIN });
+    await free('PUT', CONFIG, { privacy: { allowCloud: false } });
+    await asks('PUT', CONFIG, { privacy: { allowCloud: true } });
+
+    // Mia's own local-only choice is hers to switch off again, so it is asked all the same.
+    await free('PUT', CONFIG, { privacy: { allowCloud: false } });
+    const own = await t.app.inject({ method: 'PUT', url: '/api/assistant/personal', headers: { cookie: mia.cookie }, payload: { localOnly: true } });
+    expect(own.statusCode).toBe(200);
+    await asks('PUT', CONFIG, { privacy: { allowCloud: true } });
   });
 });
 

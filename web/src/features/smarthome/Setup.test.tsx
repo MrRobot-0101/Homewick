@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import type { SmartAccess, SmartHomeSetup } from '@homewick/shared';
+import type { SmartAccess, SmartHomeSetup, SmartHomeStatus } from '@homewick/shared';
 
 /** Quick changes on the smart home set-up and access pages. */
 
@@ -22,9 +22,10 @@ vi.mock('../../ui', async (original) => ({
 
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PermissionsCard as AccessPermissions } from './Access';
-import { HistoryCard, PermissionsCard } from './Setup';
+import { ConnectStep, HistoryCard, PermissionsCard } from './Setup';
 import { setSessionOwner } from '../../lib/sessionOwner';
 import { useLightCommand, usePatchThing } from './api';
 
@@ -105,4 +106,44 @@ describe('a change that fails after someone else has signed in', () => {
       setSessionOwner(null);
     });
   }
+});
+
+describe('the warning about the saved address', () => {
+  const status = { configured: true, connected: true, houseName: null, problem: null, address: 'http://ha.example.org:8123' };
+  const html = (extra: object) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectStep status={{ ...status, ...extra } as unknown as SmartHomeStatus} onConnected={() => undefined} />
+      </QueryClientProvider>,
+    );
+
+  it('shows the server’s words on the connect step, and nothing when there are none', () => {
+    expect(html({ addressWarning: 'Use the https:// address instead.' })).toContain('Use the https:// address instead.');
+    expect(html({})).not.toContain('sh-banner');
+  });
+});
+
+describe('an address typed without http or https', () => {
+  type Input = { name?: string; value: string; placeholder?: string; onChange(e: { target: { value: string } }): void };
+  const input = (name: string) => page.allPropsOf<Input>('input').filter((p) => p.name === name).at(-1)!;
+  const type = (name: string, value: string) => act(async () => input(name).onChange({ target: { value } }));
+  const saved = { configured: true, connected: true, houseName: null, problem: null, address: 'https://ha.example.org' };
+
+  it('counts as the saved https one', async () => {
+    await render(<ConnectStep status={saved as unknown as SmartHomeStatus} onConnected={() => undefined} />);
+    await type('ha-address', 'ha.example.org');
+    expect(input('ha-token').placeholder).toContain('(saved)');
+    await type('ha-address', 'other.example.org');
+    expect(input('ha-token').placeholder).toBe('Paste the token here');
+  });
+
+  it('is shown as the server saved it once connected', async () => {
+    vi.stubGlobal('fetch', async () => Response.json(saved));
+    await render(<ConnectStep status={{ configured: false, connected: false } as unknown as SmartHomeStatus} onConnected={() => undefined} />);
+    await type('ha-address', 'ha.example.org');
+    await type('ha-token', 'made-up-token');
+    await act(async () => void page.propsOf<{ onSubmit(e: unknown): void }>('form').onSubmit({ preventDefault: () => undefined }));
+    await settle();
+    expect(input('ha-address').value).toBe('https://ha.example.org');
+  });
 });

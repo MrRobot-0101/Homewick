@@ -25,7 +25,14 @@ it.
 - [What is not in the data folder](#what-is-not-in-the-data-folder)
 
 **On Homewick Cloud** none of this is needed: Homewick Cloud backs your
-household up every night and keeps each backup for 7 days. Where Homewick
+household up every night and keeps each backup for up to 7 days. Where there is
+a backup allowance, older backups are removed sooner to stay within it. Admins
+are told when that starts, not each time, and again only after more than a week
+with none removed early. The newest backup from each of the last three days is never
+removed to make room: if a new one would not fit beside them, it is not made,
+and admins are told. Deleting photos you do not need, and then deleting them for
+good in **Recently deleted**, frees room as older backups go. The backup made
+before an update is made whatever the allowance. Where Homewick
 Cloud has switched it on, an admin can restore one from **Settings → Backups**
 (choose a backup, press **Restore**, confirm with your PIN); otherwise ask
 Homewick Cloud support. The household goes back to how it was then, Homewick

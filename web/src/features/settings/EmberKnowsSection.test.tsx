@@ -10,15 +10,18 @@ const saved = vi.hoisted(() => ({ taste: [] as any[], prefs: [] as any[] }));
 /** What the server has told the page, and what to call once a save is answered. */
 const server = vi.hoisted(() => ({ taste: {} as any, succeed: undefined as undefined | (() => void) }));
 
+/** What each tick box is called, as drawn. */
+const ticks = vi.hoisted(() => [] as unknown[]);
+
 vi.mock('../../ui', async () => {
   const { Children, cloneElement, isValidElement } = await import('react');
   return {
-    Field: (p: { label: string; error?: string; children: ReactNode }) =>
-      Children.map(p.children, (c) => (isValidElement(c) ? cloneElement(c, { field: p.label, error: p.error } as object) : c)),
+    Field: (p: { label: string; hint?: string; error?: string; children: ReactNode }) =>
+      Children.map(p.children, (c) => (isValidElement(c) ? cloneElement(c, { field: p.label, hint: p.hint, error: p.error } as object) : c)),
     TextInput: (p: { field: string }) => (drawn.set(p.field, p), null),
     Button: (p: { children: string }) => (drawn.set(p.children, p), null),
-    Checkbox: () => null,
-    Select: () => null,
+    Checkbox: (p: { label: unknown }) => (ticks.push(p.label), null),
+    Select: (p: { field: string }) => (drawn.set(p.field, p), null),
     Switch: () => null,
     LoadingBlock: () => null,
     confirmDialog: async () => false,
@@ -47,6 +50,7 @@ beforeEach(() => (first ??= server.taste));
 afterEach(() => {
   server.taste = first;
   drawn.clear();
+  ticks.length = 0;
   saved.taste.length = 0;
   saved.prefs.length = 0;
 });
@@ -69,6 +73,22 @@ describe('What Ember knows about me', () => {
     expect(drawn.get('Usual spend for an outing (£)')!.value).toBe('9.50');
     await press();
     expect(saved.taste.at(-1).explicit).toMatchObject({ foodLikes: ['pizza', 'pasta'], memberships: ['National Trust'], usualSpendMinor: 950, walkingKm: 2.5 });
+  });
+
+  it('marks the answers plans do not use yet, and only those', async () => {
+    await show();
+    const marked = [...drawn].filter(([, p]) => /not used in plans yet/i.test(p.hint ?? '')).map(([label]) => label);
+    expect(marked.sort()).toEqual(
+      ['Comfortable walking (km)', 'Energy', 'Food you love (commas)', 'Memberships, names only (commas)', 'Usual spend for an outing (£)', 'Weekly routines (commas)'],
+    );
+    expect(drawn.get('Energy')!.hint).toBe('Moderate and Active: not used in plans yet.');
+    // A tick box's mark is part of its own label.
+    const words = (node: any): string => (Array.isArray(node) ? node.map(words).join('') : typeof node === 'string' ? node : words(node?.props?.children ?? []));
+    const boxes = [...new Set(ticks.map(words))];
+    expect(boxes.filter((b) => b.endsWith(' Not used in plans yet')).map((b) => b.replace(' Not used in plans yet', ''))).toEqual(['seating', 'quiet space', 'accessible toilet', 'Often bring a dog']);
+    expect(boxes).toEqual(expect.arrayContaining(['step free', 'short walks', 'spring', 'winter']));
+    // All four seasons are unused: said once, for the group.
+    expect(page.allPropsOf<{ id?: string }>('p').some((p) => p.id === 'ek-seasons-unused')).toBe(true);
   });
 
   it('saves only what was changed here, and follows the server for the rest', async () => {

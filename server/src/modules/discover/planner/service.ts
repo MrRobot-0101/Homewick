@@ -28,7 +28,7 @@ import { partyFromIntent, readIntent, stripPrivate } from './intent.js';
 import { isMealPlace, TRANSPORT_LABEL, type PlannerPlace } from './model.js';
 import { isPrivateKind, modeEffects, MODES } from './modes.js';
 import { atHomeIdeas, DATE_IDEAS, fromLocalEvent, savedLeads } from './places.js';
-import { plannerStore, type FeedbackRow, type PlanRow } from './store.js';
+import { DEFAULT_SETTINGS, plannerStore, type FeedbackRow, type PlanRow } from './store.js';
 import { tasteService } from './taste.js';
 import { catalogueSourceId } from './catalogue-events.js';
 import { rankThings, type EventInput, type ThingsQuery, type ThingsResult } from './things.js';
@@ -1293,6 +1293,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
         const sids = e.sources.map((x) => x.sourceId);
         events.push({
           event: e,
+          // A journey limit is picked in the question, in the person's own taste, or as a household setting other than the starting one.
+          keepFar: e.distanceApprox && e.latitude === null && input.maxTravelMinutes === undefined && !profile?.maxTravelMinutes && s.defaultMaxTravelMinutes === DEFAULT_SETTINGS.defaultMaxTravelMinutes,
           ai: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAi(x)),
           picks: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAiPicks(x)),
           credits: e.credits ?? [],

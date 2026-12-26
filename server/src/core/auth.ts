@@ -300,6 +300,8 @@ const memberInput = z.object({
   pin: pinSchema.nullable().optional(),
 });
 
+const CHILD_BIRTHDAY = 'Ask a family admin to change your birthday';
+
 /**
  * A name as it reads on screen, for telling two apart: wide or styled forms of a letter, characters that show as
  * nothing, extra spaces and capitals do not count. Only for comparing: a name is saved as it was typed.
@@ -1611,6 +1613,7 @@ export function registerAuth(app: FastifyInstance): void {
         if (!body.member) throw badRequest('Tell us who is joining');
         // The admin chose the role when making the link; whatever the joining page sends is ignored.
         const role: Role = inviteRole(inv);
+        if (role === 'child' && body.member.birthday) throw forbidden(CHILD_BIRTHDAY);
         const pin = body.pin ?? body.member.pin ?? undefined;
         if (!pin && pinRequiredFor(app, role)) throw httpError(400, 'pin_needed', role === 'child' ? 'Choose a PIN' : 'Choose a PIN of 6 to 12 digits');
         member = createMember({ ...body.member, role, pin: pin ?? null }, 'adult');
@@ -1886,6 +1889,8 @@ export function registerAuth(app: FastifyInstance): void {
       nameIsFree(body.name, row.id);
     }
     if (body.role && body.role !== row.role) keepDemoPerson(row, 'role');
+    // A child's birthday is set by a family admin. Sending the one already saved is fine, so the rest of the form still saves.
+    if (self && row.role === 'child' && body.birthday !== undefined && body.birthday !== row.birthday) throw forbidden(CHILD_BIRTHDAY);
     const roleChange = Boolean(body.role && body.role !== row.role);
     if (roleChange) {
       if (!isAdmin) throw forbidden('Only an admin can change roles');

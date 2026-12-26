@@ -132,7 +132,13 @@ export function createActivity(app: FastifyInstance) {
      VALUES (@id, @at, @member_id, @via_display, @module, @action, @record_type, @record_id, @summary, @changes, @url, @admin_only, @adult_only, @hidden_from, @member_ids)`,
   );
 
+  /** An area's say, by record type, on whether a stored line may still be shown to this viewer. */
+  const screens = new Map<string, (viewer: Viewer, recordId: string | null, at: string) => boolean>();
+
   const service: NonNullable<PlatformServices['activity']> = {
+    screen(recordType, check) {
+      screens.set(recordType, check);
+    },
     record(entry) {
       try {
         const summary = typeof entry.summary === 'string' ? entry.summary.trim() : '';
@@ -234,6 +240,7 @@ export function createActivity(app: FastifyInstance) {
         cursor = r.seq;
         if (disabled.has(r.module)) continue;
         if (!canSee(visibilityOf(r), viewer, r.module)) continue;
+        if (screens.get(r.record_type)?.(viewer, r.record_id, r.at) === false) continue;
         out.push({ ...toEntry(r), seq: r.seq });
         if (out.length > limit) break;
       }

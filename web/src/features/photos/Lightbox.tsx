@@ -525,7 +525,7 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
         </div>
       </footer>
 
-      <AlbumPicker open={moving} onClose={() => setMoving(false)} title="Move photo to…" excludeId={album.id} onPick={moveTo} />
+      <AlbumPicker open={moving} onClose={() => setMoving(false)} title="Move photo to…" excludeId={album.id} from={{ album, photos: [photo] }} onPick={moveTo} />
     </div>,
     document.body,
   );

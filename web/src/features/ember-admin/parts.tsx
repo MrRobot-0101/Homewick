@@ -24,6 +24,7 @@ export function NumberField({
   step = 1,
   nullable,
   prefix,
+  revert = 0,
 }: {
   label: string;
   hint?: string;
@@ -34,9 +35,11 @@ export function NumberField({
   step?: number;
   nullable?: boolean;
   prefix?: string;
+  /** Changes when a save was cancelled: the box goes back to the saved number. */
+  revert?: number;
 }) {
   const [text, setText] = useState(value === null ? '' : String(value));
-  useEffect(() => setText(value === null ? '' : String(value)), [value]);
+  useEffect(() => setText(value === null ? '' : String(value)), [value, revert]);
   const commit = () => {
     const t = text.trim();
     if (t === '' && nullable) return onChange(null);

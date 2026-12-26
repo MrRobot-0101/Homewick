@@ -18,6 +18,7 @@ import { isVariant, PhotoStorage, RENDITION_EXT, RENDITION_MIME, sweepPhotoOrpha
  * Photos: family albums. Rules enforced here, whatever the app shows:
  *  - albums are the whole family's, except a private album, which only the grown-up who made it can see
  *    (every route, the slideshow, memories, search and every /media URL answer as if it did not exist);
+ *  - a photo is moved into a private album only by whoever added it, or whoever made the album it is in;
  *  - an original leaves without its location (GPS) unless its private album's owner chose to keep it;
  *    thumbnails and display copies never carry metadata (sharp writes none);
  *  - a deleted photo or album goes to Recently deleted with its files, which stay until it is purged;
@@ -83,6 +84,14 @@ export function canSeeAlbum(viewer: Viewer, a: Pick<AlbumRow, 'private' | 'priva
   if (!grownUp(viewer.role)) return false;
   if (a.private_to) return viewer.memberId === a.private_to;
   return viewer.role === 'admin';
+}
+/**
+ * Whose album it is, for hiding what is in it: the grown-up who made it, or whose private album it is now (an admin,
+ * once they have left).
+ */
+export function isAlbumOwner(viewer: Viewer, a: Pick<AlbumRow, 'private' | 'private_to' | 'created_by'>): boolean {
+  const owner = a.private === 1 ? a.private_to : a.created_by;
+  return grownUp(viewer.role) && (owner ? owner === viewer.memberId : viewer.role === 'admin');
 }
 /**
  * Deleting is for grown-ups, and for whoever uploaded the photo: a child can tidy up their own pictures but
@@ -449,8 +458,7 @@ const mod: HomewickModule = {
 
       // Privacy is the owner's choice alone: the grown-up who made the album (an admin, once they have left).
       const me = req.auth!.memberId;
-      const owner = album.private === 1 ? album.private_to : album.created_by;
-      const isOwner = grownUp(req.auth!.role) && (owner ? owner === me : req.auth!.role === 'admin');
+      const isOwner = isAlbumOwner(viewerOf(req), album);
       const willBePrivate = body.private ?? album.private === 1;
       if (body.private !== undefined && body.private !== (album.private === 1)) {
         if (!isOwner) throw forbidden(body.private ? 'Only the grown-up who made this album can make it private' : 'Only the owner of this album can share it with the family');
@@ -479,8 +487,15 @@ const mod: HomewickModule = {
         app.services.activity?.restrict?.({ module: 'photos', recordIds: [album.id, ...photos.map((p) => p.id)], url: `/photos/${album.id}` }, albumVisibility(after));
       }
       if (after.private !== album.private) {
-        // The line is for whoever can see the album afterwards: just its owner, or the whole family.
-        record(req, 'updated', ALBUM_RECORD, album.id, after, after.private ? `${who} made the album “${after.title}” private` : `${who} shared the album “${after.title}” with the family`, `/photos/${album.id}`);
+        const others = after.private === 1 && db.prepare('SELECT 1 FROM photos WHERE album_id = ? AND uploaded_by IS NOT ? LIMIT 1').get(album.id, me);
+        if (others) {
+          // It holds other people's photos, so the line is for those who could see it before. It gives the name they
+          // knew and is tied to neither the album nor a photo, so it is not narrowed with them later.
+          app.services.activity?.record({ module: 'photos', action: 'updated', recordType: ALBUM_RECORD, recordId: null, summary: `${who} made the album “${album.title}” private`, url: null, actor: req, ...albumVisibility(album) });
+        } else {
+          // The line is for whoever can see the album afterwards: just its owner, or the whole family.
+          record(req, 'updated', ALBUM_RECORD, album.id, after, after.private ? `${who} made the album “${after.title}” private` : `${who} shared the album “${after.title}” with the family`, `/photos/${album.id}`);
+        }
       } else if (after.title !== album.title) {
         record(req, 'updated', ALBUM_RECORD, album.id, after, `${who} renamed an album to “${after.title}”`, `/photos/${album.id}`);
       }
@@ -702,12 +717,22 @@ const mod: HomewickModule = {
       const moving = body.albumId !== undefined && body.albumId !== photo.album_id;
       /** The photo leaves a family album for a private one, where the family no longer sees it. */
       let hiding = false;
+      /** Someone else's photo goes from one family album to another: the name of the one it goes to. */
+      let movedTo: string | null = null;
       if (moving) {
         const target = albumRow(body.albumId!);
         if (!target || !canSeeAlbum(viewerOf(req), target)) throw badRequest("The album to move this photo to doesn't exist");
         // Moving a photo out of its album takes it away from there, so it follows the same rule as deleting.
         if (!canDeletePhoto(viewerOf(req), photo)) throw forbidden('You can move photos you added. Ask a grown-up to move this one');
+        // A private album takes it out of the others' sight, so that is for whoever added it or whose album it is in.
+        // Refused before anything is saved, so a caption or favourite sent with it is not saved either.
+        const added = !!req.auth!.memberId && photo.uploaded_by === req.auth!.memberId;
+        if (target.private === 1 && !added && !isAlbumOwner(viewerOf(req), source)) {
+          const maker = source.private === 1 ? source.private_to : source.created_by;
+          throw forbidden(`Only the person who added this photo, or ${maker ? 'who made the album' : 'an admin'}, can move it to a private album`);
+        }
         hiding = target.private === 1 && source.private !== 1;
+        if (!added && source.private !== 1 && target.private !== 1) movedTo = target.title;
       }
 
       const sets: string[] = [];
@@ -748,6 +773,7 @@ const mod: HomewickModule = {
       }
       // The line is for those who could see it before, and does not name the private album.
       if (hiding) record(req, 'updated', PHOTO_RECORD, photo.id, source, `${whoDid(app, req)} moved a photo from “${source.title}” into a private album`, `/photos/${source.id}`);
+      if (movedTo !== null) record(req, 'updated', PHOTO_RECORD, photo.id, source, `${whoDid(app, req)} moved a photo from “${source.title}” to “${movedTo}”`, `/photos/${source.id}`);
       app.bus.publish('albums');
       return toPhoto(photoRow(photo.id)!);
     });

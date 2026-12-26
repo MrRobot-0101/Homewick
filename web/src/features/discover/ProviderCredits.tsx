@@ -51,5 +51,32 @@ export function DataThistleCredit() {
   );
 }
 
+/** The credit the postcode data asks for, where distances are worked out from venue postcodes (the provider registry's words). */
+export function PostcodeCredit() {
+  return (
+    <span className="provider-credit">
+      Distances from venue postcodes:{' '}
+      <a href="https://www.ons.gov.uk/methodology/geography/licences" target="_blank" rel="noopener noreferrer">
+        Contains OS data © Crown copyright and database right; contains Royal Mail data © Royal Mail copyright and database right; source: Office for National Statistics, Open Government Licence v3.0
+      </a>
+    </span>
+  );
+}
+
+export function NorthernIrelandPostcodeCredit() {
+  return (
+    <span className="provider-credit">
+      Distances from venue postcodes:{' '}
+      <a href="https://www.finance-ni.gov.uk/land-property-services-lps" target="_blank" rel="noopener noreferrer">
+        Contains LPS Intellectual Property © Crown copyright and database right
+      </a>
+    </span>
+  );
+}
+
 /** Providers whose terms require a visual credit, by provider id. */
-export const PROVIDER_CREDITS: Record<string, () => JSX.Element> = { datathistle: DataThistleCredit };
+export const PROVIDER_CREDITS: Record<string, () => JSX.Element> = {
+  datathistle: DataThistleCredit,
+  'postcodes-io': PostcodeCredit,
+  'postcodes-io-ni': NorthernIrelandPostcodeCredit,
+};

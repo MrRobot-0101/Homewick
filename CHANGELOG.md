@@ -1,5 +1,55 @@
 # What's new in Homewick
 
+## 0.9.18
+
+This update gives parents a firmer say over what children can see and change, and takes more care of backups, private
+photos and your Home Assistant token. Nothing needs setting up afterwards.
+
+**Worth knowing before you update**
+
+- **Children see the files on a present, such as a receipt, only on ideas they added themselves.** A receipt shows the price.
+- **A child can no longer change their own birthday.** A family admin does it in Settings → Family.
+- **Making Ember less protective of children now asks for your PIN.** If a page left open from before says it needs your PIN but does not ask, reload it.
+- **Not everyone can move a photo into a private album.** That is for whoever added it or made the album it is in.
+- **Homewick Cloud: a backup can be refused.** Where there is a backup allowance, the newest backups from the last three days are no longer removed to make room. Homes that run Homewick themselves are not affected.
+- **If you run Homewick yourself and your Home Assistant address is out on the internet and starts with `http://`,** it keeps working, and admins are asked to change it to `https://`. Addresses on your home network are not affected.
+
+**Children**
+
+- A child can no longer open, download, count or search for the files on someone else's present, including in Recently deleted and the activity log. Children no longer see activity lines written before this update about files that have since been deleted for good.
+- A child's own profile shows their birthday, with "Ask a family admin to change your birthday." An invite link does not let a new child choose one either.
+
+**Ember**
+
+- Your PIN is now needed to remove a blocked word or phrase, take a restricted category away from children, weaken the content check for them (including by changing or removing the moderation service, or giving it a new key), raise the daily message
+  allowance where there are children, give children a tool back, or give a child more messages, more areas or cloud AI again. Tightening needs no PIN.
+- In "What Ember knows about me", answers that plans do not use yet are marked "Not used in plans yet". Nothing you have saved has changed.
+
+**Photos**
+
+- A photo can be moved from a family album into a private one only by the person who added it or who made that album (an admin, if the album's maker has left). The Move list offers private albums only when you can use them. Who can move photos between family albums is the same as before.
+- The activity log now says when someone moves another person's photo from one family album to another.
+- When an album holding photos other people added is made private, a line in the activity log tells those who could
+  see it who made it private.
+
+**Backups (Homewick Cloud only)**
+
+- With a backup allowance, the newest backup from each of the last three days is always kept. If a new one would not fit beside them, it is not made and admins are told. Admins are also told when older backups
+  start being removed before their 7 days are up: not each time, and again only after more than a week with none.
+- The backup made before an update, and the copy of what a restore replaces, work as before.
+
+**Smart home**
+
+- If you run Homewick yourself, connecting or changing to an `http://` address out on the internet is refused: use the `https://` one, for example your Nabu Casa address. Addresses on your home network work with `http://` as before, and an internet name typed without `http://` or `https://` is now tried with `https://`.
+- A saved `http://` address on the internet keeps working, and Smart home → Set-up tells admins how to change it.
+
+**What's On**
+
+- On Homewick Cloud, local listings now show roughly how far away each cinema and venue is (marked ≈), worked out
+  from its postcode. Only venue postcodes are sent for this, never yours.
+- A film now shows your nearest cinema first, and **Choose showing** lists the nearest cinemas first.
+- Ember's ideas follow the journey time set for your household.
+
 ## 0.9.17
 
 **This version brings everything in 0.9.16 below.** That one was not published by itself, so an update from 0.9.15 brings

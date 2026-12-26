@@ -97,9 +97,9 @@ on a provider its licence does not allow here is refused (HTTP 409).
 | MET Norway Locationforecast (weather, default) | NLOD 2.0 / CC BY 4.0 | Yes | Yes | Yes, honouring its `Expires` | Yes | "Weather data from MET Norway" |
 | Open-Meteo forecast, commercial API (optional) | Paid subscription; data CC BY 4.0 | With the operator's subscription | With the operator's subscription | Yes | Yes | "Weather data by Open-Meteo.com" |
 | Open-Meteo place search | Free endpoint non-commercial only | Only with the subscription | Yes (free endpoint) | 24 hours | Yes | GeoNames / Open-Meteo |
-| Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours | Yes | OS / Royal Mail / ONS notice |
+| Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours (searches); venue positions are kept, up to 5,000 | Yes | OS / Royal Mail / ONS notice |
 | Postcodes.io place names, Great Britain (OS Open Names) | Free open data from Ordnance Survey; licence wording to be confirmed ([report](reports/town-search-options.md)) | Yes | Yes | 24 hours | Yes | "Contains OS data © Crown copyright and database right" |
-| Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | — | No | — |
+| Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | Where licensed, venue positions are deleted after 24 hours | No | — |
 | GOV.UK bank holidays | OGL v3.0 | Yes | Yes | Yes | Yes | GOV.UK, OGL |
 | Skiddle Events API | **Withdrawn** | No | No | — | — | — |
 | Skiddle affiliate XML feeds | Affiliate agreement | With the agreement | With the agreement | 24 hours | No | "Event listings from Skiddle" |
@@ -144,8 +144,9 @@ OpenStreetMap places are off until an admin switches them on.
 ### On Homewick Cloud: regional catalogue events in Discover
 
 From 0.9.2, events in the Homewick Cloud **regional catalogue** (today from Data Thistle) appear in Discover's
-Events list as well as in Plan my day, as the source **Data Thistle** (`catalogue-datathistle`). Nothing new leaves
-the household: the server asks the catalogue about the same coarse areas as before (geohash-4 cells around the
+Events list as well as in Plan my day, as the source **Data Thistle** (`catalogue-datathistle`). Apart from venue
+postcodes (see **Where** below), nothing new leaves the household: the server asks
+the catalogue about the same coarse areas as before (geohash-4 cells around the
 approximate home, within the planner's travel reach), every 15 minutes for areas that are due (every 6 hours, or
 when the catalogue said to retry), and when someone opens the Events list. It does this whenever the catalogue is
 configured and the household has a home position, whether or not anyone uses Plan my day. Admins can force a
@@ -161,8 +162,12 @@ check with **Refresh now**.
   already added to the family calendar stays there.
 - **Credit:** Data Thistle's logo and its **Add or update an event** link appear above the list and on each Data
   Thistle event's page.
-- **Where:** the catalogue places Data Thistle events by area, not at the venue, so Discover shows the venue name
-  and town without a distance, and they don't appear under a "within N km" filter.
+- **Where:** the catalogue places Data Thistle events by area, not at the venue, so Homewick works out an
+  approximate distance (≈) from the venue's postcode through postcodes.io. Only venue postcodes are sent, after a
+  catalogue check, up to 100 at a time, and each postcode and its position is remembered. Northern Ireland
+  postcodes follow the same rule as postcode search. A film card leads with the nearest cinema, in both the
+  by-category and by-date views. Such a listing is left out for being too far only once a distance or journey limit
+  has been chosen. A listing whose distance is not known is still shown.
 - **Categories** come from the catalogue (cinema is its own category, films never anything else). Listings with
   none are sorted by the same name rules as the catalogue's (Story time → Family & kids, Knit and Natter →
   Workshops & classes, quizzes → Community).
@@ -1128,6 +1133,8 @@ control, if you want a tighter limit than Homewick's own choices.
 
 1. In Homewick, an admin opens **Smart home → Connect to Home Assistant**, enters
    the address and the token and presses **Test**. Homewick says what it found.
+   Use `http://` only for an address on your home network; from outside, use
+   `https://` (for example your Nabu Casa address).
 2. Choose which rooms, lights, heating, sensors and scenes the family sees.
    Nothing is shown until it is chosen.
 3. Optionally choose which family member each Home Assistant person is (for
@@ -1173,8 +1180,15 @@ sooner. Nothing about your home goes anywhere else. If the address is changed,
 the token is not sent to the new address until an admin enters it again. The
 last 48 hours of energy readings are kept in Homewick for the graphs.
 
-On a self-hosted server that address is usually on your home network, and that
-is allowed. On **Homewick Cloud** the server is not on your network, so Home
+On a self-hosted server that address is usually on your home network, where
+`http://` is fine. A name that leads to a home address counts as one, even if it
+leads to a public address too. A new address that is only out on the internet
+has to start with `https://`, so that your access token is protected (if you
+type it without either, Homewick uses `https://`). An internet `http://` address
+you connected before keeps working, and **Smart home → Set-up** tells admins how
+to change it. If your Home Assistant at home stops using `https://`, type its
+address and paste the access token again. On **Homewick Cloud** the server is
+not on your network, so Home
 Assistant has to be reachable from the internet at a public `https://` address
 (a private, `.local` or `http://` address is refused), and Homewick checks the
 address it connects to every time. If a saved Cloud address starts with `http`,

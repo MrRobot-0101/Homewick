@@ -1026,10 +1026,48 @@ describe('birthdays of the family', () => {
     await t.api('POST', '/api/members', { name: 'Ann', role: 'child', parentPin: TEST_PIN });
     expect(told()).toEqual([]);
 
-    const invite = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
     told();
-    await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Bo', birthday: '2016-01-02' }, replaceSession: true });
+    await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Bo', birthday: '1990-01-02' }, pin: TEST_PIN, replaceSession: true });
     expect(told()).toEqual(all);
+  });
+
+  const birthdayOf = async (id: string) => (await t.api<Member[]>('GET', '/api/members')).body.find((m) => m.id === id)!.birthday;
+  const refused = { status: 403, body: { message: 'Ask a family admin to change your birthday' } };
+
+  it('a child cannot set, change or clear their own; the rest of their profile still saves', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child', birthday: '2015-06-10' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const change = (who: typeof sam, body: object) => call(t.app, who.cookie, 'PATCH', `/api/members/${who.member.id}`, body);
+
+    expect(await change(sam, { birthday: '2014-06-10' })).toMatchObject(refused);
+    expect(await change(sam, { birthday: null })).toMatchObject(refused);
+    expect(await change(sam, { name: 'Sammy', birthday: '2014-06-10' })).toMatchObject(refused);
+    expect(await change(kit, { birthday: '2016-01-02' })).toMatchObject(refused);
+    expect(await birthdayOf(sam.member.id)).toBe('2015-06-10');
+    expect(await birthdayOf(kit.member.id)).toBeNull();
+
+    // A page that sends the whole form sends the saved birthday back with it.
+    expect(await change(sam, { name: 'Sammy', color: '#2F7F86', birthday: '2015-06-10' })).toMatchObject({ status: 200, body: { name: 'Sammy', birthday: '2015-06-10' } });
+    expect(await change(kit, { color: '#2F7F86', birthday: null })).toMatchObject({ status: 200, body: { birthday: null } });
+  });
+
+  it('parents change a child’s, and grown-ups their own', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult', birthday: '1985-06-10' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    expect((await t.api('PATCH', `/api/members/${sam.member.id}`, { birthday: '2015-06-10' })).status).toBe(200);
+    expect((await call(t.app, jo.cookie, 'PATCH', `/api/members/${jo.member.id}`, { birthday: '1986-06-10' })).status).toBe(200);
+    expect((await call(t.app, jo.cookie, 'PATCH', `/api/members/${jo.member.id}`, { birthday: null })).status).toBe(200);
+    expect(await birthdayOf(sam.member.id)).toBe('2015-06-10');
+    expect(await birthdayOf(jo.member.id)).toBeNull();
+  });
+
+  it('a child joining with a link does not choose one, and the link is still good', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    const join = (member: object) => call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, member, replaceSession: true, pin: '4791' });
+    expect(await join({ name: 'Bo', birthday: '2016-01-02' })).toMatchObject(refused);
+    expect((await t.api<Member[]>('GET', '/api/members')).body).toHaveLength(1);
+    expect((await join({ name: 'Bo' })).status).toBe(200);
   });
 });
 

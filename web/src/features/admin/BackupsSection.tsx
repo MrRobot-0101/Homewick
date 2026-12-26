@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, CircleAlert, CircleCheck, CircleMinus, Copy, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
-import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput, HomeRestore } from '@homewick/shared';
+import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput, HomeRestore, ManagedBackups } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { Button, Checkbox, confirmDialog, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { withParentPin, withParentPinIfAsked, type ParentPinOptions } from '../auth/ParentPin';
@@ -173,7 +173,7 @@ export function BackupsSection() {
       </SettingsSection>
 
       <KeptList o={o} />
-      {m ? <ManagedSchedule keepDays={m.keepDays} time={o.settings.time} /> : <ScheduleSettings o={o} />}
+      {m ? <ManagedSchedule m={m} time={o.settings.time} /> : <ScheduleSettings o={o} />}
       <BackupProtection o={o} queryKey={KEY} />
     </>
   );
@@ -189,8 +189,8 @@ function KeptList({ o }: { o: BackupOverview }) {
         !m
           ? undefined
           : m.restoreAvailable
-            ? `Each is kept for ${m.keepDays} days.`
-            : `Each is kept for ${m.keepDays} days. Contact support to restore one.`
+            ? `Each is kept for ${keptFor(m)}.`
+            : `Each is kept for ${keptFor(m)}. Contact support to restore one.`
       }
     >
       <Panel>
@@ -425,13 +425,17 @@ function LastRestore({ r }: { r: BackupRestore }) {
   return null;
 }
 
+/** How long Homewick Cloud keeps a backup: with an allowance set, an older one may go to make room. */
+const keptFor = (m: Pick<ManagedBackups, 'keepDays' | 'quotaBytes'>): string => `${m.quotaBytes ? 'up to ' : ''}${m.keepDays} days`;
+
 /** Homewick Cloud runs the backups: nothing to choose. */
-function ManagedSchedule({ keepDays, time }: { keepDays: number; time: string }) {
+export function ManagedSchedule({ m, time }: { m: Pick<ManagedBackups, 'keepDays' | 'quotaBytes'>; time: string }) {
   return (
     <SettingsSection title="Daily backups">
       <Panel>
         <p className="adm-help">
-          Every night after {time}, kept for {keepDays} days.
+          Every night after {time}, kept for {keptFor(m)}.
+          {m.quotaBytes ? ' Older ones go sooner if the backup allowance is full. The newest from each of the last three days is always kept.' : ''}
         </p>
       </Panel>
     </SettingsSection>

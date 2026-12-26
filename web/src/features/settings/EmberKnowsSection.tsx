@@ -6,6 +6,7 @@ import { parseTypedNumber } from '../../lib/typedNumber';
 import { useProactiveSettings, useTaste, useTasteChange } from '../discover/plan/data';
 import '../discover/plan/plan.css';
 import { ErrorNote } from './components';
+import { NOT_USED_YET, UNUSED_ANSWERS } from './notUsedYet';
 
 const INTEREST_CHOICES = ['Wildlife', 'Walks', 'Beaches', 'Museums', 'History', 'Food', 'Markets', 'Making things', 'Theatre', 'Films', 'Swimming', 'Stargazing', 'Gardens', 'Sport'];
 const STRENGTH: Record<InferredTopic['strength'], string> = { light: 'A little', some: 'Some', strong: 'A lot' };
@@ -43,6 +44,22 @@ function readTyped(edits: Partial<TasteExplicit>, typed: Typed): { explicit: Par
   }
   return { explicit, errors };
 }
+
+const ENERGY = { easy: 'Easy-going', moderate: 'Moderate', active: 'Active' } as const;
+
+/** The line under a question whose answer plans do not read yet, after any example it already gives. */
+const unusedHint = (key: keyof TasteExplicit, example?: string): string | undefined =>
+  UNUSED_ANSWERS.fields.includes(key) ? [example, `${NOT_USED_YET}.`].filter(Boolean).join(' ') : example;
+
+/** A tick box's words, with the mark under them when that answer is not read yet. Both are read out as its name. */
+const tickLabel = (words: string, unused: boolean) =>
+  unused ? (
+    <>
+      {words} <small className="pln-unused">{NOT_USED_YET}</small>
+    </>
+  ) : (
+    words
+  );
 
 /** A quiet-hours time, saved once the box is left: saving each keystroke would store the times passed on the way. */
 function QuietTime({ label, saved, onSave }: { label: string; saved: string; onSave: (time: string) => Promise<unknown> }) {
@@ -202,9 +219,9 @@ export function EmberKnowsSection() {
           ))}
         </div>
         <div className="pln-form">
-          <Field label="Food you love (commas)"><TextInput value={words('foodLikes')} onChange={(e) => type('foodLikes', e.target.value)} /></Field>
+          <Field label="Food you love (commas)" hint={unusedHint('foodLikes')}><TextInput value={words('foodLikes')} onChange={(e) => type('foodLikes', e.target.value)} /></Field>
           <Field label="Food to avoid (commas)"><TextInput value={words('foodDislikes')} onChange={(e) => type('foodDislikes', e.target.value)} /></Field>
-          <Field label="Usual spend for an outing (£)" error={errors.usualSpendMinor}><TextInput inputMode="decimal" value={figure('usualSpendMinor', draft.usualSpendMinor === null ? null : draft.usualSpendMinor / 100)} onChange={(e) => type('usualSpendMinor', e.target.value)} /></Field>
+          <Field label="Usual spend for an outing (£)" hint={unusedHint('usualSpendMinor')} error={errors.usualSpendMinor}><TextInput inputMode="decimal" value={figure('usualSpendMinor', draft.usualSpendMinor === null ? null : draft.usualSpendMinor / 100)} onChange={(e) => type('usualSpendMinor', e.target.value)} /></Field>
           <Field label="Longest journey each way (minutes)" error={errors.maxTravelMinutes}><TextInput inputMode="numeric" value={figure('maxTravelMinutes', draft.maxTravelMinutes)} onChange={(e) => type('maxTravelMinutes', e.target.value)} /></Field>
           <Field label="Getting about">
             <Select value={draft.transport ?? ''} onChange={(e) => set({ transport: (e.target.value || null) as TasteExplicit['transport'] })}>
@@ -216,22 +233,26 @@ export function EmberKnowsSection() {
               <option value="">No preference</option><option value="avoid">Rather avoid</option><option value="dont-mind">Don’t mind</option>
             </Select>
           </Field>
-          <Field label="Energy">
+          <Field label="Energy" hint={`${UNUSED_ANSWERS.energy.map((e) => ENERGY[e]).join(' and ')}: ${NOT_USED_YET.toLowerCase()}.`}>
             <Select value={draft.energy ?? ''} onChange={(e) => set({ energy: (e.target.value || null) as TasteExplicit['energy'] })}>
-              <option value="">No preference</option><option value="easy">Easy-going</option><option value="moderate">Moderate</option><option value="active">Active</option>
+              <option value="">No preference</option>
+              {Object.entries(ENERGY).map(([value, words]) => <option key={value} value={value}>{words}</option>)}
             </Select>
           </Field>
-          <Field label="Comfortable walking (km)" error={errors.walkingKm}><TextInput inputMode="decimal" value={figure('walkingKm', draft.walkingKm)} onChange={(e) => type('walkingKm', e.target.value)} /></Field>
-          <Field label="Memberships, names only (commas)" hint="For example National Trust. Ember suggests checking them only when relevant."><TextInput value={words('memberships')} onChange={(e) => type('memberships', e.target.value)} /></Field>
-          <Field label="Weekly routines (commas)" hint="For example “swimming on Saturday mornings”."><TextInput value={words('routines')} onChange={(e) => type('routines', e.target.value)} /></Field>
+          <Field label="Comfortable walking (km)" hint={unusedHint('walkingKm')} error={errors.walkingKm}><TextInput inputMode="decimal" value={figure('walkingKm', draft.walkingKm)} onChange={(e) => type('walkingKm', e.target.value)} /></Field>
+          <Field label="Memberships, names only (commas)" hint={unusedHint('memberships', 'For example National Trust.')}><TextInput value={words('memberships')} onChange={(e) => type('memberships', e.target.value)} /></Field>
+          <Field label="Weekly routines (commas)" hint={unusedHint('routines', 'For example “swimming on Saturday mornings”.')}><TextInput value={words('routines')} onChange={(e) => type('routines', e.target.value)} /></Field>
         </div>
         <div className="pln-needs" role="group" aria-label="Access needs (optional)">
           {(['step-free', 'seating', 'quiet-space', 'accessible-toilet', 'short-walks'] as const).map((n) => (
-            <Checkbox key={n} checked={draft.accessNeeds.includes(n)} onChange={(v) => set({ accessNeeds: v ? [...draft.accessNeeds, n] : draft.accessNeeds.filter((x) => x !== n) })} label={n.replace('-', ' ')} />
+            <Checkbox key={n} checked={draft.accessNeeds.includes(n)} onChange={(v) => set({ accessNeeds: v ? [...draft.accessNeeds, n] : draft.accessNeeds.filter((x) => x !== n) })} label={tickLabel(n.replace('-', ' '), UNUSED_ANSWERS.accessNeeds.includes(n))} />
           ))}
-          <Checkbox checked={draft.pets === true} onChange={(v) => set({ pets: v })} label="Often bring a dog" />
+          <Checkbox checked={draft.pets === true} onChange={(v) => set({ pets: v })} label={tickLabel('Often bring a dog', UNUSED_ANSWERS.fields.includes('pets'))} />
         </div>
-        <div className="pln-needs" role="group" aria-label="Seasons you love">
+        <div className="pln-needs" role="group" aria-label="Seasons you love" aria-describedby={UNUSED_ANSWERS.fields.includes('seasonal') ? 'ek-seasons-unused' : undefined}>
+          {UNUSED_ANSWERS.fields.includes('seasonal') && (
+            <p className="pln-small pln-needs__note" id="ek-seasons-unused">Seasons you love: {NOT_USED_YET.toLowerCase()}.</p>
+          )}
           {(['spring', 'summer', 'autumn', 'winter'] as const).map((n) => (
             <Checkbox key={n} checked={draft.seasonal.includes(n)} onChange={(v) => set({ seasonal: v ? [...draft.seasonal, n] : draft.seasonal.filter((x) => x !== n) })} label={n} />
           ))}

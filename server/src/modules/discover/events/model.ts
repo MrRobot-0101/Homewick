@@ -65,11 +65,14 @@ export function inAreas(areas: string[], ...texts: (string | null | undefined)[]
 export function distanceFrom(
   home: { latitude: number; longitude: number } | null,
   at: { latitude: number | null; longitude: number | null; town?: string | null; address?: string | null },
+  /** The position of the venue's postcode, used (as approximate) when the listing gives none of its own. */
+  postcode: { latitude: number; longitude: number } | null = null,
 ): { km: number | null; approx: boolean } {
   if (!home) return { km: null, approx: false };
   if (typeof at.latitude === 'number' && typeof at.longitude === 'number' && Number.isFinite(at.latitude) && Number.isFinite(at.longitude)) {
     return { km: Math.round(haversineKm(home.latitude, home.longitude, at.latitude, at.longitude) * 10) / 10, approx: false };
   }
+  if (postcode) return { km: Math.round(haversineKm(home.latitude, home.longitude, postcode.latitude, postcode.longitude) * 10) / 10, approx: true };
   const town = findTown(at.town, at.address);
   if (!town) return { km: null, approx: false };
   return { km: Math.round(haversineKm(home.latitude, home.longitude, town.latitude, town.longitude) * 10) / 10, approx: true };
