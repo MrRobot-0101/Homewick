@@ -135,7 +135,9 @@ describe('the demo household stays usable for the next visitor', () => {
       ['PUT', '/api/admin/ember/safety'],
       ['POST', '/api/licence/import'],
       ['PATCH', '/api/discover/admin/sources/any'],
-      ['PUT', '/api/vehicles/dvla/key'],
+      ['PATCH', '/api/integrations/sources/deal-feeds'],
+      ['PATCH', '/api/integrations/lookups/maps'],
+      ['DELETE', '/api/integrations/saved-keys/dvla'],
       ['DELETE', '/api/vehicles/dvla/key'],
     ] as const) {
       const r = await call(method, url, { parentPin: TEST_PIN });

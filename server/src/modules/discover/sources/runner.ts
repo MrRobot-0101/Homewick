@@ -113,6 +113,9 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   const keyInSettings = (a: SourceAdapter): boolean => Boolean(a.needsKey && a.needsKey.setting in app.settings.get().integrations);
 
   const isEnabled = (a: SourceAdapter, row: SourceStateRow): boolean => row.enabled ?? a.enabledByDefault;
+  /** Switched on, and with the key or addresses it needs. */
+  const isReady = (a: SourceAdapter, row: SourceStateRow): boolean =>
+    isEnabled(a, row) && (!a.needsKey || Boolean(keyFor(a, row))) && (!a.configSpec?.required || row.config.length > 0);
   const intervalMinutes = (a: SourceAdapter): number => Math.max(SYNC_INTERVAL_MINUTES, a.minIntervalMinutes);
 
   function windowNow(now: Date): SourceContext['window'] {
@@ -124,22 +127,14 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   }
 
   function health(a: SourceAdapter, row: SourceStateRow, s: { ok: boolean; message: string | null }) {
-    const enabled = isEnabled(a, row);
-    const ready = enabled && (!a.needsKey || Boolean(keyFor(a, row))) && (!a.configSpec?.required || row.config.length > 0);
     app.services.health?.report(`discover-${a.id}`, {
       label: `Discover: ${a.label}`,
-      status: !enabled ? 'off' : !ready ? 'warning' : s.ok ? 'ok' : row.consecutiveFailures >= 3 ? 'error' : 'warning',
+      status: s.ok ? 'ok' : row.consecutiveFailures >= 3 ? 'error' : 'warning',
       ok: s.ok,
       message: s.message,
       verified: a.verified,
       detail: { itemsFound: row.itemsFound, callsToday: row.callsDay === today() ? row.callsToday : 0, failures: row.consecutiveFailures },
     });
-  }
-
-  function licenceHealth(a: SourceAdapter) {
-    const def = providerForSource(a.id);
-    const message = def ? `${def.label}: ${app.providers.stateMessage(def.id)}` : 'Not licensed for this server.';
-    app.services.health?.report(`discover-${a.id}`, { label: `Discover: ${a.label}`, status: 'off', ok: false, message, verified: a.verified });
   }
 
   function makeFetch(a: SourceAdapter, counter: { calls: number }): SourceFetch {
@@ -188,18 +183,13 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     const row = state.get(a.id);
     // Licence first: a provider that is not active here makes no request at all, whatever its switch says.
     if (!app.providers.sourcePermitted(a.id)) {
-      licenceHealth(a);
       return { sourceId: a.id, ok: false, skipped: 'not-licensed' };
     }
     if (!isEnabled(a, row)) return { sourceId: a.id, ok: false, skipped: 'disabled' };
     const key = keyFor(a, row);
-    if (a.needsKey && !key) {
-      health(a, row, { ok: false, message: `Needs ${a.needsKey.label}. ${a.needsKey.help}` });
-      return { sourceId: a.id, ok: false, skipped: 'no-key' };
-    }
+    if (a.needsKey && !key) return { sourceId: a.id, ok: false, skipped: 'no-key' };
     if (a.configSpec?.required && !row.config.length) {
       removeUnlisted(a);
-      health(a, row, { ok: false, message: `Needs ${a.configSpec.label.toLowerCase()}` });
       return { sourceId: a.id, ok: false, skipped: 'no-key' };
     }
     if (running.has(a.id)) return { sourceId: a.id, ok: false, skipped: 'running' };
@@ -351,7 +341,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   function isDue(a: SourceAdapter, now: number): boolean {
     if (!app.providers.sourcePermitted(a.id)) return false;
     const row = state.get(a.id);
-    if (!isEnabled(a, row)) return false;
+    // Off, or never set up: nothing to ask, and nothing wrong.
+    if (!isReady(a, row)) return false;
     if (row.backoffUntil && new Date(row.backoffUntil).getTime() > now) return false;
     if (row.nextRunAt) return new Date(row.nextRunAt).getTime() <= now;
     if (!row.lastAttemptAt) return true;
@@ -372,6 +363,11 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     }
   };
 
+  // Listed only while it runs here: a source since removed, switched off or never set up says nothing.
+  for (const a of opts.adapters()) {
+    app.services.health?.applies?.(`discover-${a.id}`, () => app.moduleEnabled('discover') && !!providerForSource(a.id) && app.providers.sourcePermitted(a.id) && isReady(a, state.get(a.id)));
+  }
+
   return {
     state,
     setIngest(kind: DiscoverSourceKind, ingest: Ingest, storedCount?: (sourceId: string) => number) {
@@ -391,13 +387,6 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       const due = opts.adapters().filter((a) => isDue(a, now));
       const out: RunOutcome[] = [];
       for (const a of due) out.push(await runNext(a, trigger));
-      // Keep health honest for sources that are off or waiting for a key, even when nothing ran.
-      for (const a of opts.adapters()) {
-        const row = state.get(a.id);
-        if (!app.providers.sourcePermitted(a.id)) licenceHealth(a);
-        else if (!isEnabled(a, row)) health(a, row, { ok: false, message: 'Switched off' });
-        else if (a.needsKey && !keyFor(a, row)) health(a, row, { ok: false, message: `Needs ${a.needsKey.label}. ${a.needsKey.help}` });
-      }
       notifyAfter(out);
       return out;
     },
@@ -410,6 +399,18 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       return out;
     },
     isRunning: (id: string) => running.has(id),
+    /** Its own switch (whether or not it is set up). */
+    isOn(id: string): boolean {
+      const a = adapter(id);
+      return !!a && isEnabled(a, state.get(id));
+    },
+    /** Switched on, set up and allowed, but its last three tries or more did not work. */
+    failing(id: string): boolean {
+      const a = adapter(id);
+      if (!a || !app.providers.sourcePermitted(id)) return false;
+      const row = state.get(id);
+      return isReady(a, row) && row.consecutiveFailures >= 3;
+    },
     runningIds: () => [...running],
     adapter,
     keyInSettings,
@@ -417,8 +418,12 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       const a = adapter(id);
       if (!a) return;
       state.setEnabled(id, enabled === a.enabledByDefault ? null : enabled);
-      const row = state.get(id);
-      health(a, row, { ok: false, message: enabled ? 'Switched on; waiting for the next collection' : 'Switched off' });
+    },
+    /** An admin just added or switched something on: read it now, once, rather than at the next 6-hourly turn. */
+    readNow(id: string) {
+      state.readSoon(id);
+      const a = adapter(id);
+      if (a && !app.config.disableJobs) void runNext(a, 'manual').then((outcome) => notifyAfter([outcome]));
     },
     setKey(id: string, key: string) {
       state.setSecret(id, key.trim());
@@ -474,7 +479,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
         enabledByDefault: a.enabledByDefault,
         needsKey: Boolean(a.needsKey),
         keyLabel: a.needsKey?.label ?? null,
-        keyHelp: a.needsKey ? (keyInSettings(a) ? `${a.needsKey.help} (entered in Settings → Integrations)` : a.needsKey.help) : null,
+        keyHelp: a.needsKey ? (keyInSettings(a) ? `${a.needsKey.help} (set on the server)` : a.needsKey.help) : null,
         keyMask: key ? maskSecret(key) : '',
         configLabel: a.configSpec?.label ?? null,
         configHelp: a.configSpec?.help ?? null,

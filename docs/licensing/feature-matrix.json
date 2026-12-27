@@ -201,63 +201,80 @@
       "group": "Everyday",
       "label": "Today dashboard",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "dashboard-layouts",
       "group": "Everyday",
       "label": "Custom dashboard layouts",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "members",
       "group": "Everyday",
       "label": "Household members",
       "free": "Unlimited",
-      "plus": "Unlimited"
+      "plus": "Unlimited",
+      "cloud": "Unlimited"
     },
     {
       "id": "search",
       "group": "Everyday",
       "label": "Household search",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "offline",
       "group": "Everyday",
       "label": "Supported offline functionality",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "medicines",
       "group": "Everyday",
       "label": "Medicine tracking for the family, with reminders",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "calendars",
       "group": "Calendar",
       "label": "Shared and personal calendars",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "recurring-events",
       "group": "Calendar",
       "label": "Recurring events",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "ics",
       "group": "Calendar",
-      "label": "ICS imports and subscriptions",
+      "label": "Calendar file (ICS) import",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
+    },
+    {
+      "id": "calendar-links",
+      "group": "Calendar",
+      "label": "Subscribing to calendar links",
+      "free": true,
+      "plus": true,
+      "cloud": "Not available yet"
     },
     {
       "id": "google-sync",
@@ -265,6 +282,7 @@
       "label": "Google Calendar synchronisation",
       "free": false,
       "plus": true,
+      "cloud": "Planned",
       "feature": "calendar.googleSync"
     },
     {
@@ -272,56 +290,64 @@
       "group": "Lists and chores",
       "label": "Shopping lists",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "todo-lists",
       "group": "Lists and chores",
       "label": "To-do lists",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "chores",
       "group": "Lists and chores",
       "label": "Chores and recurring tasks",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "chore-rewards",
       "group": "Lists and chores",
       "label": "Chore rewards and leaderboard",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "recipes",
       "group": "Meals",
       "label": "Recipe library",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "meal-planning",
       "group": "Meals",
       "label": "Manual meal planning",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "dietary-checks",
       "group": "Meals",
       "label": "Dietary and allergy checks",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "plan-shopping",
       "group": "Meals",
       "label": "Shopping lists from meal plans",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "recipe-import",
@@ -329,6 +355,7 @@
       "label": "Website recipe importing",
       "free": false,
       "plus": true,
+      "cloud": "Not available yet",
       "feature": "meals.recipeImport"
     },
     {
@@ -337,6 +364,7 @@
       "label": "Advanced pantry management",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "meals.pantry"
     },
     {
@@ -345,6 +373,7 @@
       "label": "Fridge and freezer management",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "meals.pantry"
     },
     {
@@ -353,6 +382,7 @@
       "label": "Stock expiry tracking",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "meals.pantry"
     },
     {
@@ -361,6 +391,7 @@
       "label": "Defrost and use-it-up suggestions",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "meals.useItUp"
     },
     {
@@ -368,21 +399,24 @@
       "group": "Pets",
       "label": "Basic pet profiles",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "pet-care",
       "group": "Pets",
       "label": "Pet feeding and walking",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "pet-medication",
       "group": "Pets",
       "label": "Existing pet medication and safety information",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "pet-advanced",
@@ -390,6 +424,7 @@
       "label": "Advanced pet management and costs",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "pets.advanced"
     },
     {
@@ -397,35 +432,40 @@
       "group": "Photos",
       "label": "Photo albums",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "memories",
       "group": "Photos",
       "label": "Photo favourites and memories",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "weather",
       "group": "At home",
       "label": "Weather",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "bins-manual",
       "group": "At home",
       "label": "Manual bin collection schedules",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "bins-council",
       "group": "At home",
-      "label": "Automated council bin collection integration",
+      "label": "Council bin dates",
       "free": false,
-      "plus": true,
+      "plus": "Supported councils",
+      "cloud": "Supported councils",
       "feature": "bins.councilIntegration"
     },
     {
@@ -433,14 +473,25 @@
       "group": "At home",
       "label": "Basic renewal reminders",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "renewals-advanced",
       "group": "At home",
-      "label": "Advanced renewal and tariff management",
+      "label": "Advanced renewal management",
       "free": false,
       "plus": true,
+      "cloud": true,
+      "feature": "renewals.advanced"
+    },
+    {
+      "id": "energy-tariffs",
+      "group": "At home",
+      "label": "Energy tariff checks",
+      "free": false,
+      "plus": true,
+      "cloud": "Using prices you enter",
       "feature": "renewals.advanced"
     },
     {
@@ -448,28 +499,59 @@
       "group": "At home",
       "label": "Basic Discover suggestions",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "plan-my-day",
       "group": "At home",
       "label": "Plan my day (plans from places, your calendar and the weather)",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "discover-offers",
       "group": "At home",
       "label": "Member offers and memberships you add yourself",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "discover-local",
       "group": "At home",
-      "label": "Local events and deals, offer imports and price feeds",
+      "label": "Local events and places",
+      "free": false,
+      "plus": "With your own sources",
+      "cloud": "In supported areas",
+      "feature": "discover.localIntegrations"
+    },
+    {
+      "id": "community-calendars",
+      "group": "At home",
+      "label": "Community calendars in Discover",
       "free": false,
       "plus": true,
+      "cloud": "Not available yet",
+      "feature": "discover.localIntegrations"
+    },
+    {
+      "id": "deal-feeds",
+      "group": "At home",
+      "label": "Your own deal (RSS) feeds",
+      "free": false,
+      "plus": true,
+      "cloud": "Self-hosted only",
+      "feature": "discover.localIntegrations"
+    },
+    {
+      "id": "offer-emails",
+      "group": "At home",
+      "label": "Offers pasted from an email",
+      "free": false,
+      "plus": true,
+      "cloud": true,
       "feature": "discover.localIntegrations"
     },
     {
@@ -478,6 +560,7 @@
       "label": "Home Assistant integration",
       "free": false,
       "plus": true,
+      "cloud": "Self-hosted only",
       "feature": "integrations.homeAssistant"
     },
     {
@@ -485,7 +568,8 @@
       "group": "At home",
       "label": "Family location sharing and saved places",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "location-reminders",
@@ -493,6 +577,7 @@
       "label": "Location-based reminders",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "location.reminders"
     },
     {
@@ -501,6 +586,7 @@
       "label": "Occasions and gift planning",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "occasions.manage"
     },
     {
@@ -509,6 +595,7 @@
       "label": "Date night planning",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "occasions.dateNights"
     },
     {
@@ -517,6 +604,7 @@
       "label": "Trips and holidays",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "trips.manage"
     },
     {
@@ -525,6 +613,7 @@
       "label": "Property management",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "house.property"
     },
     {
@@ -533,6 +622,7 @@
       "label": "Home inventory and project management",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "house.projects"
     },
     {
@@ -541,6 +631,7 @@
       "label": "Moving house",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "house.moving"
     },
     {
@@ -549,6 +640,7 @@
       "label": "Quote comparison",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "house.quotes"
     },
     {
@@ -557,14 +649,25 @@
       "label": "Advanced vehicle management",
       "free": false,
       "plus": true,
+      "cloud": true,
+      "feature": "vehicles.manage"
+    },
+    {
+      "id": "number-plates",
+      "group": "Home and money",
+      "label": "DVLA number-plate look-up",
+      "free": false,
+      "plus": "With your own key",
+      "cloud": "Not available yet",
       "feature": "vehicles.manage"
     },
     {
       "id": "ev-charging",
       "group": "Home and money",
-      "label": "EV charging integrations",
+      "label": "EV charging costs and times",
       "free": false,
       "plus": true,
+      "cloud": "Using prices you enter",
       "feature": "vehicles.evCharging"
     },
     {
@@ -573,6 +676,7 @@
       "label": "Household budgeting",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "money.budget"
     },
     {
@@ -581,6 +685,7 @@
       "label": "Financial forecasting",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "money.forecast"
     },
     {
@@ -589,6 +694,7 @@
       "label": "Wall displays",
       "free": "1",
       "plus": "Unlimited",
+      "cloud": "Unlimited",
       "feature": "displays.multiple"
     },
     {
@@ -597,6 +703,7 @@
       "label": "Scheduled wall display layouts",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "displays.scheduledLayouts"
     },
     {
@@ -604,35 +711,40 @@
       "group": "Wall displays",
       "label": "Seasonal wall display appearance",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "themes",
       "group": "Appearance",
       "label": "All six themes",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "appearance",
       "group": "Appearance",
       "label": "Light, dark and system appearance",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "ember-briefings",
       "group": "Ember",
       "label": "Basic Ember briefings",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "ember-builtin",
       "group": "Ember",
       "label": "Deterministic Ember functionality",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "ember-chat",
@@ -640,6 +752,7 @@
       "label": "Ember AI conversation",
       "free": false,
       "plus": true,
+      "cloud": "Monthly allowance",
       "feature": "ember.aiChat"
     },
     {
@@ -648,6 +761,7 @@
       "label": "Ember external AI providers",
       "free": false,
       "plus": true,
+      "cloud": "Managed for you",
       "feature": "ember.aiProviders"
     },
     {
@@ -656,6 +770,7 @@
       "label": "Ember local AI providers",
       "free": false,
       "plus": true,
+      "cloud": "Self-hosted only",
       "feature": "ember.aiProviders"
     },
     {
@@ -664,6 +779,7 @@
       "label": "Ember advanced AI tools",
       "free": false,
       "plus": true,
+      "cloud": true,
       "feature": "ember.advancedTools"
     },
     {
@@ -671,56 +787,64 @@
       "group": "Privacy and control",
       "label": "Notifications and essential reminders",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "roles",
       "group": "Privacy and control",
       "label": "Household roles and permissions",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "safeguarding",
       "group": "Privacy and control",
       "label": "Parental and safeguarding controls",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "emergency",
       "group": "Privacy and control",
       "label": "Emergency information",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "backups",
       "group": "Running Homewick",
       "label": "Backups and restoration",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "exports",
       "group": "Running Homewick",
       "label": "Data exports",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "security-updates",
       "group": "Running Homewick",
       "label": "Security updates",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     },
     {
       "id": "android-pwa",
       "group": "Running Homewick",
       "label": "Android and PWA access",
       "free": true,
-      "plus": true
+      "plus": true,
+      "cloud": true
     }
   ]
 }

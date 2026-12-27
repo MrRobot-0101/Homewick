@@ -60,7 +60,7 @@ interface CachedTile {
 }
 
 const busy = () => httpError(429, 'busy', 'Place search is busy, try again in a moment');
-const providerOff = (what: string) => new HttpError(503, 'provider-off', `${what} is switched off on this server.`, { code: 'provider-off' });
+const providerOff = (what: string) => new HttpError(503, 'provider-off', `${what} is switched off.`, { code: 'provider-off' });
 
 const signedInMember = (req: FastifyRequest): void => {
   if (!req.auth || req.auth.role === 'display') throw forbidden();
@@ -256,7 +256,7 @@ function registerPlaces(app: FastifyInstance): void {
       return send(demoTile(), 'image/png');
     }
     const source = tileSource();
-    if (!source) throw httpError(404, 'maps_off', 'Maps are switched off on this server.');
+    if (!source) throw httpError(404, 'maps_off', 'Maps are switched off.');
     if (z > source.maxZoom || x >= 2 ** z || y >= 2 ** z) throw httpError(400, 'validation', 'That is not a map tile.');
     if (!allowTile(clientOf(req))) throw httpError(429, 'rate_limited', 'Too many map tiles requested. Please wait a moment.');
     const key = `${source.template}|${z}/${x}/${y}`;

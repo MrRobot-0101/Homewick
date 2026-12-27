@@ -117,7 +117,7 @@ going under **Settings → Backups** (admins only).
   `BACKUP_ENABLED=0` for a new install. If you back up another way (the
   methods below, or a NAS), Homewick can't see those copies; the Backups page
   shows them as "not visible to Homewick" rather than pretending they are fine.
-- **Not included:** your `.env`, `compose.yaml` and `deploy/Caddyfile`.
+- **Not included:** your `.env` (with any keys you set there), `compose.yaml` and `deploy/Caddyfile`.
   Keep your own copy of those (see [the end of this page](#what-is-not-in-the-data-folder)).
 
 **Copy the backups somewhere else now and then** (see [Looking after the
@@ -377,8 +377,9 @@ The `attachments/` folder only appears once someone has attached a file to
 something. If it is there, it must be in every backup: the database remembers
 that a receipt exists, but the receipt itself is in that folder.
 
-The database also holds things that should stay private: any Ticketmaster,
-Anthropic or DVLA keys entered in Settings, your Google client secret and the
+The database also holds things that should stay private: the keys of any AI
+providers you added in Settings, any Ticketmaster, Anthropic, DVLA or Google keys
+saved in the app by an earlier version, the
 access to each connected Google account, the token Homewick uses to talk to
 Home Assistant, the secret part of your calendar link, the addresses of calendars
 you subscribe to,
@@ -624,13 +625,16 @@ some work, soonest first:
 - [ ] **Home Assistant.** In your Home Assistant profile, under **Security →
       Long-lived access tokens**, delete the one Homewick uses. Create another
       and put it in Homewick.
-- [ ] **Keys you entered in Settings**, if you use any: your AI provider
-      (Settings → Ember AI or Integrations), Ticketmaster (Integrations) and the
-      DVLA (Vehicles). Cancel the old key on the provider's website, then enter a new one.
-- [ ] **The Google client secret**, if you set up Google Calendar with your own.
-      In Google Cloud, under **Clients**, make a new secret. Enter it under
-      Settings → Integrations → **Google Calendar**, then delete the old one in
-      Google Cloud.
+- [ ] **Your AI provider's key**, if you added one under Settings → Ember AI.
+      Cancel the old key on the provider's website, then enter a new one there.
+- [ ] **Other keys saved in the app** by an earlier version. **Settings → Integrations →
+      Saved keys** lists them: Ticketmaster, Anthropic, DVLA and Google Calendar. Cancel
+      the old key on the provider's website, put a new one in `.env`
+      ([how](INTEGRATIONS.md#setting-up-on-your-own-server)), then remove the saved one.
+      For Google, make a new secret in Google Cloud under **Clients**, use it with the
+      same client ID, and delete the old secret there.
+- [ ] **Keys in `.env`** are not in Homewick's own backups. Change them too if you kept
+      a copy of `.env` with the lost backup.
 - [ ] **PINs.** Settings → Family: open each person and choose **Send a PIN reset
       link**, or set a child's PIN there. Change your own under Settings → Me. A
       PIN can be worked out from a backup, so if anyone uses the same number for
@@ -849,7 +853,8 @@ Moving Homewick is a backup on the old machine and a restore on the new one.
    Homewick" screen. With Docker, `docker compose up -d --build` followed by
    `docker compose stop homewick` leaves you with an empty, stopped install.
 2. **Copy your settings file.** Bring `.env` across from the old machine (and
-   `deploy/Caddyfile` if you use Caddy).
+   `deploy/Caddyfile` if you use Caddy). The backup does not hold it: without it, the
+   integrations whose keys are set there stop working.
 3. **Back up the old machine** using
    [the simple way](#the-simple-way-stop-copy-start), and **leave Homewick
    stopped there** so nobody adds anything to the old copy while you move.
@@ -884,8 +889,8 @@ the Docker and Node.js routes.
 A few things live outside it and are worth keeping a copy of, though none of
 them hold family data:
 
-- **`.env`** — your `PUBLIC_URL` and any keys you put there rather than in
-  Settings.
+- **`.env`** — your `PUBLIC_URL` and the keys for your optional integrations
+  (Google Calendar, Ticketmaster, DVLA, Anthropic). Keep the copy private.
 - **`deploy/Caddyfile`**, if you use Caddy. (Caddy's certificates live in its
   own Docker volumes and do not need backing up — Caddy fetches new ones.)
 - **Any changes you made to `compose.yaml`.**

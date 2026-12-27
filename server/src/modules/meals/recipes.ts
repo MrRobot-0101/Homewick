@@ -5,6 +5,7 @@
  * "Times cooked" needs no button-pressing: every planned meal whose day has passed counts,
  * plus any time someone tapped "We cooked this".
  */
+import { hostReaches } from '../../core/reach.js';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { FoodFlag, ID, IsoDate, Recipe, RecipeFlags, RecipeImportResult, RecipeIngredient, RecipeInput, RecipeSummary, ShopSection, StarterRecipe } from '@homewick/shared';
@@ -476,31 +477,8 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
 
   app.post('/api/meals/recipes/import', { config: { adult: true } }, async (req): Promise<RecipeImportResult> => {
     const body = parse(z.object({ url: z.string().trim().min(4, 'paste the address of the recipe page').max(1000) }), req.body);
-    // The one outside service here: say how it went on the admin's Integrations page (the site's name only, never the address).
-    const site = (() => {
-      try {
-        return new URL(/^https?:\/\//i.test(body.url) ? body.url : `https://${body.url}`).hostname;
-      } catch {
-        return null;
-      }
-    })();
-    try {
-      const result = await importRecipe(body.url, state.fetchPage ?? fetchPublicPage);
-      app.services.health?.report('recipe-import', { label: 'Recipe import', status: 'ok', ok: true, message: 'Read a recipe page', verified: false, detail: { site } });
-      return result;
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      // A page that is not a recipe is the person's link, not a fault; a page that could not be reached is worth a warning.
-      app.services.health?.report('recipe-import', {
-        label: 'Recipe import',
-        status: 'warning',
-        ok: false,
-        message: status && status < 500 ? 'The last recipe page could not be read' : 'The last recipe page could not be reached',
-        verified: false,
-        detail: { site },
-      });
-      throw err;
-    }
+    if (!hostReaches(app.config, 'recipe-sites')) throw badRequest('Recipes can’t be brought in from a website on this Homewick yet. You can write it in instead.');
+    return importRecipe(body.url, state.fetchPage ?? fetchPublicPage);
   });
 
   app.get('/api/meals/recipes/:id', async (req): Promise<Recipe> => {

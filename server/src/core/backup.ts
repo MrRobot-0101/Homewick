@@ -1075,6 +1075,17 @@ export const backupControl = (app: FastifyInstance): BackupControl => {
   return c;
 };
 
+/** On Homewick Cloud the household gets a plain message; the reason goes to the server's log. */
+const CLOUD_BACKUP_FAILED = 'The last backup didn’t finish. Homewick will try again tonight. If it happens again, contact Homewick support.';
+/** A full allowance is the household's to know about, and to do something about; any other reason is for the server's log. */
+const cloudReason = (message: string | null): string => {
+  if (!message) return CLOUD_BACKUP_FAILED;
+  if (NO_ROOM.startsWith(message)) return NO_ROOM;
+  return message.includes(OVER_ALLOWANCE) ? message : CLOUD_BACKUP_FAILED;
+};
+const OVER_ALLOWANCE = 'is larger than its backup allowance';
+const CLOUD_TEST_FAILED = 'The last check of a backup didn’t finish. Homewick will check again.';
+
 export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}): BackupControl {
   const dir = backupDirFor(app.config.dataDir, opts.dir);
   const cloud = !!app.config.cloud;
@@ -1271,7 +1282,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       // The nightly run has no route to announce it; this lets a "didn't work" notice end now, not at the five-minute check.
       app.bus.publish('settings');
     } else {
-      alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`, 'nightly');
+      alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", cloud ? cloudReason(message) : `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`, 'nightly');
     }
     return toRun(q.runById.get(id) as RunRow, state === 'verified', false);
   }
@@ -1299,7 +1310,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     }
     q.finishTest.run(result.ok ? 'passed' : 'failed', nowIso(), result.message, id);
     if (result.ok) app.bus.publish('settings');
-    else alertAdmins("A backup couldn't be restored", `${result.message} Open Settings → Backups.`, `restore-test-failed:${localDate(tz())}`, 'restore-test');
+    else {
+      app.log.warn({ backup: latest.name, reason: result.message }, 'restoration test failed');
+      alertAdmins("A backup couldn't be restored", cloud ? CLOUD_TEST_FAILED : `${result.message} Open Settings → Backups.`, `restore-test-failed:${localDate(tz())}`, 'restore-test');
+    }
     return toTest(q.lastTest.get() as TestRow);
   }
 
@@ -1434,7 +1448,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const need = await newBackupBytes();
     // Even with no other backup kept it would not fit: say so, and leave the backups there are.
     if (need > quota) {
-      throw new Error(`The household's data (${formatBytes(need)}) is larger than its backup allowance (${formatBytes(quota)}), so no backup was made. Contact Homewick Cloud support.`);
+      throw new Error(`The household's data (${formatBytes(need)}) ${OVER_ALLOWANCE} (${formatBytes(quota)}), so no backup was made. Contact Homewick Cloud support.`);
     }
     await shrinkTo(quota, need);
     sizeCache = null;
@@ -1525,7 +1539,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       healthMessage = "Homewick's own backups are switched off. It can't check backups made another way.";
     } else if (lastAttempt?.state === 'failed' && (!lastVerified || lastAttempt.startedAt > lastVerified.startedAt)) {
       health = 'error';
-      healthMessage = `The last backup didn't work: ${lastAttempt.message ?? 'no reason given'}`;
+      healthMessage = cloud ? cloudReason(lastAttempt.message) : `The last backup didn't work: ${lastAttempt.message ?? 'no reason given'}`;
     } else if (!lastVerified) {
       health = 'error';
       healthMessage = s.enabled ? `No verified backup yet. The first one runs after ${s.time} tonight, or start one now.` : 'No verified backup.';
@@ -1534,10 +1548,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       healthMessage = 'The newest verified backup is more than a day and a half old.';
     } else if (!lastPassedRow || hours(lastPassedRow.finished_at) > 8 * 24) {
       health = 'warning';
-      healthMessage = lastTestRow?.state === 'failed' ? `The last restoration test failed: ${lastTestRow.message}` : 'No restoration test has passed in the last week.';
+      healthMessage = lastTestRow?.state === 'failed' ? (cloud ? CLOUD_TEST_FAILED : `The last restoration test failed: ${lastTestRow.message}`) : 'No restoration test has passed in the last week.';
     } else if (lastTestRow?.state === 'failed') {
       health = 'warning';
-      healthMessage = `The last restoration test failed: ${lastTestRow.message}`;
+      healthMessage = cloud ? CLOUD_TEST_FAILED : `The last restoration test failed: ${lastTestRow.message}`;
     } else {
       health = 'ok';
       healthMessage = s.enabled ? 'Backed up and checked.' : "Backed up and checked, but nightly backups are switched off.";
@@ -1549,15 +1563,16 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     await fsp.mkdir(dir, { recursive: true }).catch(() => undefined);
     return {
       settings: s,
-      folder: dir,
-      sameDiskAsData: sameDisk(dir, app.config.dataDir),
-      freeBytes: freeBytes(dir),
+      // Where they are kept and how full that disk is: only on a server of your own.
+      folder: cloud ? '' : dir,
+      sameDiskAsData: cloud ? false : sameDisk(dir, app.config.dataDir),
+      freeBytes: cloud ? null : freeBytes(dir),
       health,
       healthMessage,
       lastVerified,
-      lastAttempt,
-      lastRestoreTest: lastTestRow ? toTest(lastTestRow) : null,
-      lastPassedRestoreTest: lastPassedRow ? toTest(lastPassedRow) : null,
+      lastAttempt: cloud && lastAttempt?.state === 'failed' ? { ...lastAttempt, message: cloudReason(lastAttempt.message) } : lastAttempt,
+      lastRestoreTest: lastTestRow ? { ...toTest(lastTestRow), ...(cloud ? { message: '' } : {}) } : null,
+      lastPassedRestoreTest: lastPassedRow ? { ...toTest(lastPassedRow), ...(cloud ? { message: '' } : {}) } : null,
       running: busy(),
       kept,
       totalBytes: await diskBytes(),

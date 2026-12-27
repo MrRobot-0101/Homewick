@@ -173,7 +173,7 @@ describe('the household settings document', () => {
   });
 
   it('keeps only the settings it knows', async () => {
-    const r = await t.api('PATCH', '/api/settings', { householdName: 'The Larkmoors', somethingElse: { big: 'x'.repeat(1000) }, display: { nightStart: '22:00', extra: true }, integrations: { dealFeeds: ['https://deals.example/feed.xml'], other: 'x' } });
+    const r = await t.api('PATCH', '/api/settings', { householdName: 'The Larkmoors', somethingElse: { big: 'x'.repeat(1000) }, display: { nightStart: '22:00', extra: true }, integrations: { dealFeeds: [], other: 'x' } });
     expect(r.status).toBe(200);
     expect(r.body.householdName).toBe('The Larkmoors');
     expect(r.body.somethingElse).toBeUndefined();

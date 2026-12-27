@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, HardDrive, Server, Smartphone } from 'lucide-react';
+import { BookOpen, ChevronRight, CircleCheck, HardDrive, Server, Smartphone } from 'lucide-react';
 import { PRODUCT, type BackupOverview } from '@homewick/shared';
 import pkg from '../../../package.json';
 import { api } from '../../lib/api';
+import { useSettings } from '../../lib/hooks';
 import { useAuth } from '../../lib/auth';
 import { homewickNative } from '../../native';
 import { confirmDialog, Logo } from '../../ui';
@@ -67,7 +68,7 @@ export function BackupsNote({ isAdmin }: { isAdmin: boolean }) {
   const nightly = isAdmin ? q.data?.settings.enabled : undefined;
   return (
     <p>
-      {nightly === undefined ? 'An admin looks after backups.' : nightly ? 'Backed up every night on the server.' : 'Nightly backups are switched off.'}
+      {nightly === undefined ? 'An admin looks after backups.' : nightly ? 'Backed up every night.' : 'Nightly backups are switched off.'}
       {isAdmin && <> See <Link to="/settings/backups">Backups</Link>.</>}
     </p>
   );
@@ -76,6 +77,7 @@ export function BackupsNote({ isAdmin }: { isAdmin: boolean }) {
 /** App name and version, a pointer to the phone install help, and how backups work. */
 export function AboutSection() {
   const { me, status, isAdmin } = useAuth();
+  const cloud = useSettings()?.integrationStatus?.providedByCloud ?? true;
   // Not tied to a realtime topic: this only asks "is the server answering?".
   const health = useQuery({ queryKey: ['settings', 'health'], queryFn: () => api.get<{ ok: boolean }>('/api/health'), retry: false, staleTime: 30_000 });
 
@@ -96,10 +98,10 @@ export function AboutSection() {
             <Pill tone="accent">Version {APP_VERSION}</Pill>
             {health.isSuccess && (
               <Pill tone="success" icon={<CircleCheck size={14} />}>
-                Server connected
+                Connected
               </Pill>
             )}
-            {health.isError && <Pill tone="danger">Can't reach the server</Pill>}
+            {health.isError && <Pill tone="danger">Can't reach Homewick</Pill>}
           </div>
         </div>
       </div>
@@ -145,15 +147,31 @@ export function AboutSection() {
         </Panel>
       </SettingsSection>
 
+      <SettingsSection title="Sources and acknowledgements">
+        <Panel flush>
+          <Link to="/settings/about/sources" className="set-linkrow">
+            <span className="set-linkrow__icon">
+              <BookOpen size={20} />
+            </span>
+            <span className="set-linkrow__text">
+              <strong>Whose information Homewick uses</strong>
+            </span>
+            <ChevronRight size={18} aria-hidden />
+          </Link>
+        </Panel>
+      </SettingsSection>
+
       <SettingsSection title="Backups">
         <Panel>
           <div className="set-prose">
             <BackupsNote isAdmin={isAdmin} />
           </div>
         </Panel>
-        <Notice tone="info" icon={<HardDrive size={18} />} title="For whoever runs the server">
-          Copy the backups to another disk now and then.
-        </Notice>
+        {isAdmin && !cloud && (
+          <Notice tone="info" icon={<HardDrive size={18} />} title="For whoever runs the server">
+            Copy the backups to another disk now and then.
+          </Notice>
+        )}
       </SettingsSection>
     </>
   );

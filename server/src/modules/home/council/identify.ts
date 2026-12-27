@@ -44,8 +44,8 @@ const MESSAGES: Record<CouncilIdentifyOutcome, string> = {
   several: 'More than one council in the list covers this area. Choose yours.',
   not_in_list: "That postcode is real, but its council isn't one Homewick can look up bin days for yet. You can still add your bins by hand.",
   not_found: "Homewick couldn't find that postcode. Check it, or choose your council from the list.",
-  disabled: 'Postcode search is switched off on this server. Choose your council from the list instead.',
-  northern_ireland: 'Postcodes beginning BT cannot be looked up on this server. Choose your council from the list instead.',
+  disabled: 'Postcode search is switched off. Choose your council from the list instead.',
+  northern_ireland: 'Homewick can’t look up postcodes beginning BT. Choose your council from the list instead.',
   unavailable: "Homewick couldn't reach the postcode search just now. Try again in a moment, or choose your council from the list.",
 };
 

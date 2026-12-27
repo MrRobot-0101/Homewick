@@ -54,6 +54,15 @@ export interface Config {
   trustProxy: string;
   /** Fallbacks for integration keys when not set in Settings. */
   ticketmasterApiKey: string;
+  /** This server's own Google "OAuth client" for Google Calendar (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET): both or neither. */
+  googleClientId: string;
+  googleClientSecret: string;
+  /** DVLA Vehicle Enquiry Service key (DVLA_API_KEY). */
+  dvlaApiKey: string;
+  /** Settings → Integrations → Server diagnostics, and the routes behind it (HOMEWICK_DIAGNOSTICS=1). Self-hosted only: never on Homewick Cloud or the public demo. */
+  diagnostics: boolean;
+  /** Homewick Cloud only (HOMEWICK_CLOUD_CONNECTIONS): the optional connections offered there. See core/reach.ts. */
+  cloudConnections: string[];
   anthropicApiKey: string;
   anthropicModel: string;
   /**
@@ -138,6 +147,13 @@ export function parseApprovals(raw: string | undefined): Record<string, string> 
 
 const listOf = (raw: string | undefined): string[] =>
   [...new Set((raw ?? '').split(/[\s,]+/).map((v) => v.trim()).filter(Boolean))];
+
+/** The Google client from the environment. Half a pair is no use to anyone, so it counts as neither. */
+export function googleClient(env: NodeJS.ProcessEnv): { googleClientId: string; googleClientSecret: string } {
+  const googleClientId = (env.GOOGLE_CLIENT_ID ?? '').trim();
+  const googleClientSecret = (env.GOOGLE_CLIENT_SECRET ?? '').trim();
+  return googleClientId && googleClientSecret ? { googleClientId, googleClientSecret } : { googleClientId: '', googleClientSecret: '' };
+}
 
 export function providerConfig(env: NodeJS.ProcessEnv, cloud: boolean): ProviderConfig {
   return {
@@ -226,8 +242,12 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     setupToken: envValue('HOMEWICK_SETUP_TOKEN', env) ?? '',
     setupCodeAuto: env.NODE_ENV !== 'test' && !env.VITEST && envValue('HOMEWICK_DEMO', env) !== '1',
     trustProxy: (envValue('HOMEWICK_TRUST_PROXY', env) ?? '').trim(),
-    ticketmasterApiKey: env.TICKETMASTER_API_KEY ?? '',
-    anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',
+    ticketmasterApiKey: (env.TICKETMASTER_API_KEY ?? '').trim(),
+    ...googleClient(env),
+    dvlaApiKey: (env.DVLA_API_KEY ?? '').trim(),
+    diagnostics: (env.HOMEWICK_DIAGNOSTICS ?? '').trim() === '1' && env.HOMEWICK_CLOUD !== '1' && envValue('HOMEWICK_DEMO', env) !== '1',
+    cloudConnections: env.HOMEWICK_CLOUD === '1' ? listOf(env.HOMEWICK_CLOUD_CONNECTIONS).map((v) => v.toLowerCase()) : [],
+    anthropicApiKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
     anthropicModel: env.ANTHROPIC_MODEL ?? '',
     councilBinsPython: (env.COUNCIL_BINS_PYTHON ?? '').trim(),
     councilBinsWebdriver: (env.COUNCIL_BINS_WEBDRIVER ?? '').trim(),

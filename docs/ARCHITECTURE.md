@@ -141,7 +141,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `DELETE /api/trash/:id` | adult | Removes it for good and runs the area's `purge` (files go then). |
 | `GET /api/search?q=` | signed-in members (not displays) | → `SearchResults { q, hits }`. Fans out to every enabled area's provider, applies each hit's `Visibility`, ranks exact title, then starts-with, then contains (newest first within a tier); at most 25 per area, 80 in all; `q` up to 100 characters. `core/platform/search.ts` |
 | `GET /api/platform/retention` · `PUT` | adult · admin | `PlatformRetention { activityDays, trashDays }` (defaults 365 and 30; limits 30–3650 and 1–365). |
-| `GET /api/admin/integrations` | admin | → `IntegrationHealth[]`: everything that has reported, plus configured-but-silent integrations (`unknown`) and those not set up (`off`). `core/health.ts` |
+| `GET /api/admin/integrations` | admin, with server diagnostics on (`404` otherwise) | → `IntegrationHealth[]`: the services in use here (`IN_USE` in `core/health.ts`) with what each last reported, or `unknown` when set up but not heard from. Anything not in use is left out. |
 | `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
 | `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview`. Turning `enabled` off, or keeping fewer copies, needs `parentPin` (`403 parent_pin_required` without it) and tells the other admins. |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
@@ -180,7 +180,13 @@ How an area uses them:
   verified, detail })` on every success and failure of an outside service.
   `verified: false` unless it has really been run against the live service.
   Messages and details are scrubbed of anything that looks like a credential
-  before they are stored.
+  before they are stored. Core lists a name only while it is in use: a module that
+  reports a name of its own says when with `health.applies(name, () => boolean)`.
+- **Diagnostics**: routes for whoever runs the server, not the household, use
+  `diagnosticsRoute(app)` (`core/diagnostics.ts`): admin only, and `404` unless
+  `HOMEWICK_DIAGNOSTICS=1`. Never on Homewick Cloud or the demo.
+- **What can be offered**: `hostReaches(config, what)` (`core/reach.ts`) says whether this
+  Homewick offers a new outside connection. Always true when self-hosted.
 - Jobs: `platform-tidy` (daily: prunes activity, purges expired trash) and
   `backup-nightly` (every 10 minutes: backs up when due, then the weekly
   restoration test).
@@ -232,9 +238,9 @@ Cloud ignores it.
 - Service: `events.occurrences(from, to)`.
 - For other server modules: `calendarHooks(app)` (`modules/calendar/hooks.ts`) gives the calendar's `store` and `onLocalChange(listener)`, which reports every event a person saved or deleted through the routes above (`LocalEventChange[]`, after the transaction commits). Writes made straight through `store` are not reported — that is how a sync module stores what it pulled without being told about its own writes.
 
-**gcal** (`modules/gcal`, topics `feeds` for connection/link state, `events` when a pull changes events) — two-way Google Calendar sync, one Google account per adult. Uses `googleClientId` / `googleClientSecret` from `IntegrationSettings` (admin-only, blanked for everyone else). Tokens live only in SQLite (`gcal_accounts`) and are never returned or logged.
-- `GET /api/gcal/status` → `GoogleSyncStatus` (the caller's own connection; `redirectUri` is the address to register with Google)
-- `POST /api/gcal/connect` (adult, `GoogleConnectInput`) → `{ url }` — Google's consent page; carries a single-use `state` bound to the caller's session, valid 10 minutes. `409 not_configured` without client details.
+**gcal** (`modules/gcal`, topics `feeds` for connection/link state, `events` when a pull changes events) — two-way Google Calendar sync, one Google account per adult. The Google client comes from `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or a pair saved by an earlier version, never one from each (`modules/gcal/client.ts`). Tokens live only in SQLite (`gcal_accounts`) and are never returned or logged.
+- `GET /api/gcal/status` → `GoogleSyncStatus` (the caller's own connection; `redirectUri`, for adults and only when Google Calendar is offered, is the address registered with Google)
+- `POST /api/gcal/connect` (adult, `GoogleConnectInput`) → `{ url }` — Google's consent page; carries a single-use `state` bound to the caller's session, valid 10 minutes. `409 not_configured` where Google Calendar is not offered.
 - `GET /api/gcal/callback?state=&code=` (public; needs a live `state` and the cookie `POST /api/gcal/connect` set in the same browser, with that session still signed in) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google`
 - `DELETE /api/gcal/connection[?keepEvents=1|0]` (adult; default 1 = keep events as ordinary local events) → `{ ok: true, removedEvents }`
 - `GET /api/gcal/calendars` (adult) → `GoogleCalendarInfo[]` · `PUT /api/gcal/links` (adult, `GoogleLinksInput` — the complete set of linked calendars; ones left out are unlinked) → `GoogleSyncStatus` · `POST /api/gcal/sync` (adult) → `GoogleSyncStatus`
@@ -266,7 +272,7 @@ Cloud ignores it.
 - `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires` (waited for at most six hours), `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
 - `GET /api/geocode?q=` (public — the setup screen uses it) → `GeocodeResult[]` (Open-Meteo place search `geocoding-api.open-meteo.com` where non-commercial use is allowed, `customer-geocoding-api.open-meteo.com` with the subscription on commercial servers; GB postcodes via `api.postcodes.io`, which also answers town names (`/places`, OS Open Names) where Open-Meteo is not allowed, or as a fallback for a Great Britain household when Open-Meteo finds nothing; BT postcodes are not looked up unless `postcodes-io-ni` is licensed)
 - `GET /api/geocode/lookup?q=` (same access) → `GeocodeOutcome`: the same search with a status (`ok`, `no-match`, `invalid`, `disabled`, `offline`, `timeout`, `throttled`, `unavailable`); only `ok` and `no-match` are cached, and the first-run page (nobody signed in) has its own small cache
-- `GET /api/admin/providers` → `ProvidersOverview` · `PATCH /api/admin/providers/:id` `{ enabled }` (admin; 409 when the licence or deployment does not allow it). The provider registry is `core/providers`: every outbound data request asks `app.providers.permits(id)` first.
+- `GET /api/admin/providers` → `ProvidersOverview` · `PATCH /api/admin/providers/:id` `{ enabled }` (admin, with server diagnostics on, `404` otherwise; 409 when the licence or deployment does not allow it). The provider registry is `core/providers`: every outbound data request asks `app.providers.permits(id)` first.
 - `GET /api/bins` → `Bin[]` · `POST` (adult, `BinInput`) · `PATCH /api/bins/:id` · `DELETE /api/bins/:id`
 - `GET /api/bins/upcoming?days=` → `BinCollection[]` · `GET /api/bins/overrides` → `BinOverride[]` · `POST /api/bins/overrides` `{ binId, originalDate, newDate }` · `DELETE /api/bins/overrides/:id`
 - `POST /api/bins/out` `{ date }` · `DELETE /api/bins/out?date=` (anyone, and a display with `allowTicks`): the bins are out for today's or tomorrow's collection. Kept in `home_bins_out`, one row per date; `BinCollection.putOut` says who and when.
@@ -302,6 +308,14 @@ Cloud ignores it.
 - `GET /api/discover/suggestions[?audience=]` → `Suggestion[]` (rules engine over weather + free days + holidays + nearby events + deals + interests; sorted by score) · `POST /api/discover/suggestions/:id/dismiss`
 - `POST /api/discover/refresh` (adult) → `{ ok: true }`
 - Service: `discover`.
+
+- `/api/discover/admin/*` (sources, their switches and collection runs): admin, with server diagnostics on, `404` otherwise.
+
+**integrations** (`modules/integrations`; types in `packages/shared/src/integrations.ts`) — Settings → Integrations. The server decides what a household can connect or choose from where Homewick runs, its plan, the areas it has on and what is set up. What is not on offer is left out of the answer, never sent as "off".
+- `GET /api/integrations` (admin) → `IntegrationsView` (`issues`, `connections`, `sources`, `pictures`, `lookups`, `savedKeys`, `diagnostics`). The routes below answer with it too, and `404` for anything not in it.
+- `PATCH /api/integrations/sources/:id` (admin) `{ on?, addresses? }` · `PATCH /api/integrations/lookups/:id` (admin) `{ on }`: each switches every provider and source behind it together.
+- `DELETE /api/integrations/saved-keys/:id` (admin; never on Homewick Cloud): removes a service key saved in the app by an earlier version.
+- `GET /api/integrations/credits` → `SourceCredit[]` (everyone): whose information is in use here.
 
 **notifications** (`modules/notifications`, topic `notifications`)
 - `GET /api/push/key` → `{ publicKey: string }` · `POST /api/push/subscriptions` `{ subscription: PushSubscriptionJSON }` · `DELETE /api/push/subscriptions` `{ endpoint }`
@@ -581,11 +595,13 @@ remove files, children only where the module's guard allows it
 When a record is deleted its module calls
 `app.services.attachments?.removeFor(ownerType, id)`.
 
-**Keys and tokens** (Anthropic, Google, DVLA, Home Assistant, Ticketmaster) are
-kept in settings on the server. Once saved they are never sent to a browser
-again: other members get blanks, admins a mask (`••••••••` plus the last four
-characters of a long key). A form that sends the mask back keeps the saved key;
-an empty value removes it.
+**Keys and tokens.** Service keys (Ticketmaster, Anthropic, Google, DVLA) come from the
+server's environment. One saved in the app by 0.9.20 or earlier still works and is used
+first. `GET /api/settings` never returns a key, not even masked: the fields are blank for
+everyone. `PATCH /api/settings` refuses a new service key with `409 set_on_server`; an empty
+value still removes a saved one, and a mask sent back by a page from an earlier version
+is ignored. Home Assistant's token is kept by Smart home, and an AI provider's key with
+that provider (Ember's admin page shows those as a mask).
 
 **Moving house** (part of `house`, `server/src/modules/house/moving.ts`, types in
 `packages/shared/src/moving.ts`). One unfinished move at a time

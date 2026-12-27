@@ -18,7 +18,7 @@ describe('offline cache policy', () => {
       expect(read(p)).toBe(false);
   });
   it('never keeps what only an admin may read, the activity log, or the reminders still to come', () => {
-    for (const p of ['/api/activity', '/api/storage', '/api/onboarding', '/api/discover/admin/sources', '/api/discover/regional', '/api/discover/planner/children', '/api/notifications/upcoming'])
+    for (const p of ['/api/integrations', '/api/integrations/sources/deal-feeds', '/api/activity', '/api/storage', '/api/onboarding', '/api/discover/admin/sources', '/api/discover/regional', '/api/discover/planner/children', '/api/notifications/upcoming'])
       expect(read(p), p).toBe(false);
     for (const p of ['/api/discover/planner', '/api/notifications']) expect(read(p), p).toBe(true);
   });

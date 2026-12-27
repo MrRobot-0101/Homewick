@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { ChevronRight, Plug, Plus, Zap } from 'lucide-react';
 import type { VehicleSummary } from '@homewick/shared';
 import { PlusButton } from '../../lib/licence';
-import { AvatarStack, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
+import { AvatarStack, EmptyState, LoadingBlock, Page } from '../../ui';
 import { useChargingSetup, useVehicles } from './api';
 import { DvlaCard } from './DvlaCard';
 import { dateLabel, describe, FINANCE_LABEL, kindInfo, money, plugsIn, rate, statusTone } from './format';
@@ -155,12 +155,7 @@ export function ListPage() {
         </>
       )}
 
-      {!query.isPending && !readFailed(query) && (
-        <section className="veh-section">
-          <SectionTitle>Set-up</SectionTitle>
-          <DvlaCard />
-        </section>
-      )}
+      {!query.isPending && !readFailed(query) && <DvlaCard />}
 
       <VehicleEditor open={adding} onClose={() => setAdding(false)} />
     </Page>

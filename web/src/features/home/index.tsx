@@ -2,8 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { Link } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
-import { useSettings } from '../../lib/hooks';
-import { useMemberPrefs } from '../../shell/areas';
+import { useDisabledModules, useMemberPrefs } from '../../shell/areas';
 import { Page } from '../../ui';
 import { BriefingCard } from '../assistant/BriefingCard';
 import { FamilyLocations } from '../location/FamilyLocations';
@@ -71,10 +70,10 @@ export default function HomePage() {
   const now = useNow();
   const today = isoDate(now);
   const { role, me } = useAuth();
-  const disabledModules = useSettings()?.disabledModules;
+  const disabledModules = useDisabledModules();
   const prefs = useMemberPrefs();
 
-  const available = availableCards({ role: role ?? 'child', disabledModules: disabledModules ?? [] });
+  const available = availableCards({ role: role ?? 'child', disabledModules });
   const arranged = arrangeCards(available, prefs);
   // A child's Today starts with their chores, unless they have put the cards in their own order.
   const childFirst = role === 'child' && prefs.todayOrder.length === 0;

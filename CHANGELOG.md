@@ -1,8 +1,16 @@
 # What’s new in Homewick
 
+## 0.9.21
+
+We’ve improved integration settings, simplified connected services and fixed incorrect status warnings.
+
+If you’ve added a private community calendar, we recommend creating a new subscription link for it and using that in Homewick instead.
+
+If you run Homewick yourself, please update soon. Keys you’ve already saved keep working, and new ones go in your `.env` file.
+
 ## 0.9.20
 
-Homewick Plus now helps you find nearby parks, play areas and places to eat in Discover. We’ve also improved local listings and fixed a problem that could delay app updates.
+Homewick Plus now helps you find nearby parks, play areas and places to eat in Discover. We’ve also improved local listings and made delays in app updates less likely.
 
 If you run Homewick yourself, turn on OpenStreetMap in Data providers and in Discover’s Place sources to see nearby places.
 
@@ -22,14 +30,14 @@ Some children may need a new PIN or invitation to sign in again.
 
 You can mark chores as done straight from a notification. We’ve also added festive touches to the wall display.
 
+<details>
+<summary>Earlier releases</summary>
+
 ## 0.9.14
 
 Wall displays can now show just a dim clock at night. We’ve simplified setup, improved security and added backup restores in Settings for self-hosted households.
 
 Check your household time zone and refresh each wall display once. If you run Homewick without Docker, move to Node.js 24 before 30 April 2027.
-
-<details>
-<summary>Earlier releases</summary>
 
 ## 0.9.10
 

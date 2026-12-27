@@ -4,7 +4,7 @@
  * and the household platform (Recently deleted, search, activity, integration health).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActivityPage, CostItem, DeletedItem, IntegrationHealth, MealsToday, MealWeek, PlannedMeal, PlanningContext, Recipe, SearchResults, ShoppingPlan } from '@homewick/shared';
+import type { ActivityPage, CostItem, DeletedItem, MealsToday, MealWeek, PlannedMeal, PlanningContext, Recipe, SearchResults, ShoppingPlan } from '@homewick/shared';
 import { createTestApp, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { mealsState } from './state.js';
 
@@ -311,12 +311,12 @@ describe('search, the activity log and integration health', () => {
     expect(JSON.stringify(log)).not.toMatch(/6\.54|3\.21|sesame|allerg/i);
   });
 
-  it('reports recipe import to the admin’s integrations, never with the page address', async () => {
+  it('a page that cannot be read is said to the person, and is no fault of Homewick’s', async () => {
     mealsState(t.app).fetchPage = async () => ({ status: 404, contentType: 'text/html', body: '' });
-    expect((await t.api('POST', '/api/meals/recipes/import', { url: 'https://recipes.example/secret-path?token=abc' })).status).toBeGreaterThanOrEqual(400);
-    const integrations = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body;
-    const imp = integrations.find((i) => i.name === 'recipe-import')!;
-    expect(imp).toMatchObject({ status: 'warning' });
-    expect(JSON.stringify(imp)).not.toMatch(/secret-path|token=abc/);
+    const res = await t.api<{ message: string }>('POST', '/api/meals/recipes/import', { url: 'https://recipes.example/secret-path?token=abc' });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.body.message).toBeTruthy();
+    const records = t.app.db.prepare('SELECT * FROM integration_health').all();
+    expect(JSON.stringify(records)).not.toMatch(/recipe-import|secret-path|token=abc/);
   });
 });

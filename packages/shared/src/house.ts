@@ -1022,6 +1022,8 @@ export interface EnergyPriceCapOverview {
   /** Newest first (up to 200). */
   history: EnergyPriceCapChange[];
   feed: {
+    /** Shown to an admin where a price file can be read from here; otherwise everything else in `feed` is empty. */
+    offered?: boolean;
     /** Empty when none is set. Never a secret: a plain web address. */
     url: string;
     enabled: boolean;

@@ -11,6 +11,8 @@ vi.mock('node:dns/promises', async (importOriginal) => {
   return { ...original, lookup: dns.lookup, default: { ...original, lookup: dns.lookup } };
 });
 
+/** Homewick Cloud where Home Assistant is offered: the address checks below are what is tested. */
+const onCloud = () => Object.assign(t.app.config as object, { cloud: CLOUD, cloudConnections: ['home-assistant'] });
 const CLOUD = { installationId: 'house-1', licenceFile: '/nowhere/licence', statusFile: '/nowhere/status.json' };
 
 let t: TestApp;
@@ -37,7 +39,7 @@ describe('Home Assistant on Homewick Cloud', () => {
   });
 
   it('refuses addresses that are not public, before any request is made', async () => {
-    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    onCloud();
     const sent = vi.fn();
     setOutboundTransport(async (...args) => {
       sent(...args);
@@ -53,7 +55,7 @@ describe('Home Assistant on Homewick Cloud', () => {
   });
 
   it('checks what a public-looking name resolves to, on every request', async () => {
-    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    onCloud();
     const sent = vi.fn();
     setOutboundTransport(async (...args) => {
       sent(...args);
@@ -92,7 +94,7 @@ describe('Home Assistant on Homewick Cloud', () => {
   });
 
   it('only uses https: an address typed without it gets https, and http is refused before any request', async () => {
-    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    onCloud();
     const sent = vi.fn();
     setOutboundTransport(async (...args) => {
       sent(...args);
@@ -112,7 +114,7 @@ describe('Home Assistant on Homewick Cloud', () => {
   });
 
   it('stops using a saved http address, and says how to put it right', async () => {
-    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    onCloud();
     const sent = vi.fn();
     setOutboundTransport(async (...args) => {
       sent(...args);
@@ -139,7 +141,7 @@ describe('Home Assistant on Homewick Cloud', () => {
   it('never follows a redirect and reads Home Assistant by polling only', async () => {
     setOutboundTransport(async () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/' } }));
     await expect(publicOnlyFetch('https://ha.example.org/api/', { redirect: 'error' })).rejects.toThrow(/Redirects/);
-    (t.app.config as { cloud: unknown }).cloud = CLOUD;
+    onCloud();
     expect(haFetch(t.app as never, {})).toBe(publicOnlyFetch);
     // A test's own fetch still wins, so the seam keeps working.
     const own = vi.fn() as never;

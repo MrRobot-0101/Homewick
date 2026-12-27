@@ -118,18 +118,25 @@ export interface MatrixRow {
   /** true, false, or a number / word for limits. */
   free: boolean | string;
   plus: boolean | string;
+  /** On Homewick Cloud today: the same as Plus unless it says otherwise. */
+  cloud: boolean | string;
   /** The Plus capability that unlocks this row (rows that are Free in both editions have none). */
   feature?: FeatureId;
 }
 
-const row = (group: MatrixGroup, id: string, label: string, feature?: FeatureId, free: boolean | string = !feature, plus: boolean | string = true): MatrixRow => ({
+const row = (group: MatrixGroup, id: string, label: string, feature?: FeatureId, free: boolean | string = !feature, plus: boolean | string = true, cloud: boolean | string = plus): MatrixRow => ({
   id,
   group,
   label,
   free,
   plus,
+  cloud,
   ...(feature ? { feature } : {}),
 });
+
+const NOT_YET = 'Not available yet';
+const OWN_SERVER = 'Self-hosted only';
+const OWN_PRICES = 'Using prices you enter';
 
 /** The agreed commercial policy, row by row. */
 export const FEATURE_MATRIX: readonly MatrixRow[] = [
@@ -141,8 +148,9 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Everyday', 'medicines', 'Medicine tracking for the family, with reminders'),
   row('Calendar', 'calendars', 'Shared and personal calendars'),
   row('Calendar', 'recurring-events', 'Recurring events'),
-  row('Calendar', 'ics', 'ICS imports and subscriptions'),
-  row('Calendar', 'google-sync', 'Google Calendar synchronisation', 'calendar.googleSync'),
+  row('Calendar', 'ics', 'Calendar file (ICS) import'),
+  row('Calendar', 'calendar-links', 'Subscribing to calendar links', undefined, true, true, NOT_YET),
+  row('Calendar', 'google-sync', 'Google Calendar synchronisation', 'calendar.googleSync', false, true, 'Planned'),
   row('Lists and chores', 'shopping-lists', 'Shopping lists'),
   row('Lists and chores', 'todo-lists', 'To-do lists'),
   row('Lists and chores', 'chores', 'Chores and recurring tasks'),
@@ -151,7 +159,7 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Meals', 'meal-planning', 'Manual meal planning'),
   row('Meals', 'dietary-checks', 'Dietary and allergy checks'),
   row('Meals', 'plan-shopping', 'Shopping lists from meal plans'),
-  row('Meals', 'recipe-import', 'Website recipe importing', 'meals.recipeImport'),
+  row('Meals', 'recipe-import', 'Website recipe importing', 'meals.recipeImport', false, true, NOT_YET),
   row('Meals', 'pantry', 'Advanced pantry management', 'meals.pantry'),
   row('Meals', 'fridge-freezer', 'Fridge and freezer management', 'meals.pantry'),
   row('Meals', 'stock-expiry', 'Stock expiry tracking', 'meals.pantry'),
@@ -164,14 +172,18 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Photos', 'memories', 'Photo favourites and memories'),
   row('At home', 'weather', 'Weather'),
   row('At home', 'bins-manual', 'Manual bin collection schedules'),
-  row('At home', 'bins-council', 'Automated council bin collection integration', 'bins.councilIntegration'),
+  row('At home', 'bins-council', 'Council bin dates', 'bins.councilIntegration', false, 'Supported councils', 'Supported councils'),
   row('At home', 'renewals', 'Basic renewal reminders'),
-  row('At home', 'renewals-advanced', 'Advanced renewal and tariff management', 'renewals.advanced'),
+  row('At home', 'renewals-advanced', 'Advanced renewal management', 'renewals.advanced'),
+  row('At home', 'energy-tariffs', 'Energy tariff checks', 'renewals.advanced', false, true, OWN_PRICES),
   row('At home', 'discover', 'Basic Discover suggestions'),
   row('At home', 'plan-my-day', 'Plan my day (plans from places, your calendar and the weather)'),
   row('At home', 'discover-offers', 'Member offers and memberships you add yourself'),
-  row('At home', 'discover-local', 'Local events and deals, offer imports and price feeds', 'discover.localIntegrations'),
-  row('At home', 'home-assistant', 'Home Assistant integration', 'integrations.homeAssistant'),
+  row('At home', 'discover-local', 'Local events and places', 'discover.localIntegrations', false, 'With your own sources', 'In supported areas'),
+  row('At home', 'community-calendars', 'Community calendars in Discover', 'discover.localIntegrations', false, true, NOT_YET),
+  row('At home', 'deal-feeds', 'Your own deal (RSS) feeds', 'discover.localIntegrations', false, true, OWN_SERVER),
+  row('At home', 'offer-emails', 'Offers pasted from an email', 'discover.localIntegrations'),
+  row('At home', 'home-assistant', 'Home Assistant integration', 'integrations.homeAssistant', false, true, OWN_SERVER),
   row('At home', 'location-sharing', 'Family location sharing and saved places'),
   row('At home', 'location-reminders', 'Location-based reminders', 'location.reminders'),
   row('Plans and occasions', 'occasions', 'Occasions and gift planning', 'occasions.manage'),
@@ -182,7 +194,8 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Home and money', 'moving', 'Moving house', 'house.moving'),
   row('Home and money', 'quotes', 'Quote comparison', 'house.quotes'),
   row('Home and money', 'vehicles', 'Advanced vehicle management', 'vehicles.manage'),
-  row('Home and money', 'ev-charging', 'EV charging integrations', 'vehicles.evCharging'),
+  row('Home and money', 'number-plates', 'DVLA number-plate look-up', 'vehicles.manage', false, 'With your own key', NOT_YET),
+  row('Home and money', 'ev-charging', 'EV charging costs and times', 'vehicles.evCharging', false, true, OWN_PRICES),
   row('Home and money', 'budgeting', 'Household budgeting', 'money.budget'),
   row('Home and money', 'forecasting', 'Financial forecasting', 'money.forecast'),
   row('Wall displays', 'wall-displays', 'Wall displays', 'displays.multiple', '1', 'Unlimited'),
@@ -192,9 +205,9 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Appearance', 'appearance', 'Light, dark and system appearance'),
   row('Ember', 'ember-briefings', 'Basic Ember briefings'),
   row('Ember', 'ember-builtin', 'Deterministic Ember functionality'),
-  row('Ember', 'ember-chat', 'Ember AI conversation', 'ember.aiChat'),
-  row('Ember', 'ember-external', 'Ember external AI providers', 'ember.aiProviders'),
-  row('Ember', 'ember-local', 'Ember local AI providers', 'ember.aiProviders'),
+  row('Ember', 'ember-chat', 'Ember AI conversation', 'ember.aiChat', false, true, 'Monthly allowance'),
+  row('Ember', 'ember-external', 'Ember external AI providers', 'ember.aiProviders', false, true, 'Managed for you'),
+  row('Ember', 'ember-local', 'Ember local AI providers', 'ember.aiProviders', false, true, OWN_SERVER),
   row('Ember', 'ember-tools', 'Ember advanced AI tools', 'ember.advancedTools'),
   row('Privacy and control', 'notifications', 'Notifications and essential reminders'),
   row('Privacy and control', 'roles', 'Household roles and permissions'),

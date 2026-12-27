@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { hostReaches } from '../../core/reach.js';
 import { z } from 'zod';
 import type {
   ID,
@@ -278,6 +279,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   /** Work out which address and token a connect/test request means. The saved token is only reused for the same address. */
   async function resolveConnection(raw: unknown): Promise<{ url: string; token: string; madeHttps: boolean }> {
     const body = parse(connectionInput, raw);
+    if (!hostReaches(app.config, 'home-assistant') && !store.address()) throw badRequest('Home Assistant isn’t available on this Homewick. It needs Homewick on your own server.');
     let url = normaliseHaUrl(body.url, app.config.cloud ? 'https' : 'http');
     if (!url) throw badRequest(`That does not look like an address. It should be something like ${app.config.cloud ? 'https://your-home.ui.nabu.casa' : 'http://homeassistant.local:8123'}`);
     const typed = url;

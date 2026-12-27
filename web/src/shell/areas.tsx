@@ -114,11 +114,21 @@ export function useUpdateMemberPrefs() {
   return { mutate, isPending: m.isPending };
 }
 
+/** Smart home is Home Assistant: where that is not offered, there is no such area. */
+export const useSmartHomeOffered = (): boolean => useSettings()?.integrationStatus?.homeAssistant !== false;
+
+/** The areas this household does not have: switched off, or not possible here. */
+export function useDisabledModules(): ModuleKey[] {
+  const disabled = useSettings()?.disabledModules;
+  const smartHome = useSmartHomeOffered();
+  return useMemo(() => (smartHome ? (disabled ?? []) : [...(disabled ?? []).filter((m) => m !== 'smarthome'), 'smarthome']), [disabled, smartHome]);
+}
+
 /** Is this area switched on for the household? True while settings are still loading. */
 export function useModuleEnabled(): (module: ModuleKey) => boolean {
-  const disabled = useSettings()?.disabledModules;
+  const disabled = useDisabledModules();
   return useMemo(() => {
-    const off = new Set(disabled ?? []);
+    const off = new Set(disabled);
     return (module: ModuleKey) => !off.has(module);
   }, [disabled]);
 }
@@ -172,9 +182,10 @@ export function useAreas(): VisibleAreas {
 export function AreaGate({ module, children }: { module: ModuleKey; children: ReactNode }) {
   const { isAdult, isDisplay } = useAuth();
   const settings = useSettings();
+  const disabled = useDisabledModules();
   const area = SWITCHABLE_AREAS.find((a) => a.module === module);
   if (!settings) return <LoadingBlock />;
-  if (settings.disabledModules.includes(module)) return <NotAvailable reason="off" what={area?.label} />;
+  if (disabled.includes(module)) return <NotAvailable reason={settings.disabledModules.includes(module) ? 'off' : 'not-here'} what={area?.label} />;
   if (area?.adultOnly && !isAdult) return <NotAvailable reason="restricted" what={area.label} />;
   if (area?.neverOnDisplay && isDisplay) return <NotAvailable reason="restricted" what={area.label} />;
   return <>{children}</>;

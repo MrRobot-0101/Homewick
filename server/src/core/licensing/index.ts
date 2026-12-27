@@ -32,8 +32,6 @@ export const JOB_FEATURES: Readonly<Record<string, FeatureId>> = {
   'vehicles-fuel': 'vehicles.evCharging',
   'vehicles-dvla': 'vehicles.manage',
   'location-leave-now': 'location.reminders',
-  // Price feeds: attractions' standard prices and the energy price cap.
-  'discover-attraction-prices': 'discover.localIntegrations',
   'renewals-price-cap': 'renewals.advanced',
 };
 

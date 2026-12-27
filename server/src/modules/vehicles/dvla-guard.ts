@@ -102,7 +102,7 @@ export function createDvlaGuard(app: FastifyInstance, tz: () => string): DvlaGua
         failuresInARow: failures,
       });
     } else if (result.reason === 'key-rejected') {
-      report('error', 'DVLA turned the key down. An admin should check it under Vehicles → DVLA look-up.');
+      report('error', 'DVLA turned the key down. Check DVLA_API_KEY on the server.');
     }
     return result;
   }

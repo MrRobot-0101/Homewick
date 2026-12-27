@@ -138,7 +138,7 @@ describe('Homewick Cloud: one question is asked once', () => {
   it('does not ask again when the connection drops part-way, because that may have been charged', async () => {
     await household();
     gw.replies = Array.from({ length: 8 }, () => 'hang up' as const);
-    expect((await ask('Write a poem')).error).toBe("Ember couldn't reach the AI provider just now. Try again in a moment.");
+    expect((await ask('Write a poem')).error).toBe("Ember can't chat just now. Try again in a moment.");
     expect(gw.sent).toHaveLength(1);
   });
 
@@ -344,8 +344,8 @@ describe('Homewick Cloud: how much is sent', () => {
     gw.replies = [refusal(400, 'Input limit exceeded')];
     expect((await ask('Write one more poem', id)).error).toBe('This chat has got too long for Ember to read in one go. Start a new chat and ask again there.');
     expect(gw.sent).toHaveLength(1);
-    const provider = (await t.api<EmberAdminState>('GET', '/api/admin/ember')).body.providers[0];
-    expect(provider.health.status).toBe('warning');
+    const provider = assistantState(t.app).ember.providers()[0]!;
+    expect(provider.healthStatus).toBe('warning');
   });
 
   it('does not suggest a new chat when this already is one', async () => {
@@ -356,7 +356,7 @@ describe('Homewick Cloud: how much is sent', () => {
     }
     // Any other 400 is not about size.
     gw.replies = [refusal(400, 'Output limit exceeded')];
-    expect((await ask('Write a poem')).error).toBe("Ember couldn't reach the AI provider just now. Try again in a moment.");
+    expect((await ask('Write a poem')).error).toBe("Ember can't chat just now. Try again in a moment.");
   });
 });
 

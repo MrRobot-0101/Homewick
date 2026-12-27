@@ -39,7 +39,7 @@ Use **postcodes.io Places** as the no-cost town search wherever Open-Meteo's sea
 ## What was built
 
 - `postcodes-io-places`: a provider entry (approved, on by default, Cloud and self-hosted, commercial) so an admin can
-  switch it off, it appears with its credit under Settings → Data providers, and every request asks the registry first.
+  switch it off, it has a credit under Settings → About Homewick → Sources and acknowledgements, and every request asks the registry first.
 - Routing, in `server/src/modules/home/geocode.ts`:
   1. Postcodes and outcodes are unchanged (postcodes.io lookup; BT needs the separate licence and is never sent).
   2. A place name on a server where Open-Meteo search is permitted (self-hosted, non-commercial, or Cloud with the
@@ -62,5 +62,5 @@ Use **postcodes.io Places** as the no-cost town search wherever Open-Meteo's sea
 
 ## Rollback
 
-Switch the provider off (Settings → Data providers, "Postcodes.io place names"), or revert the commit. Cloud returns to
+Switch the provider off (Settings → Integrations → Server diagnostics, "Postcodes.io place names", with `HOMEWICK_DIAGNOSTICS=1` on a self-hosted server), or revert the commit. Cloud returns to
 "disabled" for town names, and postcode search and manual entry keep working.

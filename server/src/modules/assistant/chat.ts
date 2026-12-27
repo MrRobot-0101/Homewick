@@ -215,7 +215,10 @@ async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, 
       if (input.signal.aborted) throw err;
       lastError = err;
       if (streamed) throw err;
-      if (err instanceof ProviderError) state.ember.log('failure', null, `${call.row.label}: ${err.message}`);
+      if (err instanceof ProviderError) {
+        state.ember.log('failure', null, `${call.row.label}: ${err.message}`);
+        input.app.log.warn({ code: err.code, reason: err.message.slice(0, 200) }, 'assistant: the AI service did not answer');
+      }
     } finally {
       state.budget.leave();
     }
@@ -388,13 +391,13 @@ function friendlyError(err: unknown): string {
   if (err instanceof ProviderError) {
     // Homewick Cloud's refusals (allowance, credential, size): already written for the person (providers/cloud.ts).
     if (err.code === 'limit_reached' || err.code === 'cloud_refused' || err.code === 'too_long') return err.message;
-    if (err.code === 'auth') return "Ember's AI provider turned down its key. An admin can check it in Settings → Ember.";
-    if (err.code === 'rate_limited') return 'The AI provider is busy right now. Try again in a minute.';
-    if (err.code === 'timeout') return 'The AI provider took too long to answer. Try again in a moment.';
-    if (err.code === 'unsafe_endpoint') return "Ember's AI provider address isn't allowed. An admin can check it in Settings → Ember.";
-    if (err.code === 'not_found') return "The AI model Ember is set to use wasn't found. An admin can check it in Settings → Ember.";
+    if (err.code === 'auth') return "Ember can't chat just now. A family admin can check its connection in Settings → Ember AI.";
+    if (err.code === 'rate_limited') return 'Ember is busy just now. Try again in a minute.';
+    if (err.code === 'timeout') return 'Ember took too long to answer. Try again in a moment.';
+    if (err.code === 'unsafe_endpoint') return "Ember can't chat just now. A family admin can check its connection in Settings → Ember AI.";
+    if (err.code === 'not_found') return "Ember can't chat just now. A family admin can check its connection in Settings → Ember AI.";
   }
-  return "Ember couldn't reach the AI provider just now. Try again in a moment.";
+  return "Ember can't chat just now. Try again in a moment.";
 }
 
 export async function handleChat(app: FastifyInstance, state: AssistantState, req: FastifyRequest, reply: FastifyReply): Promise<void> {

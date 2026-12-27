@@ -425,14 +425,15 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
           q.putState.run({ cell, etag, fetched_at: at.toISOString(), expires_at: firstExpiry, stale_after: staleAfter, last_error: null, next_try_at: null });
         })();
       }
-      app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: 'ok', ok: true, message: config.mode === 'shadow' ? 'Fetching (shadow mode: not used for plans yet)' : 'Working', verified: false });
+      if (state?.last_error) app.log.info('discover: the regional catalogue answered again');
     } catch (err) {
       const code = (err as { code?: string }).code ?? (err instanceof Error && err.name === 'TimeoutError' ? 'unavailable' : 'unavailable');
       const retry = (err as { retry?: number | null }).retry;
       const wait = retry ? Math.max(1, Math.ceil(retry / 60)) : BACKOFF[code] ?? 15;
       // Keep the last good fetch time: settings shows when the catalogue last updated even while an area is retrying.
       q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: state?.fetched_at ?? null, expires_at: state?.expires_at ?? null, stale_after: (state as { stale_after?: string | null } | undefined)?.stale_after ?? null, last_error: code, next_try_at: new Date(Date.now() + wait * 60_000).toISOString() });
-      app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: code === 'unauthorised' || code === 'not_entitled' ? 'error' : 'warning', ok: false, message: `Not available (${code}); using local sources`, verified: false });
+      // The log gets the code only: never the area, which says roughly where the home is.
+      if (code !== 'unknown_cell' && state?.last_error !== code) app.log.warn({ code }, 'discover: the regional catalogue could not be read');
     }
   }
 
@@ -457,6 +458,13 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
       cells: states.length,
       items: (q.count.get() as { n: number }).n,
     };
+  }
+
+  /** Every covered area near home is failing. Outside the catalogue's coverage is not a fault. */
+  function failing(): boolean {
+    if (config?.mode !== 'on') return false;
+    const covered = (q.states.all() as (CellState & { cell: string })[]).filter((x) => x.last_error !== 'unknown_cell');
+    return covered.length > 0 && covered.every((x) => x.last_error);
   }
 
   /** The household's own OpenStreetMap places: switched on, and allowed to be. */
@@ -509,7 +517,7 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
     return !held("cell = 'local'") && (old || source.consecutive_failures) ? 'failing' : 'ok';
   }
 
-  return { placesStatus, dataSources, ingestLocal, near, spotsNear, spotsNearSoon, spotOf, spotsOf, eventItems, refresh, status, config, REFRESH_MS, TICK_MS };
+  return { failing, placesStatus, dataSources, ingestLocal, near, spotsNear, spotsNearSoon, spotOf, spotsOf, eventItems, refresh, status, config, REFRESH_MS, TICK_MS };
 }
 
 export type PlaceCache = ReturnType<typeof placeCache>;

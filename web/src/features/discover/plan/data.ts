@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   Challenge, ChallengeInput, Plan, PlanConfirmPreview, PlanEditInput, PlanEditResult, PlanFeedbackInput, PlanModeInfo, PlanRequestPatch, PlanSummary,
-  PlannerSettings, ProactiveSettings, ProactiveSuggestion, RegionalStatus, TasteAction, TasteExplicit, TasteProfile,
+  PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteAction, TasteExplicit, TasteProfile,
 } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
@@ -13,7 +13,6 @@ import { pathId } from '../../../lib/apiPath';
 export interface PlannerInfo {
   settings: PlannerSettings;
   modes: PlanModeInfo[];
-  regional: RegionalStatus;
   hasOrigin: boolean;
 }
 

@@ -8,6 +8,7 @@ import type { Store as CalendarStore } from '../calendar/store.js';
 import { CALENDAR_SCOPE, GoogleApiError, consentUrl, emailFromIdToken, exchangeCode, fetchEmail, isTransient, listCalendars, revokeToken, type GoogleCalendarEntry } from './google.js';
 import type { GcalState } from './state.js';
 import { IMPORT_FUTURE_MAX, IMPORT_PAST_MAX, type Account, type Link } from './store.js';
+import { googleClientOf, googleOffered } from './client.js';
 import { NotConfigured, ReconnectNeeded, clampMonths } from './sync.js';
 
 const STATE_TTL_MS = 10 * 60_000;
@@ -52,16 +53,11 @@ const canWrite = (accessRole: string | undefined): boolean => accessRole === 'ow
 export function registerRoutes(app: FastifyInstance, state: GcalState, cal: CalendarStore): void {
   const { store: gs, engine } = state;
 
-  const isConfigured = (): boolean => {
-    const { googleClientId, googleClientSecret } = app.settings.get().integrations;
-    return Boolean((googleClientId ?? '').trim() && (googleClientSecret ?? '').trim());
-  };
+  const isConfigured = (): boolean => googleOffered(app);
   function credentials(): { clientId: string; clientSecret: string } {
-    if (!isConfigured()) {
-      throw httpError(409, 'not_configured', "Google Calendar hasn't been set up on this Homewick yet. An admin can add the Google details in Settings → Integrations.");
-    }
-    const { googleClientId, googleClientSecret } = app.settings.get().integrations;
-    return { clientId: googleClientId.trim(), clientSecret: googleClientSecret.trim() };
+    const client = isConfigured() ? googleClientOf(app) : null;
+    if (!client) throw httpError(409, 'not_configured', 'Google Calendar isn’t available on this Homewick.');
+    return client;
   }
 
   const redirectUriFor = (req: FastifyRequest): string => `${originOf(req)}/api/gcal/callback`;
@@ -99,7 +95,8 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
       connected: Boolean(account),
       email: account?.email || null,
       needsReconnect: account?.needsReconnect ?? false,
-      redirectUri: redirectUriFor(req),
+      // Only someone who can press Connect has a use for it (the page checks Google would accept it).
+      redirectUri: isConfigured() && (role === 'admin' || role === 'adult') ? redirectUriFor(req) : '',
       links: links.map(publicLink),
       pendingChanges: account ? gs.pendingCountOf(account.id) : 0,
       sendToGoogle: account?.sendToGoogle ?? false,
@@ -141,9 +138,12 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
   /** Turn a failure talking to Google into an answer a person can act on. */
   function googleFailure(err: unknown): Error {
     if (err instanceof ReconnectNeeded) return httpError(409, 'google_reconnect', 'Google has stopped letting Homewick in. Connect Google Calendar again.');
-    if (err instanceof NotConfigured) return httpError(409, 'not_configured', "Google Calendar hasn't been set up on this Homewick yet.");
+    if (err instanceof NotConfigured) return httpError(409, 'not_configured', 'Google Calendar isn’t available on this Homewick any more.');
     if (isTransient(err)) return httpError(502, 'google_unavailable', "Homewick couldn't reach Google just now. Try again in a minute.");
-    if (err instanceof GoogleApiError) return httpError(502, 'google_error', `Google answered with an error: ${err.message}`.slice(0, 300));
+    if (err instanceof GoogleApiError) {
+      app.log.warn({ status: err.status, reason: err.message.slice(0, 300) }, 'gcal: Google refused a request');
+      return httpError(502, 'google_error', 'Google didn’t accept that. Try again, or connect Google Calendar again.');
+    }
     return err instanceof Error ? err : new Error('Unexpected failure');
   }
 

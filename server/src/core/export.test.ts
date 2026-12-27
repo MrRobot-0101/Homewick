@@ -372,7 +372,7 @@ describe('household export: what it leaves out, and what it says it left out', (
   it('keeps calendar and deal feed addresses out, wherever they are stored', async () => {
     const feed = 'https://calendars.example.org/private/abc123.ics';
     const deals = 'https://deals.example.org/feed?key=s3cr3tpart';
-    expect((await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [deals] } })).status).toBe(200);
+    expect((await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [deals] })).status).toBe(200);
     t.app.db.prepare("INSERT OR REPLACE INTO discover_sources (id, config, cursor) VALUES ('icsfeeds', ?, ?)").run(JSON.stringify([feed.replace('https:', 'webcal:')]), JSON.stringify({ v: 1, feeds: { [feed]: { items: [] } } }));
     insert('discover_events', { id: 'ev1', title: 'Club night', uid: 'u-ev1', start_utc: '2027-01-09T19:00:00.000Z', start_date: '2027-01-09', end_date: '2027-01-09', all_day: 0, url: feed, first_seen_at: now(), updated_at: now() });
     const { json, text } = await read();

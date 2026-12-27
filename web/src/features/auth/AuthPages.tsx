@@ -798,7 +798,7 @@ export function NewDevicePage() {
         </button>
       </div>
       <p className="muted auth__hint">
-        Got an invite or PIN reset link? Open it on this device instead. Locked out? Whoever runs the server can make a recovery link.
+        Got an invite or PIN reset link? Open it on this device instead. Locked out? Ask a family admin for a PIN reset link. If no admin can get in, whoever looks after your Homewick can make a recovery link.
       </p>
     </AuthFrame>
   );

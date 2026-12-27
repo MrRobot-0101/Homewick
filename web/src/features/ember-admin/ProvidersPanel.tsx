@@ -190,7 +190,7 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
           </Field>
         )}
         <Field label={info.needsKey ? 'API key' : 'API key (if your server needs one)'} hint={provider?.apiKey ? 'Leave as is to keep the saved key.' : info.helpUrl ? new URL(info.helpUrl).host : undefined}>
-          <SecretInput value={apiKey} onChange={setApiKey} placeholder={provider && !provider.apiKey && kind === 'anthropic' ? 'Using the key in Settings → Integrations' : 'Paste the key'} />
+          <SecretInput value={apiKey} onChange={setApiKey} placeholder={info.keyOnServer && !provider?.apiKey ? 'Using the key set on the server' : 'Paste the key'} />
         </Field>
         <Checkbox checked={enabled} onChange={setEnabled} label="Switched on" />
 

@@ -66,11 +66,15 @@ describe('OpenStreetMap places: no request to Overpass', () => {
     expect(await runner.tick()).toEqual([]);
     expect(request).not.toHaveBeenCalled();
 
-    // The admin's switches are refused, and the page shows a reason rather than a switch.
-    expect((await t.api('PATCH', '/api/admin/providers/osm-overpass', { enabled: true })).status).toBe(409);
-    const overview = await t.api('GET', '/api/admin/providers');
-    expect(overview.body.deployment).toBe('cloud');
-    expect(overview.body.providers.find((p: { id: string }) => p.id === 'osm-overpass')).toMatchObject({ state: 'not-for-this-deployment', switchable: false, enabled: false, stateMessage: expect.stringMatching(/Not available on Homewick Cloud/) });
+    // There is no switch for the household, under either name, and no list of providers to read.
+    for (const url of ['/api/admin/providers/osm-overpass', '/api/integrations/sources/nearby-places']) {
+      expect((await t.api('PATCH', url, url.includes('admin') ? { enabled: true } : { on: true })).status, url).toBe(404);
+    }
+    expect((await t.api('GET', '/api/admin/providers')).status).toBe(404);
+    expect(() => t.app.providers.setEnabled('osm-overpass', true, null)).toThrow();
+    const overview = t.app.providers.overview();
+    expect(overview.deployment).toBe('cloud');
+    expect(overview.providers.find((p: { id: string }) => p.id === 'osm-overpass')).toMatchObject({ state: 'not-for-this-deployment', switchable: false, enabled: false, stateMessage: expect.stringMatching(/Not available on Homewick Cloud/) });
     // What Discover → sources shows (GET /api/discover/admin/sources answers runner.status for each source).
     expect(runner.status(osmPlaces)).toMatchObject({ licensed: false, enabled: false, unavailableHere: true, message: expect.stringMatching(/Not available on Homewick Cloud/) });
   });

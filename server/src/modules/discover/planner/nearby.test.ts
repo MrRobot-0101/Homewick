@@ -305,7 +305,9 @@ describe('GET /api/discover/places', () => {
     const museum = (things.body.candidates as { name: string; url: string; source: string; credits: string[]; attribution: string }[]).find((c) => c.name === 'Anvil Museum')!;
     expect(museum).toMatchObject({ url: 'https://anvil.example.org/', source: 'OpenStreetMap, Overture Maps', attribution: BOTH.join(' · ') });
     expect(museum.credits).toEqual(BOTH);
-    const plan = (await t.api('POST', '/api/discover/plans/preview', { date: day })).body as Plan;
+    const plan = (await t.api('POST', '/api/discover/plans/preview', { request: { date: day } })).body as Plan;
+    // The day asked for, not today: late in the day there is no time left for a museum.
+    expect(plan.request.date).toBe(day);
     const stop = plan.options.flatMap((o) => o.stops).find((s) => s.placeId === 'osm-overpass:node/7')!;
     expect(stop.details).toMatchObject({ website: 'https://anvil.example.org/', source: 'OpenStreetMap, Overture Maps', attribution: BOTH.join(' · ') });
     expect(plan.sources.map((s) => s.attribution)).toEqual(expect.arrayContaining(BOTH));

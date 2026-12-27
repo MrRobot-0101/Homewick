@@ -4,8 +4,8 @@
  * all in place. Each reuses the area's own forms.
  */
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, Flame, Plus, PlugZap, Trash2, Wrench } from 'lucide-react';
-import type { FeatureId, ModuleKey } from '@homewick/shared';
+import { CalendarDays, Plus, PlugZap, Trash2, Wrench } from 'lucide-react';
+import type { FeatureId, HouseholdConnection, ModuleKey } from '@homewick/shared';
 import { PlusBadge, useFeature } from '../../lib/licence';
 import clsx from 'clsx';
 import { Button, Card, LoadingBlock } from '../../ui';
@@ -23,7 +23,7 @@ import { useSmartSetup } from '../smarthome/api';
 import { ConnectStep } from '../smarthome/Setup';
 import { GoogleCalendar } from '../settings/home/GoogleCalendar';
 import { BinsSection } from '../settings/home/BinsSection';
-import { IntegrationsSection } from '../settings/IntegrationsSection';
+import { useIntegrations } from '../settings/integrations';
 import { ErrorNote } from '../settings/components';
 import { useEmberAdmin } from '../ember-admin/data';
 import { EmberSwitch } from '../ember-admin/EmberConsent';
@@ -164,18 +164,20 @@ export function DietaryStep() {
   );
 }
 
-type Service = 'google' | 'bins' | 'ember' | 'homeassistant';
-const SERVICES: { id: Service; label: string; icon: ReactNode; module?: ModuleKey }[] = [
-  { id: 'google', label: 'Google Calendar', icon: <CalendarDays size={18} /> },
+type Service = 'google' | 'bins' | 'homeassistant';
+/** `offer`: shown only while the server says this household can connect it. */
+const SERVICES: { id: Service; label: string; icon: ReactNode; offer?: HouseholdConnection['id'] }[] = [
+  { id: 'google', label: 'Google Calendar', icon: <CalendarDays size={18} />, offer: 'google-calendar' },
   { id: 'bins', label: 'Bin days', icon: <Trash2 size={18} /> },
-  { id: 'ember', label: 'Ember and more', icon: <Flame size={18} /> },
-  { id: 'homeassistant', label: 'Home Assistant', icon: <PlugZap size={18} />, module: 'smarthome' },
+  { id: 'homeassistant', label: 'Home Assistant', icon: <PlugZap size={18} />, offer: 'home-assistant' },
 ];
 
 export function IntegrationsStep() {
-  const enabled = useModuleEnabled();
-  const [service, setService] = useState<Service>('google');
-  const shown = SERVICES.filter((s) => !s.module || enabled(s.module));
+  const offers = useIntegrations();
+  const [chosen, setService] = useState<Service | null>(null);
+  if (offers.isLoading) return <LoadingBlock />;
+  const shown = SERVICES.filter((s) => !s.offer || offers.data?.connections.some((c) => c.id === s.offer));
+  const service = shown.some((s) => s.id === chosen) ? chosen : shown[0]?.id;
   return (
     <div className="onb-embed">
       <div className="onb-tabs" role="tablist" aria-label="Services">
@@ -189,7 +191,6 @@ export function IntegrationsStep() {
       <div role="tabpanel" className="onb-tabpanel">
         {service === 'google' && <GoogleCalendar inGuide />}
         {service === 'bins' && <BinsSection />}
-        {service === 'ember' && <IntegrationsSection />}
         {service === 'homeassistant' && <HomeAssistantConnect />}
       </div>
     </div>
@@ -218,8 +219,8 @@ export function EmberStep() {
   return (
     <Card className="onb-area">
       <p>
-        Ember is Homewick’s helper. It can write a short briefing and answer questions about your calendar, lists and meals. With an AI provider it can also chat, and then some of your
-        household’s information is sent to that provider.
+        Ember is Homewick’s helper. It can write a short briefing and answer questions about your calendar, lists and meals. With AI switched on it can also chat, and then some of your
+        household’s information is sent to an AI service. The note below says which, and what.
       </p>
       <p className="muted">Everything else in Homewick works without it. You can switch it on or off later in Settings → Ember AI.</p>
       <EmberSwitch state={q.data} />

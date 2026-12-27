@@ -58,7 +58,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   /** Waiting for the member to confirm what would go to Google (the server refuses without it). */
   const [asking, setAsking] = useState<{ ask: SendAsk; confirm: () => void } | null>(null);
 
-  const working = !status.needsReconnect;
+  const working = status.configured && !status.needsReconnect;
   const sending = status.sendToGoogle === true;
   const calendars = useGoogleCalendars(working);
   const options = useGoogleOptions();
@@ -241,7 +241,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
           <div className="hs-gcal__who">
             <span className="hs-gcal__email">{status.email || 'Your Google account'}</span>
             <Meta>
-              <span>{status.needsReconnect ? 'Not syncing' : sync.isPending ? 'Checking now…' : status.links.length === 0 ? 'Connected' : lastChecked ? `Checked ${relativeTime(lastChecked)}` : 'Not checked yet'}</span>
+              <span>{status.needsReconnect || !status.configured ? 'Not syncing' : sync.isPending ? 'Checking now…' : status.links.length === 0 ? 'Connected' : lastChecked ? `Checked ${relativeTime(lastChecked)}` : 'Not checked yet'}</span>
               <span>{sending ? 'Both ways' : 'Into Homewick only'}</span>
               {status.pendingChanges > 0 && <span>{plural(status.pendingChanges, 'change')} waiting to go to Google</span>}
             </Meta>

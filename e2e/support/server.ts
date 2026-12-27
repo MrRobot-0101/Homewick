@@ -35,7 +35,17 @@ export interface ServerOptions {
   /** Restoring from Settings is switched on, and Homewick is started again when it stops for that, as Docker or systemd would. */
   restoreInApp?: boolean;
   reminders?: boolean;
+  /** More settings for the server, as its .env would give them (made-up keys only). */
+  env?: Record<string, string>;
 }
+
+/** What a Homewick Cloud host gives a household. The gateway address answers nothing, and no licence is delivered, so the household is on Free. */
+export const CLOUD_ENV: Record<string, string> = {
+  HOMEWICK_CLOUD: '1',
+  HOMEWICK_INSTALLATION_ID: '11111111-1111-4111-8111-111111111111',
+  HOMEWICK_AI_GATEWAY_URL: 'http://127.0.0.1:9',
+  HOMEWICK_AI_GATEWAY_TOKEN: 'e2e-'.repeat(10),
+};
 
 /**
  * A real Homewick server on a free port with its own empty, temporary data folder. It serves the built web app
@@ -63,6 +73,7 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
         HOMEWICK_DISABLE_JOBS: '1',
         ...(options.restoreInApp ? { HOMEWICK_RESTORE_IN_APP: '1' } : {}),
         TZ: 'Europe/London',
+        ...options.env,
       },
       stdio: [options.reminders ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });

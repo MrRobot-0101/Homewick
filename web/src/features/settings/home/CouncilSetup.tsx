@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { format, isValid, parseISO } from 'date-fns';
-import { ArrowLeft, ChevronRight, MapPin, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ChevronRight, MapPin, Search } from 'lucide-react';
 import type {
   Bin,
   CouncilAddress,
@@ -14,7 +14,6 @@ import type {
   CouncilFailureReason,
   CouncilFieldSlot,
   CouncilFieldSpec,
-  CouncilHosting,
   CouncilIdentifyResult,
   CouncilListItem,
   CouncilStatusPlus,
@@ -22,7 +21,6 @@ import type {
 } from '@homewick/shared';
 import { normalisePostcode, PLACEHOLDERS, supportLabel } from '@homewick/shared';
 import { api, ApiRequestError, isRefusal } from '../../../lib/api';
-import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Field, LoadingBlock, Modal, Select, Spinner, TextInput, toast } from '../../../ui';
 import { CouncilNote } from './CouncilNote';
@@ -78,57 +76,18 @@ export function DateRun({ dates, show = 3 }: { dates: readonly string[]; show?: 
   );
 }
 
-/**
- * What someone who looks after the server can do about a failure. Others are told who to ask.
- * The instructions differ by where Homewick runs: on Homewick Cloud there is nothing to install.
- */
-export function ServerHelp({ reason, isAdmin, hosting = 'self' }: { reason: CouncilFailureReason; isAdmin: boolean; hosting?: CouncilHosting }) {
-  if (reason === 'restricted') {
-    return <p className="hs-council__help">Homewick Cloud doesn’t reach council websites from your household’s server. Add your bin days by hand under “Your bins”.</p>;
+/** What someone can do about a failure that has nothing to do with the details they typed. */
+export function ServerHelp({ reason }: { reason: CouncilFailureReason }) {
+  if (reason === 'rate_limit') return <p className="hs-council__help">There’s nothing to change.</p>;
+  if (reason === 'restricted' || reason === 'not_installed' || reason === 'needs_browser' || reason === 'unknown_council') {
+    return <p className="hs-council__help">Add your bin days under “Your bins”.</p>;
   }
-  if (reason === 'rate_limit') return <p className="hs-council__help">Homewick will try again by itself later. There’s nothing to change.</p>;
-  if (reason !== 'not_installed' && reason !== 'needs_browser' && reason !== 'browser' && reason !== 'unknown_council') return null;
-  if (hosting === 'cloud') {
-    return <p className="hs-council__help">Homewick Cloud doesn’t run the council helper. Add your bin days by hand under “Your bins”.</p>;
-  }
-  if (!isAdmin) return <p className="hs-council__help">Ask whoever runs your Homewick server.</p>;
-  if (reason === 'not_installed') {
-    return (
-      <div className="hs-council__help">
-        <p>
-          With Docker Compose, put <code>HOMEWICK_VARIANT=-council</code> in <code>.env</code>, then run <code>docker compose pull</code> and <code>docker compose up -d</code>.
-        </p>
-        <p>
-          <code>COUNCIL_BINS=1</code> is only for building Homewick from its source (<code>docker build --build-arg COUNCIL_BINS=1 …</code>).
-        </p>
-      </div>
-    );
-  }
-  if (reason === 'unknown_council') {
-    return (
-      <p className="hs-council__help">
-        Update to the newest council image: <code>docker compose pull</code>, then <code>docker compose up -d</code>. Built from source? Rebuild with <code>--no-cache</code>.
-      </p>
-    );
-  }
-  return (
-    <p className="hs-council__help">
-      This council needs the browser helper (<code>COUNCIL_BINS_WEBDRIVER</code>). See <code>docs/INTEGRATIONS.md</code>.
-    </p>
-  );
+  return null;
 }
 
 type Blocker = 'not_installed' | 'needs_browser' | null;
 const blockerFor = (council: CouncilListItem, helper: CouncilStatusPlus['helper']): Blocker =>
   council.provider !== 'helper' ? null : !helper.available ? 'not_installed' : council.needsBrowser && !helper.browser ? 'needs_browser' : null;
-
-function CouncilTag({ council, helper }: { council: CouncilListItem; helper: CouncilStatusPlus['helper'] }) {
-  if (council.provider === 'builtin') return <span className="hs-badge hs-badge--good">Works out of the box</span>;
-  const blocker = blockerFor(council, helper);
-  if (blocker === 'not_installed') return <span className="hs-badge">Needs the extra helper</span>;
-  if (blocker === 'needs_browser') return <span className="hs-badge">Needs the browser helper</span>;
-  return null;
-}
 
 /** Words to search a council by: its name, other names it goes by, and its id split into words. */
 const haystack = (c: CouncilListItem): string => `${c.name} ${c.aliases.join(' ')} ${c.id.replace(/([a-z])([A-Z])/g, '$1 $2')}`.toLowerCase();
@@ -178,11 +137,9 @@ function FieldHint({ field }: { field: CouncilFieldSpec }) {
  */
 export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status: CouncilStatusPlus; bins: Bin[]; mode: 'new' | 'change' | 'review'; onClose: () => void; onManual?: () => void }) {
   const qc = useQueryClient();
-  const { isAdmin } = useAuth();
   const household = useSettings();
   const councilsQ = useCouncilList(true);
   const connection = status.connection;
-  const hosting = status.hosting ?? 'self';
   // Late replies (the household changed council or typed something else meanwhile) are recognised and dropped.
   const gate = useRef(createRequestGate()).current;
 
@@ -334,16 +291,6 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
       if (!reply.ok) return showError(reply.error);
       setAddresses(reply.value);
     },
-  });
-
-  const recheck = useMutation({
-    mutationFn: () => api.get<CouncilStatusPlus>('/api/bins/council?recheck=1'),
-    onSuccess: (fresh) => {
-      qc.setQueryData(COUNCIL_KEY, fresh);
-      setHelper(fresh.helper);
-      if (!fresh.helper.available) toast("Still not there — the council helper isn't switched on on this server", 'info');
-    },
-    onError: showError,
   });
 
   const save = useMutation({
@@ -583,27 +530,11 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
       <form id={formId} className="hs-form" onSubmit={submitDetails} noValidate>
         <div className="hs-council__chosen">
           <span className="hs-council__chosen-name">{council.name}</span>
-          <CouncilTag council={council} helper={helper} />
         </div>
 
-        {blocker === 'not_installed' && (
-          <Callout
-            tone="warning"
-            title={hosting === 'cloud' ? `${council.name} can't be asked from Homewick Cloud` : `${council.name} needs the extra council helper`}
-            action={
-              hosting === 'cloud' ? undefined : (
-                <Button icon={<RefreshCw size={16} />} onClick={() => recheck.mutate()} loading={recheck.isPending}>
-                  Check again
-                </Button>
-              )
-            }
-          >
-            <ServerHelp reason={hosting === 'cloud' ? 'restricted' : 'not_installed'} isAdmin={isAdmin} hosting={hosting} />
-          </Callout>
-        )}
-        {blocker === 'needs_browser' && (
-          <Callout tone="warning" title={`${council.name} needs the browser helper`}>
-            <ServerHelp reason="needs_browser" isAdmin={isAdmin} hosting={hosting} />
+        {blocker && (
+          <Callout tone="warning" title={`${council.name} can’t be looked up automatically`}>
+            <ServerHelp reason={blocker} />
           </Callout>
         )}
 
@@ -748,7 +679,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
         {problem && (
           <Callout tone="warning" title="That didn’t work">
             {problem.message}
-            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} hosting={hosting} />}
+            {problem.reason && <ServerHelp reason={problem.reason} />}
           </Callout>
         )}
         {manualOffer}
@@ -806,7 +737,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
         {problem && (
           <Callout tone="warning" title="That didn’t save">
             {problem.message}
-            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} hosting={hosting} />}
+            {problem.reason && <ServerHelp reason={problem.reason} />}
           </Callout>
         )}
         {manualOffer}
@@ -864,7 +795,6 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
     }
   };
 
-  const builtin = councils.filter((c) => c.provider === 'builtin').length;
   return (
     <div className="hs-form">
       <Field label="Which council collects your bins?">
@@ -887,12 +817,6 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
         </span>
       </Field>
 
-      {!helper.available && builtin > 0 && (
-        <p className="hs-council__hint">
-          Only councils marked <span className="hs-badge hs-badge--good">Works out of the box</span> work on this server.
-        </p>
-      )}
-
       <div className="hs-council__list" id="hs-council-list" role="listbox" aria-label="Councils" ref={listRef}>
         {shown.map(({ council: c }, i) => (
           <button
@@ -907,7 +831,6 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
             onMouseMove={() => setActive(i)}
           >
             <span className="hs-council__option-name">{c.name}</span>
-            <CouncilTag council={c} helper={helper} />
             <ChevronRight size={18} aria-hidden="true" className="hs-row__chevron" />
           </button>
         ))}

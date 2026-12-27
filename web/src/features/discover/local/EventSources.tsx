@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { ArrowLeft, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
 import type { DiscoverSourceStatus } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
-import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
+import { Button, Card, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
 import { QueryError } from '../states';
+import { useIntegrations } from '../../settings/integrations';
 import { useSourceActions, useSources } from './data';
 import { safeHref } from '../../../lib/safeLink';
 import { isRefusal } from '../../../lib/api';
@@ -24,10 +25,12 @@ function ago(iso: string | null): string {
 /** Admin: every configured source with its health, timings, counts, API usage and controls. */
 export function EventSources() {
   const { isAdmin } = useAuth();
-  const q = useSources(isAdmin);
+  const view = useIntegrations();
+  const q = useSources(isAdmin && view.data?.diagnostics === true);
   const actions = useSourceActions();
 
-  if (!isAdmin) return <EmptyState title="For admins" body="Family admins only." />;
+  // Only for whoever runs the server, where they switched diagnostics on (Settings → Integrations → Server diagnostics).
+  if (!isAdmin || (view.data && !view.data.diagnostics)) return <Navigate to="/settings/integrations" replace />;
   if (q.isPending) return <LoadingBlock label="Loading sources…" />;
   if (!q.data || isRefusal(q.error)) return <QueryError title="Couldn't load the sources" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} />;
   const o = q.data;
@@ -39,9 +42,9 @@ export function EventSources() {
 
   return (
     <div className="dsc-tab lev-sources">
-      <Link className="h-btn h-btn--ghost h-btn--md lev-back" to="/discover/settings">
+      <Link className="h-btn h-btn--ghost h-btn--md lev-back" to="/settings/integrations/diagnostics">
         <ArrowLeft size={18} aria-hidden="true" />
-        <span>Discover settings</span>
+        <span>Server diagnostics</span>
       </Link>
       <Card className="lev-stats">
         <dl>
@@ -116,7 +119,6 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
         <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unavailable ? 'Not available here' : unlicensed ? 'Off: needs setting up' : STATUS_TEXT[s.status]}</span>
       </div>
       {s.message && <p className="lev-src__msg">{s.message}</p>}
-      {unlicensed && !unavailable && <p className="lev-src__msg muted">See Settings → Integrations → Data providers.</p>}
       {s.lastError && s.status !== 'ok' && <p className="lev-src__err">Last error: {s.lastError}</p>}
       <dl className="lev-src__facts">
         <div>
@@ -156,7 +158,7 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
         </div>
       </dl>
 
-      {s.needsKey && (
+      {s.needsKey && !s.keyHelp?.includes('set on the server') && (
         <form
           className="lev-src__key"
           onSubmit={(e) => {

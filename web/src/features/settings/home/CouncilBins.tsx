@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Landmark, MapPin, Pencil, RefreshCw } from 'lucide-react';
-import type { Bin, CouncilConnectionPlus, CouncilDisconnectResult, CouncilHosting, CouncilStatusPlus } from '@homewick/shared';
+import type { Bin, CouncilConnectionPlus, CouncilDisconnectResult, CouncilStatusPlus } from '@homewick/shared';
 import { api, isRefusal } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, Modal, Switch, toast, toastError } from '../../../ui';
@@ -73,14 +73,8 @@ export function CouncilBinsCard({ bins, onAddByHand }: { bins: Bin[]; onAddByHan
     onError: toastError,
   });
 
-  const recheck = useMutation({
-    mutationFn: () => api.get<CouncilStatusPlus>('/api/bins/council?recheck=1'),
-    onSuccess: (fresh) => {
-      qc.setQueryData(COUNCIL_KEY, fresh);
-      if (!fresh.helper.available) toast("Council helper still not available", 'info');
-    },
-    onError: toastError,
-  });
+  // Nothing here can be looked up (the council helper is optional): bins are added by hand, and that is all there is to say.
+  if (status && !connection && status.builtinCouncils === 0 && !status.helper.available) return null;
 
   const title = connection ? 'Bin days from your council' : 'Get bin days from your council';
 
@@ -106,7 +100,6 @@ export function CouncilBinsCard({ bins, onAddByHand }: { bins: Bin[]; onAddByHan
           bins={bins}
           canEdit={isAdult}
           isAdmin={isAdmin}
-          hosting={status.hosting ?? 'self'}
           refreshing={refresh.isPending}
           onRefresh={() => refresh.mutate()}
           onChange={() => setSetup('change')}
@@ -117,18 +110,6 @@ export function CouncilBinsCard({ bins, onAddByHand }: { bins: Bin[]; onAddByHan
         <Panel>
           <p className="muted hs-quiet">Not set up yet.</p>
         </Panel>
-      ) : status.builtinCouncils === 0 && !status.helper.available ? (
-        <Callout
-          tone="neutral"
-          title="Not available on this server"
-          action={
-            <Button icon={<RefreshCw size={16} />} onClick={() => recheck.mutate()} loading={recheck.isPending}>
-              Check again
-            </Button>
-          }
-        >
-          <ServerHelp reason={status.hosting === 'cloud' ? 'restricted' : 'not_installed'} isAdmin={isAdmin} hosting={status.hosting ?? 'self'} />
-        </Callout>
       ) : (
         <Panel>
           <div className="hs-gintro">
@@ -175,7 +156,6 @@ function Connected({
   bins,
   canEdit,
   isAdmin,
-  hosting,
   refreshing,
   onRefresh,
   onChange,
@@ -186,7 +166,6 @@ function Connected({
   bins: Bin[];
   canEdit: boolean;
   isAdmin: boolean;
-  hosting: CouncilHosting;
   refreshing: boolean;
   onRefresh: () => void;
   onChange: () => void;
@@ -255,7 +234,7 @@ function Connected({
         <div className="hs-council__notice">
           <Callout tone="warning" title="Couldn’t get the latest dates">
             {failed.message} {connection.lastFetchedAt ? `Using dates from ${relativeTime(connection.lastFetchedAt)}.` : ''} {next ? `${capitalise(next)}.` : ''}
-            <ServerHelp reason={failed.reason} isAdmin={isAdmin} hosting={hosting} />
+            <ServerHelp reason={failed.reason} />
           </Callout>
         </div>
       )}

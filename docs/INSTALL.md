@@ -78,13 +78,13 @@ These are worth knowing about:
 - **Maps for events.** Searching for a place and choosing it on a map uses
   OpenStreetMap, credited on the map as "© OpenStreetMap contributors". Place search
   and the map work as soon as Homewick can reach the internet; an admin can switch
-  either off in Settings, Integrations. To use a tile service of your own instead, set
+  either off in **Settings → Integrations**. To use a tile service of your own instead, set
   **`HOMEWICK_MAP_TILE_URL`** to an `https://` address containing `{z}`, `{x}` and
   `{y}`, **`HOMEWICK_MAP_TILE_ATTRIBUTION`** to the credit it needs (`text` or
   `text|https://link`) and, if it stops short of zoom 19, **`HOMEWICK_MAP_MAX_ZOOM`**.
   Following that service's terms is up to you. **`HOMEWICK_MAPS_PROXY=http://host:port`**
   sends place search and map tiles through a CONNECT proxy, for a server with no direct
-  internet access (Homewick Cloud sets this). Only that exact form is used.
+  internet access. Only that exact form is used.
   **`HOMEWICK_DATA_PROXY=http://host:port`** does the same for the weather forecast,
   postcode search, bank holidays and council bin days. Leave both unset on a normal
   self-hosted server: everything then connects directly, as it always has.
@@ -101,6 +101,9 @@ your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
 image is about 340 MB bigger. See
 [Bin days from your council](INTEGRATIONS.md#bin-days-from-your-council).
+
+Google Calendar, Ticketmaster and a few other extras need a key from another company:
+see [Optional integrations](#optional-integrations). You can add them any time.
 
 ### 3. Open it
 
@@ -396,7 +399,7 @@ router.
    the target below is the same.) A connector running elsewhere — on the host
    outside Docker, or on another machine — is trusted by its own address
    instead: `127.0.0.1` needs nothing for the Node.js route; otherwise list
-   the address **Settings → Integrations → Remote access** reports, e.g.
+   the address Homewick's log names ([how to find it](#finding-your-proxys-address)), e.g.
    `HOMEWICK_TRUST_PROXY=192.168.1.30`. Never list a whole range just to make
    the warning go away.
 2. **Create a public HTTP resource** for Homewick, e.g. `homewick.example.com`,
@@ -429,10 +432,12 @@ router.
    Leave everything else behind the gate.
 6. Pangolin decides who can reach Homewick; each person's Homewick PIN decides who
    is who (every adult has one).
-7. **Check it from Homewick.** Open Homewick once through the Pangolin address,
-   then look at **Settings → Integrations** (admins). **Remote access
-   (Pangolin)** says whether requests are arriving through your `PUBLIC_URL`
+7. **Check it from Homewick (optional).** Put `HOMEWICK_DIAGNOSTICS=1` in `.env` and
+   restart Homewick. Open Homewick once through the Pangolin address, then look at
+   **Settings → Integrations → Server diagnostics** (admins). **Remote access**
+   says whether requests are arriving through your `PUBLIC_URL`
    over `https`. That is all Homewick can see: it cannot test the tunnel itself.
+   Take the line out again when you are done.
 
 These details come from Pangolin's documentation at the time of writing and
 have not been tested against a live Pangolin; menu names may differ between
@@ -451,10 +456,9 @@ long as it:
 - is one Homewick trusts. By default that is only a proxy on the same machine,
   outside Docker. Any other proxy — in Docker, or elsewhere on your network (a
   NAS, say) — must be listed by its own address in `HOMEWICK_TRUST_PROXY` in
-  `.env`, for example `HOMEWICK_TRUST_PROXY=192.168.1.20`.
-  **Settings → Integrations → Remote access** names the address when one is
-  needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
-  common set-ups;
+  `.env`, for example `HOMEWICK_TRUST_PROXY=192.168.1.20`. Homewick can
+  [name the address](#finding-your-proxys-address) for you. See "Reverse
+  proxies" in [SECURITY.md](SECURITY.md) for a table of common set-ups;
 - does not buffer responses from `/api/stream`, `/api/stream/device` and
   `/api/assistant/chat` (these are long-lived live streams). If it does, Ember's
   replies still arrive, but all at once, and new devices can still be approved,
@@ -465,6 +469,20 @@ long as it:
 
 Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
 such as Caddy and nginx see that and pass them on as they are.
+
+### Finding your proxy's address
+
+When one of your trusted devices comes through a proxy that Homewick does not
+trust, Homewick's log names the proxy's address:
+
+```sh
+docker compose logs homewick | grep HOMEWICK_TRUST_PROXY   # Docker
+journalctl -u homewick | grep HOMEWICK_TRUST_PROXY         # Node.js route
+```
+
+To see the same in the app, put `HOMEWICK_DIAGNOSTICS=1` in `.env`, restart, and
+look at **Settings → Integrations → Server diagnostics** (admins), under **Remote
+access** (it is listed once `PUBLIC_URL` is set). List the address only if it is your own proxy.
 
 ## Setting PUBLIC_URL
 
@@ -488,6 +506,38 @@ browsers treat them as different sites — an invite from **Settings → Family*
 is the quickest way. Once everyone has moved, remove the old entries in
 **Settings → Trusted devices** and choose new PINs
 ([why](SECURITY.md#plain-http-addresses)).
+
+## Optional integrations
+
+Homewick works without any of these. Each needs an account with another company,
+and a line in `.env` on the server:
+
+| Setting | What it adds | Account |
+| --- | --- | --- |
+| `TICKETMASTER_API_KEY` | Concerts, theatre and family shows near you | Free. For your own household only, not commercial use |
+| `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Google Calendar, two ways. Set both | Free Google Cloud project. Needs `PUBLIC_URL` with `https://` |
+| `DVLA_API_KEY` | A car's details from its registration | Free. Approval can take a few days |
+| `ANTHROPIC_API_KEY` (and `ANTHROPIC_MODEL`) | Ember's AI chat, with Claude | You pay Anthropic for use |
+
+All four need Homewick Plus. [`.env.example`](../.env.example) has a line ready for each,
+and [INTEGRATIONS.md](INTEGRATIONS.md) says how to get them and what is sent.
+
+After a change, restart Homewick:
+
+```sh
+docker compose up -d              # Docker (re-reads .env; "docker compose restart" does not)
+sudo systemctl restart homewick   # Node.js route
+```
+
+An empty line means the integration isn't shown in the app and nothing is asked
+of that company. To switch one off, empty its line and restart.
+
+**Keys you entered in the app before 0.9.21 still work**, and are used before the ones
+in `.env`. To move them, see
+[Keys you saved in the app](INTEGRATIONS.md#keys-you-saved-in-the-app-before-0921).
+
+Other settings for whoever runs the server, such as `HOMEWICK_DIAGNOSTICS=1`, are in
+[For whoever runs the server](INTEGRATIONS.md#for-whoever-runs-the-server).
 
 ## Ports
 
@@ -563,7 +613,7 @@ Node.js route are in
 [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
 Your `.env`, `compose.yaml` and `deploy/Caddyfile` are not in the
-backups: keep your own copy of them.
+backups: keep your own copy of them. `.env` holds any keys you set there.
 
 ## Updating
 
@@ -619,7 +669,7 @@ To see that it worked: **Settings → About Homewick** shows the version, and **
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.20`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.21`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 **`latest` is always the newest stable release.** It only moves when a stable release is published, and never
@@ -856,9 +906,10 @@ should answer `{"ok":true,"name":"hearth"}`. With Docker, `docker compose ps`
 shows `healthy` once Homewick has been up for a minute, and
 `docker compose logs -f homewick` shows its log. Inside the app,
 **Settings → About Homewick** shows "Server connected". Admins can also look at
-**Settings → Integrations**, which shows how each outside service is doing
-and when it last worked, and **Settings → Backups**, which shows the last
-checked backup and the last restore test.
+**Settings → Integrations**, which says when something you use isn't working,
+and **Settings → Backups**, which shows the last
+checked backup and the last restore test. For how each outside service is doing,
+switch on [server diagnostics](INTEGRATIONS.md#server-diagnostics).
 
 ## Troubleshooting
 

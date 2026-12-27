@@ -12,7 +12,7 @@
   <a href="https://preview.homewick.app/">Try the demo</a> ·
   <a href="https://homewick.app/pricing/">Compare editions</a> ·
   <a href="#install-with-docker">Install</a> ·
-  <a href="https://github.com/MrRobot-0101/Homewick/releases/latest">Latest release: 0.9.20</a>
+  <a href="https://github.com/MrRobot-0101/Homewick/releases/latest">Latest release: 0.9.21</a>
 </p>
 
 ## See Homewick in action
@@ -29,7 +29,7 @@ Homewick brings calendars, chores, shopping, meals and the rest of family life t
 Run Homewick on your own server with Docker, without a subscription. The self-hosted app has no telemetry; your household records are stored on your own hardware. Optional integrations may send information to the services you choose, as explained below.
 
 > [!NOTE]
-> Homewick is in active development (pre-1.0). Before updating, keep a backup and read the [changelog](CHANGELOG.md). Pin a release (`HOMEWICK_TAG=0.9.20`) if you prefer to update manually.
+> Homewick is in active development (pre-1.0). Before updating, keep a backup and read the [changelog](CHANGELOG.md). Pin a release (`HOMEWICK_TAG=0.9.21`) if you prefer to update manually.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -47,11 +47,11 @@ Screenshots use a fictional demonstration household.
 | Hosting | Your server | Your server | Managed UK hosting |
 | Family members | Unlimited | Unlimited | Unlimited |
 | Wall displays | One | Unlimited | Unlimited |
-| Advanced features | Not included | Included | Included, where supported |
+| Advanced features | Not included | Included | Most included |
 | Ember | Built-in answers and briefings | Your own AI provider or local model | Managed AI allowance; no personal AI keys |
 | Backups | On your server | On your server | Managed encrypted off-site backups |
 
-Free requires no account or subscription. Plus is a one-off licence for UK customers, not a hosting subscription. Cloud is a separate managed service; its integrations depend on provider availability, region and service terms. See the [complete edition comparison](https://homewick.app/pricing/) and [licensing feature matrix](docs/licensing/feature-matrix.json).
+Free requires no account or subscription. Plus is a one-off licence for UK customers, not a hosting subscription. Cloud is a separate managed service with most Plus features: Google Calendar is planned there, and Home Assistant and your own deal feeds need your own server. See the [complete edition comparison](https://homewick.app/pricing/) and [licensing feature matrix](docs/licensing/feature-matrix.json).
 
 ## Features
 
@@ -118,7 +118,9 @@ household. The first person becomes the admin. The page asks for a setup code, w
 `docker compose logs homewick | grep "Setup code"`.
 
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
-file next to `compose.yaml`; [.env.example](.env.example) lists them.
+file next to `compose.yaml`; [.env.example](.env.example) lists them, including the
+[optional integrations](docs/INSTALL.md#optional-integrations) that need a key from another company. An integration
+you have not set up is not shown in the app.
 
 The [install guide](docs/INSTALL.md) also covers NAS boxes, running without Docker, and running from source with
 Node.js 24 (22 works too).
@@ -140,7 +142,7 @@ you say yes (see [Privacy](#privacy)).
 
 `latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
 never installed unless you name them. Docker keeps the old versions; to free the space, see
-[Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.20` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
+[Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.21` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -169,16 +171,19 @@ Free includes the everyday services below. The advanced integrations in the seco
 
 | Integration | Requirements and limitations |
 | --- | --- |
-| Google Calendar two-way sync | Google client ID and secret, HTTPS, each adult connects their own account |
-| Automatic council bin dates | Supported UK council; some need the optional council helper |
+| Google Calendar two-way sync | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the server (free from Google), HTTPS, each adult connects their own account |
+| Automatic council bin dates | A supported UK council and the optional council helper on your server |
 | Home Assistant | Address and token for your own Home Assistant |
 | Recipe import | A supported recipe website |
 | Ember AI chat and advanced actions | Your own cloud API key or compatible local model; provider charges may apply |
-| Local events and deals | Only permitted feeds and provider licences; Ticketmaster is personal non-commercial self-hosting with your own key, not Cloud |
+| Local events | Community calendars you add; Ticketmaster with your own free key, `TICKETMASTER_API_KEY` on the server, for personal non-commercial self-hosting only |
+| Places near you | OpenStreetMap; an admin switches it on |
 | Deal feeds, affiliate offers | User-supplied feeds or authorised operator feeds; availability and agreement conditions apply |
-| Vehicle information and EV charging prices | Optional DVLA API key and supported tariffs; advanced vehicle and tariff features require Plus |
+| Vehicle information and EV charging prices | A free DVLA key for look-ups, `DVLA_API_KEY` on the server; supported tariffs for charging prices |
 
-On Homewick Cloud, managed integrations and regional listings are available only where configured and permitted; some self-hosted integrations, keys and personal-use-only services are not supported. Cloud is not open for new households.
+How to set each one up is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+On Homewick Cloud there are no keys to get. Weather, maps, phone notifications and bin dates from supported councils work there, with local events and places in supported areas. Google Calendar is planned. Home Assistant and deal feeds are self-hosted only. Cloud is not open for new households.
 
 See [the integrations guide](docs/INTEGRATIONS.md) for exact setup requirements, what is sent to providers and current availability.
 
@@ -195,9 +200,9 @@ list below.
 Some things do leave your server:
 
 - **Built in, with nothing to set up.** The weather forecast (your home's position goes to the forecast service),
-  looking up a place by name, bank holidays, and notifications to phones, which travel through your browser
-  maker's push service (Google, Mozilla, Apple or Microsoft). An admin can switch each data provider off in
-  **Settings → Integrations → Data providers**.
+  looking up a place by name, maps, bank holidays, and notifications to phones, which travel through your browser
+  maker's push service (Google, Mozilla, Apple or Microsoft). An admin can switch off the forecast, maps, address and
+  postcode search and bank holidays in **Settings → Integrations → Privacy and preferences**.
 - **Looking for new versions, if you switch it on.** At most once a day, your server reads one small public file
   from homewick.app. It sends nothing about your household, not even the version you run. The website sees your
   internet address, as any website does. It is off until an admin says yes, and can be switched off in
@@ -214,10 +219,9 @@ Some things do leave your server:
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one and exactly what it sends.
 
 **Homewick Cloud is different.** It is hosting: your household's data is stored on Homewick Cloud's servers,
-not your own. Ember there uses Homewick Cloud's AI gateway, so what you ask Ember passes through it. Event
-listings and offers are fetched by Homewick Cloud for every household. Where the regional catalogue of places is
-switched on, it is asked only for public places in a coarse area (about 40 by 20 km), never for anything about
-your household.
+not your own. Ember there uses Homewick Cloud's AI gateway, so what you ask Ember passes through it. Local
+events and places come from Homewick Cloud's own lists, which are asked only about a coarse area (about 40 by
+20 km), never for anything about your household.
 
 Use an `https://` address, give adults a PIN, keep invite and display links to yourselves, and prefer a
 private network such as Tailscale to opening Homewick to the whole internet.

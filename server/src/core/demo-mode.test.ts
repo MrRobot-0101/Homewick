@@ -15,7 +15,8 @@ import { buildApp } from '../app.js';
 import { cookieFrom, TEST_PIN } from '../test/helpers.js';
 import { DemoNetworkBlockedError, isDemoDataDir, isLoopbackHost, networkGuardActive } from './demo.js';
 import { SIMULATED_NOTE } from '../modules/assistant/demo.js';
-import { SAMPLE_MARK } from '../modules/discover/sources/demo.js';
+import { discoverHandle } from '../modules/discover/index.js';
+import { demoSources, SAMPLE_MARK } from '../modules/discover/sources/demo.js';
 
 /* Record anything that gets past the guard to the real network: fetch and raw sockets, wrapped BEFORE the guard. */
 const leaked: string[] = [];
@@ -151,9 +152,8 @@ describe('demo mode', () => {
       const res = await call('GET', url);
       expect(res.status, `${url}: ${res.raw.slice(0, 200)}`).toBe(200);
     }
-    // The council list is the national one.
-    const councils = await call<{ id: string; name: string }[]>('GET', '/api/bins/council/councils');
-    expect(councils.body.length).toBeGreaterThan(100);
+    // No council can be looked up from the demo, so none is offered.
+    expect((await call('GET', '/api/bins/council/councils')).body).toEqual([]);
     expect((await call('GET', '/api/discover/areas')).body.areas).toEqual([expect.objectContaining({ name: 'Larkmoor', groupLabel: 'Larkmoor and around' })]);
   });
 
@@ -199,9 +199,13 @@ describe('demo mode', () => {
   }, 30_000);
 
   it('Discover shows simulated sources whose events and offers are marked "Sample (demo)"', async () => {
-    const sync = await call<{ sources: { id: string; label: string }[] }>('POST', '/api/discover/admin/sync');
-    expect(sync.status, sync.raw.slice(0, 300)).toBe(200);
-    expect(sync.body.sources.map((s) => s.label)).toEqual(['Simulated', 'Simulated']);
+    // Read by the server itself; the page for running them by hand is for diagnostics, which a demo never has.
+    expect((await call('POST', '/api/discover/admin/sync')).status).toBe(404);
+    const { sources } = discoverHandle(app)!;
+    const read = await sources.syncNow();
+    expect(read.map((o) => o.sourceId)).toEqual(demoSources().map((a) => a.id));
+    expect(read.every((o) => o.ok)).toBe(true);
+    expect(demoSources().map((a) => a.label)).toEqual(['Simulated', 'Simulated']);
     const local = await call<{ events: unknown[] }>('GET', '/api/discover/local');
     expect(local.body.events.length).toBeGreaterThan(0);
     for (const e of local.body.events) expect(JSON.stringify(e)).toContain(SAMPLE_MARK);

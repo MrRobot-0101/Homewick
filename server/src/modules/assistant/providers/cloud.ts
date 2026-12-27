@@ -73,7 +73,7 @@ const TOKENS_PER_ESTIMATE_RANGE = [0.8, 1.6] as const;
 export const MANAGED_MESSAGE = 'Ember is provided by Homewick Cloud here, so its AI provider, model and spending limits are set by Homewick Cloud.';
 export const ALLOWANCE_UNAVAILABLE = 'Allowance unavailable right now.';
 export const ALLOWANCE_NOT_OFFERED = "Your household's AI allowance is managed by Homewick Cloud.";
-const ADMIN_REFUSED = "Homewick Cloud didn't accept this household's Ember credential. Check the household's Homewick Cloud account.";
+const ADMIN_REFUSED = "Ember isn't available just now. If it goes on, contact Homewick support.";
 /** For the person chatting. */
 export const LIMIT_MESSAGE = "This month's Ember allowance has been used.";
 export const DAY_LIMIT_MESSAGE = "Today's Ember allowance has been used.";
@@ -82,9 +82,9 @@ export const SOME_LIMIT_MESSAGE = "Ember's allowance has been used for now.";
 export const LONG_CHAT_MESSAGE = 'This chat has got too long for Ember to read in one go. Start a new chat and ask again there.';
 export const LONG_REQUEST_MESSAGE =
   "That needs more reading than Ember can do in one go. Try asking for something smaller. If it keeps happening, an admin can switch off tools you don't use in Settings → Ember AI.";
-export const CLOUD_BUSY_MESSAGE = 'Ember is busy across Homewick Cloud right now. Try again later.';
-export const CLOUD_REFUSED_MESSAGE = "Ember can't use Homewick Cloud's AI for this household right now. An admin can check the household's Homewick Cloud account.";
-const NO_MODEL_MESSAGE = "Homewick Cloud didn't say which AI model Ember may use.";
+export const CLOUD_BUSY_MESSAGE = 'Ember is busy just now. Try again later.';
+export const CLOUD_REFUSED_MESSAGE = "Ember isn't available just now. If it goes on, a family admin can contact Homewick support.";
+const NO_MODEL_MESSAGE = "Ember isn't available just now. Try again later.";
 
 type Sized = Pick<ChatRequest, 'system' | 'messages' | 'tools'>;
 

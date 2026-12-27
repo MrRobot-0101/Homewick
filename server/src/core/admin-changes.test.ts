@@ -323,14 +323,16 @@ describe('important admin changes', () => {
     expect(JSON.stringify(await as(sam.cookie, '/api/activity?limit=100'))).not.toContain('AI service');
   });
 
-  it('a new Anthropic key under Integrations is recorded, never the key', async () => {
+  it('removing an Anthropic key saved by an earlier version is recorded, never the key', async () => {
     const KEY = 'sk-ant-api03-NOTREALKEY';
+    t.app.settings.patch({ integrations: { anthropicApiKey: KEY } });
     const save = (anthropicApiKey: string) => t.api<HouseholdSettings>('PATCH', '/api/settings', { integrations: { anthropicApiKey } });
-    const masked = (await save(KEY)).body.integrations.anthropicApiKey;
-    // Saved again unchanged, as the page shows it: no new line.
-    expect((await save(masked)).status).toBe(200);
+    // A page from an earlier version, still open, sends back what it was shown: no change, and no new line.
+    expect((await save('••••••••TKEY')).status).toBe(200);
+    // A new one is not taken.
+    expect((await save('sk-ant-api03-NOTREALKEY2')).status).toBe(409);
     expect((await save('')).status).toBe(200);
-    expect((await log('ai-service-key')).map((e) => e.summary)).toEqual(['Removed the Anthropic key Ember can use', 'Changed the Anthropic key Ember can use']);
+    expect((await log('ai-service-key')).map((e) => e.summary)).toEqual(['Removed the Anthropic key Ember can use']);
     expect(JSON.stringify(t.app.db.prepare('SELECT * FROM platform_activity').all())).not.toContain('NOTREALKEY');
   });
 });

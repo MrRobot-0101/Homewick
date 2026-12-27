@@ -1,6 +1,7 @@
 /** Household access, Safeguarding, Blocked content (with the rule tester), Tool permissions. */
 import { useState, type FormEvent } from 'react';
 import { Lock, Trash2 } from 'lucide-react';
+import { useSmartHomeOffered } from '../../shell/areas';
 import type { EmberAdminState, EmberMemberAccess, EmberMemberAccessInput, EmberRuleScope, EmberRuleTestResult, EmberSafetyCategory, EmberToolGroup } from '@homewick/shared';
 import { Button, Chip, IconButton, Select, Switch, TextArea, TextInput } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
@@ -167,15 +168,15 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
             ))}
           </div>
         </FormGroup>
-        <Advanced label="Provider moderation">
-          <Switch
+        <Advanced label={state.managed ? 'More protection for children' : 'Provider moderation'}>
+          {!state.managed && <Switch
             checked={g.providerModeration}
             onChange={(v) => save.mutate((x) => ({ ...x, safeguarding: { ...x.safeguarding, providerModeration: v } }))}
             label="Also check messages with a moderation service"
             description={moderators.length ? undefined : 'Needs a provider with moderation.'}
             disabled={!moderators.length}
-          />
-          {g.providerModeration && (
+          />}
+          {!state.managed && g.providerModeration && (
             <FormGroup label="Moderation service">
               <Select aria-label="Moderation service" value={g.moderationProviderId ?? ''} onChange={(e) => save.mutate((x) => ({ ...x, safeguarding: { ...x.safeguarding, moderationProviderId: e.target.value || null } }))}>
                 <option value="">Choose…</option>
@@ -276,8 +277,9 @@ function RuleTester() {
 export function ToolsPanel({ state }: { state: EmberAdminState }) {
   const save = useSaveConfig();
   const c = state.config.tools;
+  const smartHome = useSmartHomeOffered();
   const byGroup = new Map<EmberToolGroup, EmberAdminState['tools']>();
-  for (const t of state.tools) byGroup.set(t.group, [...(byGroup.get(t.group) ?? []), t]);
+  for (const t of state.tools) if (t.group !== 'smarthome' || smartHome) byGroup.set(t.group, [...(byGroup.get(t.group) ?? []), t]);
   const setTool = (id: string, on: boolean) =>
     save.mutate((x) => {
       const others = x.tools.disabled.filter((d) => d !== id);
@@ -294,12 +296,14 @@ export function ToolsPanel({ state }: { state: EmberAdminState }) {
           label="Money"
           description="Grown-ups only."
         />
-        <Switch
-          checked={c.smarthome}
-          onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, smarthome: v } }))}
-          label="Smart home"
-          description="Lights, scenes and heating only."
-        />
+        {smartHome && (
+          <Switch
+            checked={c.smarthome}
+            onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, smarthome: v } }))}
+            label="Smart home"
+            description="Lights, scenes and heating only."
+          />
+        )}
         <Advanced label="Every tool">
           {[...byGroup.entries()].map(([group, tools]) => (
             <div key={group} className="emb-toolgroup">

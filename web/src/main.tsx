@@ -39,7 +39,7 @@ createRoot(document.getElementById('root')!).render(
               <EmptyState
                 icon={<CloudOff size={40} aria-hidden="true" />}
                 title="Can't reach Homewick"
-                body="Check this device is online, or that the Homewick server is running, then try again."
+                body="Homewick can't be reached. Check this device is online, then try again."
                 action={<Button onClick={retry}>Try again</Button>}
               />
             )}

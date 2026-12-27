@@ -16,6 +16,8 @@ import { checkAlbumCopies } from '../pwa';
 const ALSO_STALE: Partial<Record<Topic, QueryKey[]>> = {
   events: [['assistant', 'briefing', 'household']],
   bins: [['assistant', 'briefing', 'household']],
+  // Google Calendar connected or disconnected.
+  feeds: [['settings', 'integrations']],
 };
 
 /**

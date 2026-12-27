@@ -27,6 +27,8 @@ import { DevicesSection } from './DevicesSection';
 import { TrustedDevicesSection } from './TrustedDevicesSection';
 import { FeedLinksSection } from './FeedLinksSection';
 import { IntegrationsSection } from './IntegrationsSection';
+import { ServerDiagnostics } from './ServerDiagnostics';
+import { SourcesPage } from './SourcesPage';
 import { EmberAdminSection } from '../ember-admin/EmberAdminSection';
 import { AboutSection, InstallHelp } from './AboutSection';
 import { HelpSection } from './HelpSection';
@@ -88,6 +90,22 @@ export default function SettingsFeature() {
             <Route path="feed-links" element={<SectionPage slug="feed-links"><FeedLinksSection /></SectionPage>} />
             <Route path="ember-admin" element={<SectionPage slug="ember-admin"><EmberAdminSection /></SectionPage>} />
             <Route path="integrations" element={<SectionPage slug="integrations"><IntegrationsSection /></SectionPage>} />
+            <Route
+              path="integrations/diagnostics"
+              element={
+                <SectionPage slug="integrations" title="Server diagnostics" description="For whoever runs this server." back={{ to: '/settings/integrations', label: 'Integrations' }}>
+                  <ServerDiagnostics />
+                </SectionPage>
+              }
+            />
+            <Route
+              path="about/sources"
+              element={
+                <SectionPage slug="about" title="Sources and acknowledgements" description="Whose information Homewick uses." back={{ to: '/settings/about', label: 'About Homewick' }}>
+                  <SourcesPage />
+                </SectionPage>
+              }
+            />
             <Route path="activity" element={<SectionPage slug="activity"><ActivityLog /></SectionPage>} />
             <Route path="recently-deleted" element={<SectionPage slug="recently-deleted"><RecentlyDeleted /></SectionPage>} />
             <Route path="setup" element={<SectionPage slug="setup"><SetupGuide /></SectionPage>} />

@@ -106,6 +106,8 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     // Licence first (core/providers): never on Homewick Cloud or a commercial server until Ticketmaster approves
     // commercial use. While it is not active, no request is made and the stored windows are not shown.
     if (!app.providers.permits('ticketmaster')) return null;
+    // Off in its own switch: no request is made.
+    if ((app.db.prepare("SELECT enabled FROM discover_sources WHERE id = 'ticketmaster'").get() as { enabled: number | null } | undefined)?.enabled === 0) return null;
     const apiKey = (s.integrations.ticketmasterApiKey ?? '').trim();
     if (!apiKey || typeof s.latitude !== 'number' || typeof s.longitude !== 'number') return null;
     if (!Number.isFinite(s.latitude) || !Number.isFinite(s.longitude)) return null;

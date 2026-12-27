@@ -887,7 +887,7 @@ describe('discover API', () => {
     vi.useRealTimers();
   });
 
-  const setKey = () => t.api('PATCH', '/api/settings', { integrations: { ticketmasterApiKey: 'tm-test-key' } });
+  const setKey = async () => t.app.settings.patch({ integrations: { ticketmasterApiKey: 'tm-test-key' } } as never);
   const health = async (name: string) => (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body.find((h) => h.name === name);
 
   describe('nearby events', () => {
@@ -1090,7 +1090,9 @@ describe('discover API', () => {
         'deals.example.co.uk': () => xml(RSS_FIXTURE),
         'offers.example.org': () => xml(ATOM_FIXTURE, 'application/atom+xml'),
       });
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: feeds } });
+      // Refused when added now; a list saved by an earlier version may still hold some.
+      expect((await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: feeds })).status).toBe(400);
+      t.app.settings.patch({ integrations: { dealFeeds: feeds } });
 
       const res = await t.api<Deal[]>('GET', '/api/discover/deals');
       expect(res.status).toBe(200);
@@ -1127,7 +1129,7 @@ describe('discover API', () => {
           return xml(RSS_FIXTURE);
         },
       });
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL, ATOM_URL] } }); // the Atom host is unreachable throughout
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL, ATOM_URL] }); // the Atom host is unreachable throughout
       const first = await t.api<Deal[]>('GET', '/api/discover/deals');
       expect(first.status).toBe(200);
       expect(first.body).toHaveLength(5);
@@ -1153,7 +1155,7 @@ describe('discover API', () => {
       // Both readable again: back to "ok".
       mode = 'ok';
       stubFetch({ 'deals.example.co.uk': () => xml(RSS_FIXTURE) });
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL] } });
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL] });
       vi.setSystemTime(new Date(NOW.getTime() + 12 * 3_600_000));
       await t.api<Deal[]>('GET', '/api/discover/deals');
       expect(await health('deal-feeds')).toMatchObject({ status: 'ok', message: 'Read 1 deal feed', detail: { feeds: 1, failed: 0 } });
@@ -1161,7 +1163,7 @@ describe('discover API', () => {
 
     it('drops deals that have expired', async () => {
       stubFetch({ 'deals.example.co.uk': () => xml(RSS_FIXTURE) });
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL] } });
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL] });
       vi.setSystemTime(new Date('2026-07-02T09:00:00Z')); // the Bath offer ended on 30 June
       const res = await t.api<Deal[]>('GET', '/api/discover/deals');
       expect(res.body.map((d) => d.title)).not.toContain('2-night spa break in Bath – was £120 now £79pp');
@@ -1377,7 +1379,7 @@ describe('discover API', () => {
     it('suggests a night away on a free weekend, with a matching deal and dated search links', async () => {
       stubFetch({ 'deals.example.co.uk': () => xml(RSS_FIXTURE) });
       await addFamily();
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL] } });
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL] });
       stubServices(t, {
         weather: forecast('sunny', 10),
         // This Saturday is taken, so the first free weekend is 20–21 June.
@@ -1621,7 +1623,7 @@ describe('discover API', () => {
         'deals.example.co.uk': () => xml(RSS_FIXTURE),
       });
       await setKey();
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL] } });
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL] });
       stubServices(t, { weather: forecast('sunny'), occurrences: [], holidays: [] });
       await t.api('GET', '/api/discover/suggestions');
       expect(callsTo(fetchMock, TM_HOST)).toHaveLength(1);
@@ -1647,7 +1649,7 @@ describe('discover API', () => {
     it('does not fail when every provider is unreachable', async () => {
       stubFetch({});
       await setKey();
-      await t.api('PATCH', '/api/settings', { integrations: { dealFeeds: [RSS_URL] } });
+      await t.api('PATCH', '/api/integrations/sources/deal-feeds', { addresses: [RSS_URL] });
       const res = await t.api('POST', '/api/discover/refresh');
       expect(res.status).toBe(200);
       expect((await t.api<NearbyEvent[]>('GET', '/api/discover/events')).body).toEqual([]);

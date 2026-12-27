@@ -154,6 +154,12 @@ export class SourceStateStore {
       .run(JSON.stringify(lines), id);
   }
 
+  /** As if never tried: the next look at what is due reads it, whatever its usual interval. */
+  readSoon(id: string): void {
+    this.get(id);
+    this.db.prepare('UPDATE discover_sources SET last_attempt_at = NULL, next_run_at = NULL, backoff_until = NULL, consecutive_failures = 0 WHERE id = ?').run(id);
+  }
+
   /** Count calls against the household-local day `day` ("YYYY-MM-DD"). */
   addCalls(id: string, day: string, calls: number): void {
     if (calls <= 0) return;

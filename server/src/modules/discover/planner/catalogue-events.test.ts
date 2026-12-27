@@ -275,7 +275,7 @@ describe('shadow mode and self-hosted servers', () => {
     stub(items);
     try {
       await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
-      expect((await t.api('GET', '/api/discover/regional')).body.items).toBeGreaterThan(0);
+      expect((t.app.db.prepare('SELECT COUNT(*) AS n FROM planner_places').get() as { n: number }).n).toBeGreaterThan(0);
       expect((await t.api('GET', '/api/discover/catalogue')).body).toMatchObject({ active: false, events: 0 });
       expect((await t.api('GET', '/api/discover/local')).body.events).toEqual([]);
     } finally {

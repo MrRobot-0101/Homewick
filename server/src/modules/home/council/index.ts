@@ -646,6 +646,8 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     const builtin = [...all.values()].filter((c) => c.info.provider === 'builtin').length;
     const r = row();
     const grownUp = role === 'admin' || role === 'adult';
+    // The helper's version, and whether it differs from the one Homewick was checked with: for whoever runs the server.
+    const diagnostics = role === 'admin' && app.config.diagnostics && !app.config.cloud;
     let connection: CouncilConnectionPlus | null = null;
     if (r) {
       const mappings = mappingsOf(r);
@@ -669,10 +671,11 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
         unmappedTypes: unmapped,
         collections,
         lastFetchedAt: r.last_fetched_at,
-        lastAttemptAt: r.last_attempt_at,
-        lastError: parseJson<CouncilFailure | null>(r.last_error, null),
-        consecutiveFailures: r.consecutive_failures,
-        nextRefreshAt: r.next_refresh_at,
+        // How the look-up is going is for whoever can do something about it.
+        lastAttemptAt: grownUp ? r.last_attempt_at : null,
+        lastError: grownUp ? parseJson<CouncilFailure | null>(r.last_error, null) : null,
+        consecutiveFailures: grownUp ? r.consecutive_failures : 0,
+        nextRefreshAt: grownUp ? r.next_refresh_at : null,
         details: grownUp && known ? describeSavedDetails(known.info.capability, { postcode: r.postcode, houseNumber: r.house_number, uprn: r.uprn }) : [],
         review: review ? { state: review.state, held: review.held, message: review.message } : { state: 'ok', held: false, message: '' },
         capability: known ? { review: known.info.capability.review, support: known.info.capability.support, browser: known.info.capability.browser } : null,
@@ -680,10 +683,10 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     }
     return {
       builtinCouncils: builtin,
-      helper: { available: helper.available, version: helper.version, browser: state.helper.webdriver() !== null, councils: all.size - builtin },
+      helper: { available: helper.available, version: diagnostics ? helper.version : null, browser: state.helper.webdriver() !== null, councils: all.size - builtin },
       connection,
       hosting: hosting(),
-      drift: grownUp ? await drift() : null,
+      drift: diagnostics ? await drift() : null,
     };
   }
 
@@ -696,7 +699,14 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     return status(role);
   });
 
-  app.get('/api/bins/council/councils', async (): Promise<CouncilListItem[]> => [...(await councils()).values()].map((c) => c.info));
+  /** Only the councils that can be looked up from here, and the one already connected. */
+  async function offered(): Promise<CouncilListItem[]> {
+    const helper = await probe();
+    const browser = state.helper.webdriver() !== null;
+    const mine = row()?.council_id;
+    return [...(await councils()).values()].map((c) => c.info).filter((c) => c.id === mine || c.provider === 'builtin' || (helper.available && (!c.needsBrowser || browser)));
+  }
+  app.get('/api/bins/council/councils', async (): Promise<CouncilListItem[]> => offered());
 
   app.post('/api/bins/council/addresses', { config: { adult: true } }, async (req): Promise<CouncilAddress[]> => {
     const input = parse(addressSearchSchema, req.body);
@@ -728,7 +738,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     const postcode = normalisePostcode(oneLine(input.postcode));
     if (!postcode) throw badRequest("postcode: that doesn't look like a UK postcode");
     if (!allowIdentify(req.ip)) throw slowDown();
-    const names = new Map([...(await councils()).values()].map((c) => [c.info.id, c.info.name]));
+    const names = new Map((await offered()).map((c) => [c.id, c.name]));
     return identifyCouncil(postcode, { fetch: state.fetch, permits: (id) => app.providers.permits(id), userAgent: () => app.providers.userAgent(), names });
   });
 

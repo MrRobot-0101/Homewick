@@ -493,10 +493,8 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
       const s = app.settings.get();
       try {
         const provider = weatherProvider(app);
-        if (!provider) {
-          reportHealth(app, 'weather', false, 'No forecast provider is licensed for this server (Settings → Integrations → Data providers).');
-          return unavailable(s);
-        }
+        // Switched off: not a fault.
+        if (!provider) return unavailable(s);
         const loc = locationOf(s, provider);
         if (!loc) return unavailable(s);
         const now = Date.now();

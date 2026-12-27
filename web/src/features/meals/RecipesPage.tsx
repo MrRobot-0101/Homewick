@@ -1,3 +1,4 @@
+import { useSettings } from '../../lib/hooks';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Globe, Heart, PenLine, Plus, Search, Sparkles } from 'lucide-react';
@@ -19,6 +20,7 @@ function sinceText(days: number | null): string {
 
 /** The family's recipe library. */
 export function RecipesPage() {
+  const canImport = useSettings()?.integrationStatus?.recipeImport !== false;
   const { isAdult, isDisplay, me } = useAuth();
   const navigate = useNavigate();
   const recipes = useRecipes();
@@ -147,7 +149,8 @@ export function RecipesPage() {
               <strong>Write one in</strong>
             </span>
           </button>
-          <PlusLock feature="meals.recipeImport">
+          {canImport && (
+            <PlusLock feature="meals.recipeImport">
             {(locked) => (
               <button type="button" disabled={locked} onClick={() => { setMenu(false); setImporting(true); }}>
                 <Globe size={20} aria-hidden />
@@ -157,7 +160,8 @@ export function RecipesPage() {
                 {locked && <PlusBadge />}
               </button>
             )}
-          </PlusLock>
+            </PlusLock>
+          )}
           <button type="button" onClick={() => { setMenu(false); setStarters(true); }}>
             <Sparkles size={20} aria-hidden />
             <span>

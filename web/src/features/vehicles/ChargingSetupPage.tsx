@@ -1,5 +1,7 @@
+import { useSettings } from '../../lib/hooks';
 import { useEffect, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useSmartHomeOffered } from '../../shell/areas';
 import type { ChargingSetup, ChargingSetupInput, ChargingTariffMode, FuelPriceFigure, FuelPriceMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { PlusButton } from '../../lib/licence';
@@ -69,6 +71,8 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
   const save = useAct(calls.saveSetup);
   const refresh = useAct(calls.refreshPrices);
   const prices = usePrices(setup.ready).data;
+  const smartHome = useSmartHomeOffered();
+  const livePrices = useSettings()?.integrationStatus?.energyPrices !== false;
   const [d, setD] = useState<Draft>(() => toDraft(setup));
   const [showErrors, setShowErrors] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -156,7 +160,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
           </div>
           <div className="veh-fieldset">
             <div className="veh-tabs">
-              <SegmentedControl options={MODES} value={d.mode} onChange={(mode) => set({ mode })} />
+              <SegmentedControl options={livePrices || setup.mode === 'agile' ? MODES : MODES.filter((m) => m.value !== 'agile')} value={d.mode} onChange={(mode) => set({ mode })} />
             </div>
             {MODE_HELP[d.mode] && <p className="veh-footnote">{MODE_HELP[d.mode]}</p>}
           </div>
@@ -283,13 +287,17 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
               <TextInput type="time" value={d.eveningNotifyTime} onChange={(e) => set({ eveningNotifyTime: e.target.value })} />
             </Field>
           )}
-          <Switch
-            checked={d.lowBatteryNudge}
-            onChange={(lowBatteryNudge) => set({ lowBatteryNudge })}
-            label="Nudge us when the battery is low and the car is not plugged in"
-            description="Needs the car linked through Home Assistant."
-          />
-          {d.lowBatteryNudge && <NumField label="Low means below" value={d.lowBatteryPercent} onChange={(lowBatteryPercent) => set({ lowBatteryPercent })} after="%" decimal={false} error={err('lowBatteryPercent')} />}
+          {(smartHome || d.lowBatteryNudge) && (
+            <>
+              <Switch
+                checked={d.lowBatteryNudge}
+                onChange={(lowBatteryNudge) => set({ lowBatteryNudge })}
+                label="Nudge us when the battery is low and the car is not plugged in"
+                description="Needs the car linked through Home Assistant."
+              />
+              {d.lowBatteryNudge && <NumField label="Low means below" value={d.lowBatteryPercent} onChange={(lowBatteryPercent) => set({ lowBatteryPercent })} after="%" decimal={false} error={err('lowBatteryPercent')} />}
+            </>
+          )}
         </Card>
 
         <Card className="veh-form">
@@ -362,7 +370,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
         <p className="veh-footnote">
           Based on a {setup.homeChargerKw} kW home charger and about {setup.chargingLossPercent}% lost while charging.
         </p>
-        {isAdmin && <FuelFeedCard setup={setup} />}
+        {isAdmin && setup.fuelFeed.offered && <FuelFeedCard setup={setup} />}
       </div>
     </div>
   );

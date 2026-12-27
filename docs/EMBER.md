@@ -74,7 +74,7 @@ This section requires self-hosted Plus. On Cloud, see [managed Ember](#homewick-
 | Provider | Where it runs | Needs | Notes |
 |---|---|---|---|
 | OpenAI | Cloud | API key | Also offers moderation (see Safeguarding) |
-| Anthropic | Cloud | API key | The 0.5 key in Settings → Integrations keeps working |
+| Anthropic | Cloud | API key | Can also be set on the server: see below |
 | Google Gemini | Cloud | API key | |
 | DeepSeek | Cloud | API key | |
 | Groq | Cloud | API key | |
@@ -91,6 +91,10 @@ This section requires self-hosted Plus. On Cloud, see [managed Ember](#homewick-
   the computer running Ollama. Addresses outside your network are refused for local providers, and
   cloud providers can't point at your network (this protects against SSRF). Homewick connects only to
   the address it checked, and does not follow redirects.
+- **An Anthropic key on the server:** `ANTHROPIC_API_KEY` in `.env` adds Anthropic for you, as long as no
+  provider has been added and Ember's settings have not been changed here yet. After that, add it here.
+  [INTEGRATIONS.md](INTEGRATIONS.md#ember-and-ai-providers) has the details. An Anthropic key saved in the
+  app by an earlier version keeps working, and is listed under **Settings → Integrations → Saved keys**.
 - **Model names** are never built in. Type them as the provider writes them, or use *List the
   provider's models* once the provider is saved.
 - **Advanced settings** per provider: timeout, requests a minute, and retries (0–2, never once a reply has
@@ -427,8 +431,8 @@ Homewick server, without AI. A place someone hides with **Not for us** is left o
 choose **Show again** under **Places you have hidden**.
 
 **Where places come from.** Discover's local listings (with their own licences), built-in at-home ideas, your
-bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
-on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional
+bucket list, and, when switched on, **places from OpenStreetMap** (**Settings → Integrations → Places near you**; off until
+an admin switches it on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional
 catalogue**: your server asks it only for public places in a coarse area (about 40 by 20 km), never for anything
 about your household. Its events also appear in Discover's Events list (0.9.2). In plans, Ember never sees the
 details of catalogue listings whose licence rules out AI summaries (Data Thistle's): the plan shows them in the app,
@@ -618,9 +622,8 @@ everything above works as described.
 
 What changes in **Settings → Ember AI**:
 
-- **AI providers** becomes **Homewick Cloud**: "Ember is provided by Homewick Cloud", the model in use,
-  and, when Homewick Cloud reports them, the allowance left and when it resets. Until Homewick Cloud
-  reports figures, it says "Your household's AI allowance is managed by Homewick Cloud".
+- **AI providers** becomes **Your Ember allowance**: what is left and when it resets, when Homewick Cloud
+  reports them. Until then, it says "Your household's AI allowance is managed by Homewick Cloud".
 - **The provider, its key and address, the model, fallbacks and spending limits can't be changed.**
   Homewick Cloud chooses the model; the server asks the gateway for it and uses no other. The settings
   API refuses such changes with `409 managed_by_cloud`, and the Homewick Cloud provider can't be edited,
@@ -630,9 +633,8 @@ What changes in **Settings → Ember AI**:
   privacy, memory, retention and briefings. The message and token limits still apply, but **only as an
   extra, stricter cap**: Homewick Cloud's allowance is enforced by the gateway, not by these settings.
   If the gateway gives shorter answers than the household's setting, the gateway's length is used.
-  Costs show as zero, because the household isn't charged per request.
-- **Connection diagnostics** and the test button ask the gateway for its model list; they send no chat
-  message.
+- **Usage** shows how many requests there were, by day and by person. Models, tokens, costs, the test button
+  and **Connection diagnostics** are not there: looking after the AI service is Homewick Cloud's job.
 
 What people see when a limit is reached:
 
@@ -650,10 +652,10 @@ What people see when a limit is reached:
 - **A single question needs too much reading:** "That needs more reading than Ember can do in one go. Try
   asking for something smaller. If it keeps happening, an admin can switch off tools you don't use in
   Settings → Ember AI."
-- **Homewick Cloud as a whole is busy:** "Ember is busy across Homewick Cloud right now. Try again later."
-- **The credential is turned down or suspended:** "Ember can't use Homewick Cloud's AI for this household
-  right now. An admin can check the household's Homewick Cloud account."
-- **The gateway has a problem:** "Ember couldn't reach the AI provider just now. Try again in a moment."
+- **Homewick Cloud as a whole is busy:** "Ember is busy just now. Try again later."
+- **The credential is turned down or suspended:** "Ember isn't available just now. If it goes on,
+  a family admin can contact Homewick support."
+- **The gateway has a problem:** "Ember can't chat just now. Try again in a moment."
 
 A failed request may have used some of the allowance, so Ember does not ask again by itself. The one
 exception is when it could not connect to the gateway at all: then nothing was used, and it tries once more.
@@ -664,7 +666,7 @@ no images or files (Ember doesn't send any). Conversations go to Homewick Cloud'
 to its AI service; the chat's notice says "Messages are sent to Homewick Cloud to answer."
 
 **For the people running Homewick Cloud.** Managed mode is switched on by the server's environment only:
-`HOMEWICK_AI_GATEWAY_URL` and `HOMEWICK_AI_GATEWAY_TOKEN`, both set (see `.env.example`). The address must
+`HOMEWICK_AI_GATEWAY_URL` and `HOMEWICK_AI_GATEWAY_TOKEN`, both set. The address must
 be `https://`, except a private address inside the host (a single-word Docker host name such as
 `tenant-bridge-gateway`, `localhost`, or a loopback or private IP), which may be `http://`. If only one is
 set, or either is unusable, the server refuses to start. The token is never stored in the database, returned
@@ -673,7 +675,8 @@ are refused). A demo server ignores both. The exact contract with the gateway is
 [docs/cloud/ember-gateway-contract.md](cloud/ember-gateway-contract.md).
 
 Managed mode is tested against a fake gateway that follows that contract (`ember-cloud.test.ts`). That is not
-a test of the real gateway: check a new Cloud deployment with *Run checks* and a short chat.
+a test of the real gateway: check a new Cloud deployment by opening Settings → Ember AI (the allowance should show) and with a
+short chat.
 
 ## Upgrading to 0.9.1
 
@@ -699,9 +702,9 @@ a test of the real gateway: check a new Cloud deployment with *Run checks* and a
 
 ## Upgrading from 0.5
 
-- An Anthropic key saved in 0.5 (or in `ANTHROPIC_API_KEY`) becomes an **Anthropic** provider, with the
+- An Anthropic key saved in 0.5 (or set as `ANTHROPIC_API_KEY`) becomes an **Anthropic** provider, with the
   model 0.5 used (`ANTHROPIC_MODEL`, or 0.5's default) as both the everyday and advanced model. The key
-  itself stays in Settings → Integrations, so going back to 0.5 still works. **Add the model's prices**
+  itself stays where it was, so going back to 0.5 still works. **Add the model's prices**
   before setting a spending limit, and change the models whenever you like.
 - Existing conversations are kept until you choose a retention period.
 - **Children are off until approved**, as above.

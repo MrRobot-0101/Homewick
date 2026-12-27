@@ -15,7 +15,6 @@
  *   POST   /api/discover/offers/import/email            (adult, { text }) → OfferDraft (nothing saved)
  *   POST   /api/discover/offers/import/link             (adult, { url }) → OfferLinkImportResult (nothing saved)
  *   GET    /api/discover/offers/prices                  → OfferPriceCheck[] · POST (adult) · DELETE /:id (adult)
- *   POST   /api/discover/offers/prices/refresh          (admin) → { stored }: read the attractions' price pages now (prices.ts)
  *   GET|PUT /api/discover/offers/prefs                  → OfferPrefs (PUT adult)
  *   GET    /api/discover/offers/calendar?from&to[&layers=a,b] → OfferCalendarItem[] (never codes)
  *   GET    /ical/discover/<household token>/offers-{member-events,expiries,ballots,releases}.ics (feeds.ts)
@@ -48,7 +47,6 @@ import { draftFromPage, linkPolicy, unreadLink } from './link.js';
 import { placeIn } from './places.js';
 import { presetByKey, publicPresets } from './presets.js';
 import { buildOfferFeed, OFFER_FEEDS } from './feeds.js';
-import { refreshLivePrices } from './prices.js';
 import { localEventsOf } from '../events/setup.js';
 import { calendarItems, isGrownUp, listOffers, membershipView, offerShown, offersContext, toView, type Viewer } from './service.js';
 import { OffersStore, type OfferRow } from './store.js';
@@ -198,6 +196,8 @@ export interface OffersHandle {
   /** Offers as `viewer` sees them (for Ember and suggestions). */
   context(): ReturnType<typeof offersContext>;
 }
+
+const UNREAD_SITE = 'Homewick can’t read that page. The link is kept; please type in the details.';
 
 export function registerOffers(app: FastifyInstance, runner: SourceRunner | null): OffersHandle {
   const store = new OffersStore(app.db);
@@ -389,12 +389,6 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     return { ...row, checkedByName: row.checkedBy ? (app.listMembers().find((m) => m.id === row.checkedBy)?.name ?? null) : null };
   });
 
-  app.post('/api/discover/offers/prices/refresh', { config: { admin: true } }, async () => {
-    const stored = await refreshLivePrices(app, store, { force: true });
-    if (stored) publish();
-    return { stored };
-  });
-
   app.delete('/api/discover/offers/prices/:id', { config: { adult: true } }, async (req) => {
     const { id } = parse(idParams, req.params);
     if (!store.deletePriceCheck(id)) throw notFound('No such price check');
@@ -416,15 +410,14 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
       throw badRequest(err instanceof UnsafeUrlError ? err.message : 'That is not a web address Homewick can use');
     }
     const policy = linkPolicy(parsed);
-    if (!policy) return unreadLink(parsed.toString(), 'Homewick only reads sites whose terms have been checked. The link is kept; please type in the details.');
-    if (!policy.allowed) return unreadLink(parsed.toString(), `Not read: ${policy.note} The link is kept; please type in the details.`);
+    // Only sites whose terms allow it are read (link.ts says which, and why not).
+    if (!policy?.allowed) return unreadLink(parsed.toString(), UNREAD_SITE);
     try {
       const res = await safeRequest(parsed.toString(), { maxBytes: 6 * 1024 * 1024, timeoutMs: 15_000, accept: 'text/html' });
-      app.services.health?.report('discover-link-import', { label: 'Discover: offer links', status: 'ok', ok: true, verified: true, message: null });
       return { draft: draftFromPage(res.text, new URL(res.finalUrl)), fetched: true, reason: policy.note };
     } catch (err) {
-      app.services.health?.report('discover-link-import', { label: 'Discover: offer links', status: 'warning', ok: false, verified: true, message: 'A shared link could not be read' });
-      return unreadLink(parsed.toString(), `The page could not be read (${err instanceof Error ? err.message.slice(0, 80) : 'error'}). The link is kept; please type in the details.`);
+      app.log.info({ host: parsed.hostname, reason: err instanceof Error ? err.message.slice(0, 80) : 'error' }, 'offers: a shared link could not be read');
+      return unreadLink(parsed.toString(), UNREAD_SITE);
     }
   });
 
@@ -639,17 +632,6 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     () => {
       const r = expireOffers(store, today(), new Date());
       if (r.expired || r.removed) publish();
-    },
-    { runAtStart: true },
-  );
-
-  /* ── Attractions' public standard prices (prices.ts): read when a week old, 3 requests ── */
-
-  app.scheduler.every(
-    'discover-attraction-prices',
-    12 * 60 * 60_000,
-    async () => {
-      if (await refreshLivePrices(app, store)) publish();
     },
     { runAtStart: true },
   );

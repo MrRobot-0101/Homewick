@@ -144,10 +144,12 @@ describe('sources runner', () => {
     expect(a.calls).toBe(0);
   });
 
-  it('a source that needs a key does not run without one, and reports why', async () => {
+  it('a source that needs a key does not run without one, and says why when asked to', async () => {
     const a = double({ needsKey: { setting: 'testSourceKey', label: 'a Test key', help: 'Get one.' } });
     const { runner } = make([a]);
-    expect((await runner.tick())[0]).toMatchObject({ skipped: 'no-key' });
+    expect(await runner.tick()).toEqual([]);
+    expect((await runner.syncNow('test-source'))[0]).toMatchObject({ skipped: 'no-key' });
+    expect(a.calls).toBe(0);
     runner.setKey('test-source', 'secret-key-1234567890');
     expect(runner.status(a).keyMask).not.toContain('secret');
     expect((await runner.syncNow('test-source'))[0].ok).toBe(true);

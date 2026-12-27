@@ -139,7 +139,7 @@ function PartFailed({ server, inside, again, left }: Pick<BoundaryProps, 'inside
       <EmptyState
         icon={<CloudOff size={40} aria-hidden="true" />}
         title={updated ? 'Homewick has been updated' : 'This page did not load'}
-        body={updated ? 'Try again to open the new version.' : 'Check this device is online, or that the Homewick server is running, then try again.'}
+        body={updated ? 'Try again to open the new version.' : 'Homewick can’t be reached. Check this device is online, then try again.'}
         action={button}
       />
     </div>

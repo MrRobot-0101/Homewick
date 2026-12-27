@@ -1,3 +1,4 @@
+import { useSettings } from '../../lib/hooks';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
@@ -294,6 +295,7 @@ export function EnergyPage() {
   const priceCap = usePriceCap();
   const renewals = useRenewals();
   const refresh = useRefreshComparison();
+  const livePrices = useSettings()?.integrationStatus?.energyPrices !== false;
   const removeManual = useDeleteManualReference();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -369,9 +371,11 @@ export function EnergyPage() {
         <section className="rnw-energy__refs" aria-label="What Homewick compares against">
           <SectionTitle
             action={
-              <Button icon={<RefreshCw size={16} />} loading={refresh.isPending} onClick={checkPrices}>
-                Check latest prices
-              </Button>
+              livePrices && (
+                <Button icon={<RefreshCw size={16} />} loading={refresh.isPending} onClick={checkPrices}>
+                  Check latest prices
+                </Button>
+              )
             }
           >
             What it’s compared with
@@ -421,7 +425,7 @@ export function EnergyPage() {
             {hasSupplier && comparison.checkedAt
               ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}.`
               : cap
-                ? 'Supplier prices aren’t available right now.'
+                ? livePrices ? 'Supplier prices aren’t available right now.' : 'Add a quote or the current price cap to compare.'
                 : null}
           </p>
 

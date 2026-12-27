@@ -4,6 +4,7 @@ import type { ProviderId, ProviderInfo, ProvidersOverview, ProviderState } from 
 import type { Config } from '../config.js';
 import type { Migration } from '../types.js';
 import { appVersion } from '../backup.js';
+import { diagnosticsRoute } from '../diagnostics.js';
 import { httpError, nowIso, parse } from '../util.js';
 import { PROVIDERS, providerDefinition, providerForSource, type ProviderDefinition, type ProviderNeed } from './registry.js';
 
@@ -43,6 +44,10 @@ export interface ProviderService {
   stateMessage(id: ProviderId): string;
   /** True only when the provider is active: the one test every outbound request makes. */
   permits(id: ProviderId): boolean;
+  /** The key, feeds or agreement it needs are in place on this server, whatever its switch says. True when it needs none. */
+  configured(id: ProviderId): boolean;
+  /** Its licence and deployment let an admin switch it on and off here. */
+  switchable(id: ProviderId): boolean;
   /** A Discover source may run (its provider is active; sources with no provider, the demo ones, may). */
   sourcePermitted(sourceId: string): boolean;
   /** Stored content from this source may be shown (same rule: hidden, never deleted, while not active). */
@@ -217,6 +222,12 @@ export function createProviderService(app: FastifyInstance): ProviderService {
     state: (id) => evaluateId(id).state,
     stateMessage: (id) => evaluateId(id).message,
     permits: (id) => evaluateId(id).state === 'active',
+    configured(id) {
+      const def = providerDefinition(id);
+      const need = commercial && def.needsWhenCommercial ? def.needsWhenCommercial : def.needs;
+      return evaluateId(id).switchable && (!need || hasNeed(need));
+    },
+    switchable: (id) => evaluateId(id).switchable,
     sourcePermitted(sourceId) {
       const def = providerForSource(sourceId);
       // A source with no provider entry is a demo or test source; in a commercial deployment nothing unregistered runs.
@@ -264,7 +275,7 @@ export function createProviderService(app: FastifyInstance): ProviderService {
     approval: (id) => config.providers.approvals[id] ?? null,
     overview() {
       const ctl = controls();
-      return { deployment: cloud ? 'cloud' : 'self-hosted', commercial, providers: PROVIDERS.map((d) => info(d, ctl)) };
+      return { deployment: cloud ? 'cloud' : 'self-hosted', commercial, providers: PROVIDERS.filter((d) => d.licence.status !== 'withdrawn').map((d) => info(d, ctl)) };
     },
     setEnabled(id, enabled, by) {
       const def = PROVIDERS.find((d) => d.id === id);
@@ -282,11 +293,11 @@ export function createProviderService(app: FastifyInstance): ProviderService {
   return service;
 }
 
-const admin = { config: { admin: true } } as const;
-
 export function registerProviders(app: FastifyInstance): ProviderService {
   const service = createProviderService(app);
   app.decorate('providers', service);
+  // The registry as this server sees it: licences, limits and states. Households choose in plain words (modules/integrations).
+  const admin = diagnosticsRoute(app);
 
   app.get('/api/admin/providers', admin, async (): Promise<ProvidersOverview> => service.overview());
 

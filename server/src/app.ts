@@ -30,7 +30,7 @@ import { openDb, optimiseDb, runMigrations } from './core/db.js';
 import { DB_FILE_NAME, prepareDatabaseFile } from './core/datafile.js';
 import { legacyEnvUse } from './core/env.js';
 import { createBus } from './core/bus.js';
-import { createSettingsStore, sanitiseSettings, settingsMigrations, appearanceMigrations, withoutMaskedSecrets } from './core/settings.js';
+import { createSettingsStore, refuseNewServiceKeys, sanitiseSettings, settingsMigrations, appearanceMigrations, withoutMaskedSecrets } from './core/settings.js';
 import { authMigrations, registerAuth } from './core/auth.js';
 import { settingsForViewer, watchDisplayAreas } from './core/devices.js';
 import { HttpError, httpError } from './core/util.js';
@@ -351,6 +351,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     // Household security settings (child PINs) are a parent's decision, confirmed with their PIN now.
     if (body.security !== undefined) app.homewickAuth.confirmParent(req, parentPin);
     const patch = withoutMaskedSecrets(body);
+    refuseNewServiceKeys(patch, Boolean(config.cloud), app.settings.get().integrations.dealFeeds);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
     const aiKeyBefore = app.settings.get().integrations.anthropicApiKey;
     const recordAreas = patch.display ? watchDisplayAreas(app, req) : null;

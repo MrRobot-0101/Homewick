@@ -4,6 +4,7 @@
  * forecourt fuel prices. Every function here is safe to call as often as you like and never
  * throws; tests call them directly with the module's clock and fetch replaced.
  */
+import { hostReaches } from '../../core/reach.js';
 import type { FastifyInstance } from 'fastify';
 import type { DvlaLookup, VehicleDetail } from '@homewick/shared';
 import { entitled } from '../../core/licensing/index.js';
@@ -177,7 +178,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     const setup = store.storedSetup();
     if (state.closed || setup.mode !== 'agile' || !isAgileRegion(setup.agileRegion)) return;
     // Half-hourly prices are EV charging (Plus): pages that stay open on Free do not fetch them.
-    if (!entitled(app, 'vehicles.evCharging')) return;
+    if (!entitled(app, 'vehicles.evCharging') || !hostReaches(app.config, 'energy-prices')) return;
     if (!force && !agileStale(store.agileCache(), setup.agileRegion, state.now(), store.tz())) return;
     if (force) {
       // Asked by hand: still no more than once a minute for one region.

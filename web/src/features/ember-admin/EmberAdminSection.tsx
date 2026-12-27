@@ -29,6 +29,9 @@ const JUMPS: [string, string][] = [
   ['emb-diagnostics', 'Diagnostics'],
 ];
 
+/** On Homewick Cloud there is no provider or model to choose. */
+const CLOUD_JUMPS: Record<string, string> = { 'emb-providers': 'Allowance', 'emb-routing': 'Everyday answers' };
+
 export function EmberAdminSection() {
   const q = useEmberAdmin();
   if (q.isLoading) return <LoadingBlock />;
@@ -37,7 +40,7 @@ export function EmberAdminSection() {
   return (
     <>
       <nav className="emb-jumps" aria-label="Ember settings">
-        {JUMPS.map(([id, label]) => [id, id === 'emb-providers' && s.managed ? 'Homewick Cloud' : label]).map(([id, label]) => (
+        {JUMPS.filter(([id]) => !(s.managed && id === 'emb-diagnostics')).map(([id, label]) => [id, s.managed ? (CLOUD_JUMPS[id] ?? label) : label]).map(([id, label]) => (
           <a
             key={id}
             href={`#${id}`}
@@ -80,7 +83,7 @@ export function EmberAdminSection() {
         <PrivacyPanel state={s} />
       </div>
       <div id="emb-usage" className="emb-anchor">
-        <UsagePanel />
+        <UsagePanel managed={s.managed} />
       </div>
       <div id="emb-limits" className="emb-anchor">
         <LimitsPanel state={s} />
@@ -88,9 +91,11 @@ export function EmberAdminSection() {
       <div id="emb-activity" className="emb-anchor">
         <ActivityPanel />
       </div>
-      <div id="emb-diagnostics" className="emb-anchor">
-        <DiagnosticsPanel />
-      </div>
+      {!s.managed && (
+        <div id="emb-diagnostics" className="emb-anchor">
+          <DiagnosticsPanel />
+        </div>
+      )}
     </>
   );
 }

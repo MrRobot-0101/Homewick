@@ -217,7 +217,7 @@ const MESSAGES = {
   'no-match': 'No match. Check the spelling, or try a postcode.',
   /** From the Great Britain place list only: it has no Northern Ireland or overseas places. */
   'no-match-gb': 'No match. Check the spelling, or try your postcode. This search covers Great Britain; for anywhere else, enter the position by hand.',
-  offline: 'Homewick could not reach the place search. Check this server’s internet connection and try again.',
+  offline: 'Homewick could not reach the place search. Try again in a moment.',
   timeout: 'The place search took too long to answer. Try again in a moment.',
   throttled: 'The place search is busy. Wait a minute and try again.',
   unavailable: 'The place search is not working just now. Try again later, or enter the position by hand.',
@@ -293,7 +293,7 @@ export function createGeocoder(app: FastifyInstance): Geocoder {
       // Not sent anywhere unless the Northern Ireland licence is in place; never passed on to place search either.
       const provider: ProviderId = ni ? 'postcodes-io-ni' : 'postcodes-io';
       if (!app.providers.permits(provider)) {
-        return { provider: null, outcome: outcome('disabled', kind, ni ? 'Postcodes beginning BT cannot be looked up on this server. Search for your town instead, or enter the position by hand.' : 'Postcode search is switched off on this server. Search for your town instead, or enter the position by hand.') };
+        return { provider: null, outcome: outcome('disabled', kind, ni ? 'Homewick can’t look up postcodes beginning BT. Search for your town instead, or enter the position by hand.' : 'Postcode search is switched off. Search for your town instead, or enter the position by hand.') };
       }
       try {
         const found = full ? await lookupPostcode(full[1].toUpperCase(), full[2].toUpperCase(), ua) : await lookupOutcode(q.toUpperCase(), ua);
@@ -309,7 +309,7 @@ export function createGeocoder(app: FastifyInstance): Geocoder {
     if (!endpoint && !openNames) {
       return {
         provider: null,
-        outcome: outcome('disabled', 'place', 'Town search is switched off on this server. Use your postcode, or enter the position by hand.'),
+        outcome: outcome('disabled', 'place', 'Town search is switched off. Use your postcode, or enter the position by hand.'),
       };
     }
     // Open-Meteo first where it is allowed (it covers the whole world); otherwise the Great Britain place list.

@@ -29,7 +29,8 @@ export function AreasSection() {
     <>
       {!isAdmin && <AdminOnlyNotice admins={members.filter((m) => m.role === 'admin').map((m) => m.name)} what="switch areas on or off" />}
       {AREA_GROUPS.map((g) => {
-        const areas = SWITCHABLE_AREAS.filter((a) => a.group === g.id);
+        // Smart home needs Home Assistant, which isn't offered everywhere (useModuleEnabled).
+        const areas = SWITCHABLE_AREAS.filter((a) => a.group === g.id && !(a.module === 'smarthome' && settings.integrationStatus?.homeAssistant === false));
         if (!areas.length) return null;
         return (
           <SettingsSection key={g.id} title={g.title}>

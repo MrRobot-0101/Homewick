@@ -644,7 +644,8 @@ describe('wall displays: their own set-up, and nothing private', () => {
   afterEach(() => t.close());
 
   it('each display has its own panels, lists and areas, falling back to the household’s', async () => {
-    await t.api('PATCH', '/api/settings', { postcode: 'BS1 4DJ', interests: ['castles'], integrations: { anthropicApiKey: 'sk-secret-123456789' } });
+    await t.api('PATCH', '/api/settings', { postcode: 'BS1 4DJ', interests: ['castles'] });
+    t.app.settings.patch({ integrations: { anthropicApiKey: 'sk-secret-123456789' } } as never);
     const hall = await displayCookie(t, 'Hall');
     const kitchen = await displayCookie(t, 'Kitchen');
     const links = (await t.api<DisplayLink[]>('GET', '/api/auth/display-links')).body;

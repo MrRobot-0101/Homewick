@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DiscoverSourcesOverview, DiscoverSourceStatus } from '@homewick/shared';
 import { isMaskedSecret } from '../../../core/settings.js';
+import { diagnosticsRoute } from '../../../core/diagnostics.js';
 import { badRequest, httpError, notFound, parse } from '../../../core/util.js';
 import { parsePublicUrl } from '../safeFetch.js';
 import type { SourceRunner } from './runner.js';
@@ -24,6 +25,9 @@ const patchBody = z
   })
   .strict();
 
+/** Addresses as typed, tidied and each once. A "Subscribe" link often starts webcal://, which is the same address over https. */
+export const feedAddresses = (lines: string[]): string[] => [...new Set(lines.map((l) => l.trim().replace(/^webcals?:\/\//i, 'https://')).filter(Boolean))];
+
 export function registerSourceRoutes(app: FastifyInstance, runner: SourceRunner, extras: () => { upcomingEvents: number }, adapters: () => import('./types.js').SourceAdapter[]) {
   const overview = (): DiscoverSourcesOverview => {
     const sources = adapters().map((a) => runner.status(a));
@@ -43,23 +47,24 @@ export function registerSourceRoutes(app: FastifyInstance, runner: SourceRunner,
     return runner.status(a);
   };
 
-  app.get('/api/discover/admin/sources', { config: { admin: true } }, async () => overview());
+  // For whoever runs the server (core/diagnostics.ts). A household's own choices are in modules/integrations.
+  const admin = diagnosticsRoute(app);
+  app.get('/api/discover/admin/sources', admin, async () => overview());
 
-  app.patch('/api/discover/admin/sources/:id', { config: { admin: true } }, async (req) => {
+  app.patch('/api/discover/admin/sources/:id', admin, async (req) => {
     const { id } = parse(idParams, req.params);
     const body = parse(patchBody, req.body ?? {});
     const a = runner.adapter(id);
     if (!a) throw notFound('No such source');
     if (body.key !== undefined) {
       if (!a.needsKey) throw badRequest('key: this source does not use a key');
-      if (runner.keyInSettings(a)) throw badRequest('key: this key is entered in Settings → Integrations');
+      if (runner.keyInSettings(a)) throw badRequest('key: this key is set on the server');
       if (!isMaskedSecret(body.key)) runner.setKey(id, body.key);
     }
     if (body.config !== undefined) {
       const spec = a.configSpec;
       if (!spec) throw badRequest('config: this source has nothing to set up');
-      // A "Subscribe" link often starts webcal://, which is the same address over https.
-      const lines = [...new Set(body.config.map((l) => (spec.urls ? l.trim().replace(/^webcals?:\/\//i, 'https://') : l.trim())).filter(Boolean))];
+      const lines = spec.urls ? feedAddresses(body.config) : [...new Set(body.config.map((l) => l.trim()).filter(Boolean))];
       if (lines.length > (spec.maxLines ?? 20)) throw badRequest(`config: at most ${spec.maxLines ?? 20} lines`);
       if (spec.urls) {
         for (const line of lines) {
@@ -73,21 +78,21 @@ export function registerSourceRoutes(app: FastifyInstance, runner: SourceRunner,
       runner.setConfig(id, lines);
     }
     if (body.enabled === true && !app.providers.sourcePermitted(id)) {
-      throw httpError(409, 'provider_not_permitted', 'This source’s provider isn’t licensed to run on this server (Settings → Integrations → Data providers).');
+      throw httpError(409, 'provider_not_permitted', 'This source can’t be switched on here.');
     }
     if (body.enabled !== undefined) runner.setEnabled(id, body.enabled);
     app.bus.publish('discover');
     return one(id);
   });
 
-  app.post('/api/discover/admin/sources/:id/sync', { config: { admin: true } }, async (req) => {
+  app.post('/api/discover/admin/sources/:id/sync', admin, async (req) => {
     const { id } = parse(idParams, req.params);
     if (!runner.adapter(id)) throw notFound('No such source');
     await settle(runner.syncNow(id));
     return one(id);
   });
 
-  app.post('/api/discover/admin/sync', { config: { admin: true } }, async () => {
+  app.post('/api/discover/admin/sync', admin, async () => {
     await settle(runner.syncNow());
     return overview();
   });

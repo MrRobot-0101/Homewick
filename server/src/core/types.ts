@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import type { NotificationAbout } from './notification-subjects.js';
 import type { FastifyInstance } from 'fastify';
 import type {
+  SavedKeyId,
   AppNotification,
   Briefing,
   ListWithItems,
@@ -337,6 +338,8 @@ export interface PlatformServices {
   };
   /** Integration health for the admin overview. Call on every success and failure of an outside service. */
   health?: {
+    /** Say when a name is worth listing: its feature is switched on and set up here, now. A name nobody vouches for is never listed. */
+    applies?(name: string, inUse: () => boolean): void;
     /** `name` is stable ("homeassistant", "dvla", "gcal", "octopus", "council-bins", "anthropic", "push", …). */
     report(
       name: string,
@@ -349,6 +352,8 @@ export interface SettingsStore {
   /** Full settings including secrets (server-side use). */
   get(): HouseholdSettings;
   patch(patch: SettingsPatch): HouseholdSettings;
+  /** Service keys saved in the app by an earlier version (never the keys themselves). */
+  savedKeys(): SavedKeyId[];
 }
 
 export interface Bus {

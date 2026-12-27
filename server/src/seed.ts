@@ -205,6 +205,7 @@ import type {
   WishlistItemInput,
 } from '@homewick/shared';
 import { buildApp } from './app.js';
+import { discoverHandle } from './modules/discover/index.js';
 import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
 import { pauseDemoGuard } from './core/demo-guard.js';
@@ -2640,9 +2641,12 @@ async function main(): Promise<number> {
 
     /* ── Discover: sample events and offers from the simulated sources (modules/discover/sources/demo.ts) ── */
     await step('Discover samples (simulated)', async () => {
-      const overview = await call<{ sources: { id: string }[] }>('POST', '/api/discover/admin/sync');
+      // The page for running sources by hand is a diagnostics page, which a demo never has.
+      const read = await discoverHandle(app)!.sources.syncNow();
+      const bad = read.find((o) => !o.ok);
+      if (bad) throw new Error(`the simulated source ${bad.sourceId} did not run`);
       const page = await call<LocalEventPage>('GET', `/api/discover/local?from=${today}&to=${day(60)}`);
-      return `${overview.sources.length} simulated sources synced, ${page.total} sample events in the next two months, all marked "Sample (demo)"`;
+      return `${read.length} simulated sources synced, ${page.total} sample events in the next two months, all marked "Sample (demo)"`;
     });
 
     /* ── Plan my day (0.9.0): plans, votes, a confirmed outing, a past one with a memory, challenges, profiles ── */

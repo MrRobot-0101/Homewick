@@ -17,9 +17,9 @@ Plus pages on Free and fails if such a button is active.
 | Wall display pairing | onRequest gate | Creating a display link beyond the edition's limit needs `displays.multiple` |
 | Paired wall displays | onRequest gate | On Free, every display except the primary one gets 403 `display_paused` (it may still read its licence state, its own status, the live stream and sign out). Pairings are kept |
 | Display schedule | `core/devices.ts` `scheduleIfEntitled` | A saved schedule, and saved layouts for kinds of day, are kept and ignored without Plus |
-| Background jobs | `app.ts` scheduler → `jobAllowed` | `gcal-sync`, `council-bins`, `discover-refresh`, `discover-sources`, `discover-attraction-prices`, `renewals-price-cap`, `vehicles-prices`, `vehicles-evening`, `vehicles-fuel`, `vehicles-dvla`, `location-leave-now` do not run without their feature. Every other job is listed in `FREE_JOBS` with why it stays on (essential reminders, backups, housekeeping, or a check inside) |
+| Background jobs | `app.ts` scheduler → `jobAllowed` | `gcal-sync`, `council-bins`, `discover-refresh`, `discover-sources`, `renewals-price-cap`, `vehicles-prices`, `vehicles-evening`, `vehicles-fuel`, `vehicles-dvla`, `location-leave-now` do not run without their feature. Every other job is listed in `FREE_JOBS` with why it stays on (essential reminders, backups, housekeeping, or a check inside) |
 | Reads that compute or call out | `rules.ts` `COMPUTED` and `all` rules | `GET /api/money/forecast`, `/api/vehicles/:id/plan`, `/api/house/mortgage/parts/:id/estimate`, `/api/admin/ember/providers/:id/models`, EV prices, offer price checks, local events, energy, Google Calendar, Home Assistant, council lookups and travel times need Plus for every method. Vehicle records on Free leave out tonight's charging plan |
-| Route and job audit | `route-audit.json` + test | All 652 API routes (297 need Plus) and 34 jobs, classified; any new or changed route or job fails the test until it is regenerated and reviewed |
+| Route and job audit | `route-audit.json` + test | All 767 API routes (300 need Plus) and 39 jobs (10 need Plus), classified; any new or changed route or job fails the test until it is regenerated and reviewed |
 | Jobs inside Free modules | module code (`entitled`) | Meals defrost nudge (`meals.useItUp`); pantry use-by agenda items (`meals.pantry`); renewals energy tariff check (`renewals.advanced`); place reminders firing (`location.reminders`); Discover local events and deals loading and refresh (`discover.localIntegrations`) |
 | Essentials after a downgrade | Free jobs and routes | Reminders for existing records (trips, vehicles, renewals, agenda), pet medicines and doses, emergency information, the full export and backups keep working on Free (tested) |
 | Home Assistant | `smarthome/runtime.ts` `enabled()` | Without Plus the connection is closed and nothing is read; settings are kept |
@@ -50,7 +50,7 @@ Plus pages on Free and fails if such a button is active.
 | `/api/house/(items|rooms|projects)` | house.projects | write |
 | `/api/house/projects/:id/quotes` | house.quotes | write |
 | `/api/house/moving` | house.moving | write |
-| `/api/vehicles` (DVLA key removable) | vehicles.manage | write |
+| `/api/vehicles` (a saved DVLA key can be removed) | vehicles.manage | write |
 | `/api/vehicles/charging` | vehicles.evCharging | all |
 | `/api/money` | money.budget | write |
 | `/api/money/forecast` | money.forecast | write |
