@@ -4,6 +4,8 @@
 
 We’ve improved integration settings, simplified connected services and fixed incorrect status warnings.
 
+If you’ve added a private community calendar, we recommend creating a new subscription link for it and using that in Homewick instead.
+
 If you run Homewick yourself, please update soon. Keys you’ve already saved keep working, and new ones go in your `.env` file.
 
 ## 0.9.20
