@@ -334,8 +334,10 @@ describe('the catalogue under contract 1.1', () => {
     expect(things.status, JSON.stringify(things.body)).toBe(200);
     const swim = (things.body.candidates as { name: string; times: string[] }[]).find((c) => c.name === 'Family Swim');
     expect(swim?.times).toEqual(['12:45', '14:00']);
-    const plan = await t.api('POST', '/api/discover/plans/preview', { date: sat });
+    const plan = await t.api('POST', '/api/discover/plans/preview', { request: { date: sat } });
     expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+    // The Saturday the session is on.
+    expect(plan.body.request.date).toBe(sat);
     expect(JSON.stringify(plan.body)).not.toContain('Family Swim');
   });
 });
