@@ -2,17 +2,12 @@
 
 ## 0.9.20
 
-This update makes an open app move to a new version more dependably. Nothing needs setting up afterwards.
-
-**After an update**
-
-- After an update, an open app could be held on the old version for half a minute or longer. One cause is a fault in Chrome, Edge and other browsers built on them, which Chrome 161 puts right. Homewick now picks a quieter moment to change over, which makes this much less likely, already when you update to this version.
-- If you open a form or start typing just as the new version takes over, the page no longer reloads over it. This works from the update after this one.
-
-## 0.9.19
+**This version brings everything planned for 0.9.19 too.** That one was not published by itself, so an update from 0.9.18 brings
+both at once.
 
 This update adds **Places near you** to Discover: parks, play areas, museums, places to eat and more around home, with the
-ones that suit today at the top. What's On and Plan my day are better at places too.
+ones that suit today at the top. What's On and Plan my day are better at places too. An open app also moves to a new
+version more dependably.
 
 **Worth knowing before you update**
 
@@ -23,9 +18,9 @@ ones that suit today at the top. What's On and Plan my day are better at places 
 
 **Places near you**
 
-- **Best for you** goes by opening times, the weather, school days, who is at home and what you like, and each card says why. From 6pm it looks ahead to tomorrow morning. **Nearest first** is one tap away. It is worked out on your Homewick server, without AI.
+- **Best for you** goes by opening times, the weather, school days, how old your children are and what you like, and the places at the top say why. From 6pm it looks ahead to tomorrow morning. **Nearest first** is one tap away. It is worked out on your Homewick server, without AI.
 - Search, pick a kind of place, or show only what is open now, free or indoors, or within a distance of home.
-- A place known from more than one source shows once, with each source credited. Food places show their food hygiene rating where there is one.
+- A place known from more than one source shows once, with each source credited. On Homewick Cloud, food places show their food hygiene rating where there is one.
 - **Not for us** hides a place for you only, with **Undo**, and your plans will not suggest it. **Places you have hidden** lists them, each with **Show again**.
 - Where opening times for the day are not listed or may differ, the card says to check first. Parks, beaches, play areas and other open-air places with no opening times do not, unless they charge to get in.
 - **If you run Homewick yourself,** OpenStreetMap places now include restaurants, pubs, takeaways, indoor play and bowling. In built-up areas, parks and play areas are no longer crowded out, and what is near home is asked for first.
@@ -42,6 +37,15 @@ ones that suit today at the top. What's On and Plan my day are better at places 
 - School holidays are no longer treated as bank holidays, so a place that is only closed on bank holidays is not left out in the school holidays.
 - Plans and Ember credit every source that had a part in a place.
 - If you hid a place and later say you would go back after an outing there, it is shown again.
+
+**After an update**
+
+- An open app could be held on the old version for half a minute or longer. One cause is a fault in Chrome, Edge and other browsers built on them, which Chrome 161 puts right. Homewick now picks a quieter moment to change over, which makes this much less likely, already when you update to this version.
+- If you open a form or start typing just as the new version takes over, the page no longer reloads over it. This works from the update after this one.
+
+## 0.9.19
+
+Not published by itself. Everything planned for it is in 0.9.20 above.
 
 ## 0.9.18
 

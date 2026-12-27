@@ -270,10 +270,12 @@ test('a new version takes over although the page is asking for other things just
       const next = reg.waiting;
       next.postMessage({ type: 'SKIP_WAITING' });
       for (const until = Date.now() + 300; Date.now() < until; await new Promise((done) => setTimeout(done, 5))) void fetch('/api/health').catch(() => undefined);
-      for (const until = Date.now() + 10_000; reg.waiting === next && Date.now() < until; ) await new Promise((done) => setTimeout(done, 50));
-      return reg.waiting !== next;
+      // This very worker is active and controls the page: one that was thrown away is not waiting any more either.
+      const inCharge = () => next.state === 'activated' && reg.active === next && navigator.serviceWorker.controller === next;
+      for (const until = Date.now() + 10_000; !inCharge() && Date.now() < until; ) await new Promise((done) => setTimeout(done, 50));
+      return { state: next.state, active: reg.active === next, controlsPage: navigator.serviceWorker.controller === next, waiting: reg.waiting !== null };
     });
-    expect(tookOver, `version ${version}`).toBe(true);
+    expect(tookOver, `version ${version}`).toEqual({ state: 'activated', active: true, controlsPage: true, waiting: false });
   }
 });
 

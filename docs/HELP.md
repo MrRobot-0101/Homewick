@@ -225,7 +225,9 @@ trusted loses them too.
 
 Your phone lost its connection while it was fetching that page, and trying a few
 times did not help. Check that you are online, then press **Try again**. If it
-says **Homewick has been updated**, **Try again** opens the new version.
+says **Homewick has been updated**, **Try again** opens the new version. If the
+message comes back, leave the page open: it moves to the new version by itself,
+within about five minutes.
 
 If it says **The map did not load**, the rest of the page still works. Finish
 what you are doing first. If **Try again** does not bring the map back, reload the
@@ -577,8 +579,8 @@ areas, museums, sports centres, cinemas and places to eat. It is part of
 Homewick Plus. It is for family members, not the wall display.
 
 - **Best for you** puts first what suits now: opening times, the weather, school
-  days, who is at home and what you like. Each card says why. From 6pm it looks
-  ahead to tomorrow morning. **Nearest first** lists by distance instead. It is
+  days, how old your children are and what you like. The places at the top say
+  why. From 6pm it looks ahead to tomorrow morning. **Nearest first** lists by distance instead. It is
   worked out on your Homewick server, without AI.
 - Search by name or town, choose a kind of place, or use **All filters** for
   distance from home, **Open now**, **Free only** and **Indoors only**.
