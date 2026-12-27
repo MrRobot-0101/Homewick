@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import type { ModuleKey, NotificationPrefs, PushTestResult } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { useSettings } from '../../lib/hooks';
+import { useDisabledModules } from '../../shell/areas';
 import {
   currentPushEndpoint,
   getPushStatus,
@@ -108,7 +108,7 @@ function DeviceSection() {
       if (outcome === 'sent') toast('Test sent', 'success');
       else if (outcome === 'demo') toast('The demo doesn’t send notifications. They work on your own Homewick.', 'info');
       else if (outcome === 'failed')
-        toast(`Homewick couldn’t reach ${pushServiceName(endpoint)}. Check your Homewick server is online and can reach the internet, then try again.`, 'error');
+        toast(`The test couldn’t be sent through ${pushServiceName(endpoint)}. Try again in a few minutes.`, 'error');
       else toast("Couldn't set this device up for notifications. Turn notifications off and on again.", 'error');
     },
     onError: toastError,
@@ -329,9 +329,9 @@ const SAVE_PREFS_KEY = ['notifications', 'prefs', 'save'] as const;
 function PreferencesSection() {
   const qc = useQueryClient();
   const { isAdult } = useAuth();
-  const disabled = useSettings()?.disabledModules;
+  const disabled = useDisabledModules();
   // Only the switches for areas this person can use: no Money or Vehicles for a child, nothing for an area that is off.
-  const groups = PREF_GROUPS.map((g) => ({ ...g, rows: g.rows.filter((r) => (!r.adultOnly || isAdult) && !(r.module && disabled?.includes(r.module))) })).filter((g) => g.rows.length > 0);
+  const groups = PREF_GROUPS.map((g) => ({ ...g, rows: g.rows.filter((r) => (!r.adultOnly || isAdult) && !(r.module && disabled.includes(r.module))) })).filter((g) => g.rows.length > 0);
   const prefsQuery = useQuery({ queryKey: notificationKeys.prefs, queryFn: () => api.get<NotificationPrefs>('/api/notifications/prefs') });
   const prefs = prefsQuery.data;
 

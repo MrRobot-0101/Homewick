@@ -1,4 +1,5 @@
 /** Subscribed calendars (ICS feeds), .ics file import, and the household's own ICS export. */
+import { hostReaches } from '../../core/reach.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -220,10 +221,16 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     return { ...rest, lastError: feed.lastError ? 'This calendar could not be read.' : null };
   };
 
+  /** New links only where this Homewick offers them. Links added before stay. */
+  const mayReach = () => {
+    if (!hostReaches(app.config, 'calendar-links')) throw badRequest('Calendar links can’t be added on this Homewick. You can import a calendar file instead.');
+  };
+
   app.get('/api/calendar/feeds', async (req) => store.feeds().map((f) => feedFor(req, f)));
 
   app.post('/api/calendar/feeds', { config: { adult: true } }, async (req): Promise<CalendarFeed> => {
     const body = parse(feedInput, req.body);
+    mayReach();
     const created = store.insertFeed({
       name: body.name,
       url: normaliseFeedUrl(body.url),
@@ -239,6 +246,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const current = store.feed(req.params.id);
     if (!current) throw notFound('No such subscribed calendar');
     const body = parse(feedInput.partial(), req.body ?? {});
+    if (body.url !== undefined && normaliseFeedUrl(body.url) !== current.url) mayReach();
     const next: CalendarFeed = {
       ...current,
       name: body.name ?? current.name,

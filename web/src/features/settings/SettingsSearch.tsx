@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { useLicence } from '../../lib/licence';
 import { useModuleEnabled } from '../../shell/areas';
+import { useOffers } from './integrations';
 import { useAssistantStatus } from '../assistant/data';
 import { IconButton, TextInput } from '../../ui';
 import type { JumpState } from './jumpToSetting';
@@ -20,6 +21,7 @@ export function SettingsSearch({ text, onText }: { text: string; onText: (text: 
   const { isAdmin, isAdult } = useAuth();
   const enabled = useModuleEnabled();
   const cloud = useSettings()?.integrationStatus?.providedByCloud;
+  const offered = useOffers();
   // Off for this person: their Ember page has nothing to set.
   const ember = useAssistantStatus().data?.available !== false;
   const licence = useLicence();
@@ -28,8 +30,8 @@ export function SettingsSearch({ text, onText }: { text: string; onText: (text: 
 
   const found = useMemo(
     // As elsewhere: a licence that can't be asked about (offline, nothing kept) counts as having everything, and the server decides.
-    () => searchSettings(text, { isAdmin, isAdult, enabled, cloud, ember, entitled: (f) => !licenceLoading && (features?.[f] ?? 'full') === 'full' }),
-    [text, isAdmin, isAdult, enabled, cloud, ember, licenceLoading, features],
+    () => searchSettings(text, { isAdmin, isAdult, enabled, cloud, ember, offered, entitled: (f) => !licenceLoading && (features?.[f] ?? 'full') === 'full' }),
+    [text, isAdmin, isAdult, enabled, cloud, ember, offered, licenceLoading, features],
   );
   const searching = text.trim() !== '';
 

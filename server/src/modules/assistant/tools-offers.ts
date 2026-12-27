@@ -69,7 +69,7 @@ export const OFFER_TOOLS: ToolDef[] = [
     label: 'Looking at offers…',
     area: 'discover',
     description:
-      "Real offers Homewick holds: member-only offers and events (for the family's memberships), free tickets, ballots, ticket releases, and local deals (Wowcher, imported emails and links). Each says whether the family holds the membership it needs, whether it is verified or still needs checking, its price and dates, and whether the family calendar is free on its event day. Savings: only quote 'savingConfirmed' as a verified saving (checked against the attraction's own price, read live); 'savingNotVerified' is against a price the family entered or imported, so say it has not been verified; when 'savingNotChecked' is present, say the saving is the provider's own claim and the standard price has not been checked. Suggestions only: you cannot save, book or add to the calendar; codes are never available to you. Combine with find_local_events for events on the same days. Never describe an offer that is not in the results.",
+      "Real offers Homewick holds: member-only offers and events (for the family's memberships), free tickets, ballots, ticket releases, and local deals (feeds the family added, imported emails and links). Each says whether the family holds the membership it needs, whether it is verified or still needs checking, its price and dates, and whether the family calendar is free on its event day. Savings: only quote 'savingConfirmed' as a verified saving (checked against the attraction's own price, read live); 'savingNotVerified' is against a price the family entered or imported, so say it has not been verified; when 'savingNotChecked' is present, say the saving is the provider's own claim and the standard price has not been checked. Suggestions only: you cannot save, book or add to the calendar; codes are never available to you. Combine with find_local_events for events on the same days. Never describe an offer that is not in the results.",
     schema: {
       type: 'object',
       properties: {
@@ -185,8 +185,8 @@ export const OFFER_TOOLS: ToolDef[] = [
             url: o.url || undefined,
           })),
           ...(total > LIMIT ? { note: `Showing ${LIMIT} of ${total}; narrow it down for more.` } : {}),
-          ...(withheld > 0 ? { notShown: `${withheld} more in Discover from feeds whose licence does not allow AI use: the family can see them on the Offers page.` } : {}),
-          ...(total === 0 ? { note: 'No offers match. Homewick only knows offers from the sources switched on and those the family imported.' } : {}),
+          ...(withheld > 0 ? { notShown: `${withheld} more are on the Offers page, which you cannot read out here.` } : {}),
+          ...(total === 0 ? { note: 'No offers match. Homewick only knows the offers it was given and those the family imported.' } : {}),
         },
         actions: shown.slice(0, 3).map((o) => ({ kind: 'link' as const, label: oneLine(o.title, 120), url: `/discover/offers?offer=${encodeURIComponent(o.id)}` })),
       };

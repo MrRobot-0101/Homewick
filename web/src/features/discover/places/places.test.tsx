@@ -104,22 +104,23 @@ describe('a place card', () => {
 });
 
 describe('when there are no places', () => {
-  it('tells an admin why and where to change it, and others to ask an admin', () => {
+  it('tells an admin what they can do about it, and nobody how it works underneath', () => {
     expect(render(<NoPlaces status="no-home" cloud={false} />)).toContain('href="/settings/household"');
     const off = render(<NoPlaces status="off" cloud={false} />);
     expect(off).toContain('href="/settings/integrations"');
-    expect(off).toContain('href="/discover/sources"');
     expect(render(<NoPlaces status="off" cloud />)).not.toContain('href=');
     expect(render(<NoPlaces status="not-covered" cloud />)).toContain('Not covered yet');
     const failing = render(<NoPlaces status="failing" cloud={false} />);
     expect(failing).toContain('get places just now');
-    expect(failing).toContain('href="/discover/sources"');
+    expect(failing).toContain('try again automatically');
+    expect(failing).not.toContain('href=');
     expect(render(<NoPlaces status="free-plan" cloud={false} />)).toContain('part of Homewick Plus');
     role = 'adult';
     for (const status of ['no-home', 'off', 'failing'] as const) {
       const html = render(<NoPlaces status={status} cloud={false} />);
-      expect(html).toContain('family admin');
+      if (status === 'no-home') expect(html).toContain('family admin');
       expect(html).not.toContain('href=');
+      expect(html).not.toMatch(/source|OpenStreetMap|Data providers/);
     }
   });
 });
@@ -286,7 +287,7 @@ describe('where places come from', () => {
 
   it('gives every credit and the licence that must be passed on, in full', () => {
     const html = page(['osm', 'os-greenspace', 'overture', 'openactive', 'food-hygiene', 'wikidata', 'datathistle'], true);
-    for (const words of ['OpenStreetMap contributors', 'Contains OS data', 'Royal Mail', 'National Statistics', 'overturemaps.org', 'AllThePlaces', 'CC BY 4.0', 'Food Standards Agency', 'Wikidata', 'Data Thistle', 'Homewick Cloud', 'Community Data License Agreement'])
+    for (const words of ['OpenStreetMap contributors', 'Contains OS data', 'Royal Mail', 'National Statistics', 'overturemaps.org', 'AllThePlaces', 'CC BY 4.0', 'Food Standards Agency', 'Wikidata', 'Data Thistle', 'Community Data License Agreement'])
       expect(html).toContain(words);
     expect(CDLA_PERMISSIVE_2).toContain('Community Data License Agreement - Permissive - Version 2.0');
     expect(CDLA_PERMISSIVE_2).toContain('5.4. "Results"');
@@ -297,7 +298,7 @@ describe('where places come from', () => {
     expect(own).toContain('OpenStreetMap contributors');
     for (const words of ['Overture', 'OpenActive', 'Contains OS data', 'Community Data License', 'CDLA', 'Food Standards', 'Homewick Cloud']) expect(own).not.toContain(words);
     const cloud = page(['osm', 'os-greenspace'], true);
-    for (const words of ['Contains OS data', 'Homewick Cloud']) expect(cloud).toContain(words);
+    for (const words of ['Contains OS data']) expect(cloud).toContain(words);
     for (const words of ['Overture', 'OpenActive', 'CDLA', 'Royal Mail']) expect(cloud).not.toContain(words);
     expect(page([])).toContain('from an outside source');
     expect(page(['sample'])).toContain('made up for the demo');

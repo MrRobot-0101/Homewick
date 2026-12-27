@@ -381,8 +381,12 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
         <details className="rnw-more">
           <summary>More options</summary>
           <div className="rnw-more__body">
-            <h3 className="rnw-cap__sub">Where the figures come from</h3>
-            <FeedOptions cap={cap} />
+            {cap.feed.offered && (
+              <>
+                <h3 className="rnw-cap__sub">Where the figures come from</h3>
+                <FeedOptions cap={cap} />
+              </>
+            )}
 
             <h3 className="rnw-cap__sub">Every period Homewick knows</h3>
             <ul className="rnw-cap__rates">

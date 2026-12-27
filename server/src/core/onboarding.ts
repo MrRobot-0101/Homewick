@@ -103,8 +103,8 @@ export function registerOnboarding(app: FastifyInstance): void {
       case 'dietary':
         return has('meals_prefs');
       case 'integrations': {
-        const i = s.integrations;
-        return !!(i.anthropicApiKey || i.googleClientId || i.homeAssistantUrl || i.dvlaApiKey || i.ticketmasterApiKey) || has('home_council');
+        // Something a person connected, not a key the server was given.
+        return !!s.integrations.homeAssistantUrl || has('gcal_accounts') || has('home_council') || has('smarthome_kv', "key = 'token' AND value NOT IN ('\"\"', '')");
       }
       case 'areas':
         return s.disabledModules.length > 0;

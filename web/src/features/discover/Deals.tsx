@@ -5,6 +5,7 @@ import { Clock, ExternalLink, MapPin, Tag } from 'lucide-react';
 import type { Deal, DealKind } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
+import { useOffers } from '../settings/integrations';
 import { Button, Card, EmptyState, LoadingBlock } from '../../ui';
 import { CoverImage, type CoverTint } from './CoverImage';
 import { useDeals } from './data';
@@ -34,6 +35,8 @@ const KIND_TINT: Record<DealKind, CoverTint> = {
 
 export function Deals() {
   const { isAdmin } = useAuth();
+  const offered = useOffers();
+  const canManage = isAdmin && offered('deal-feeds');
   const settings = useSettings();
   const [params, setParams] = useUrlState();
   const kind = oneOf(params.get('kind'), KIND_FILTERS, 'all');
@@ -45,7 +48,8 @@ export function Deals() {
     return (deals.data ?? []).filter((d) => !expiryInfo(d.expiresAt, now)?.expired);
   }, [deals.data]);
 
-  const noFeeds = settings !== undefined && settings.integrationStatus.dealFeeds === 0;
+  // Only an admin is told how many there are.
+  const noFeeds = isAdmin && settings !== undefined && settings.integrationStatus.dealFeeds === 0;
 
   return (
     <div className="dsc-tab">
@@ -67,16 +71,10 @@ export function Deals() {
         ) : (
           <EmptyState
             icon={<Tag size={40} strokeWidth={1.5} />}
-            title={noFeeds ? 'No deal feeds yet' : 'No deals at the moment'}
-            body={
-              noFeeds
-                ? isAdmin
-                  ? 'Add a deal feed in Settings → Integrations.'
-                  : 'Ask a family admin to add a deal feed.'
-                : undefined
-            }
+            title="No deals at the moment"
+            body={noFeeds && canManage ? 'You can add websites whose offers you’d like to see here.' : undefined}
             action={
-              isAdmin ? (
+              canManage ? (
                 <Link className={clsx('h-btn h-btn--md', noFeeds ? 'h-btn--primary' : 'h-btn--secondary')} to="/settings/integrations">
                   <span>{noFeeds ? 'Add a deal feed' : 'Manage deal feeds'}</span>
                 </Link>

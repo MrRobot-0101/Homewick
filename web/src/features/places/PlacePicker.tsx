@@ -203,7 +203,7 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
             )}
 
             {!tiles && isAdmin && (
-              <p className="place-note place-note--admin">The map is switched off: turn on “OpenStreetMap map tiles” in Settings → Integrations</p>
+              <p className="place-note place-note--admin">Maps are switched off. You can switch them on in Settings → Integrations.</p>
             )}
 
             {!results && <MapCredit credits={status.attribution} floating={false} />}

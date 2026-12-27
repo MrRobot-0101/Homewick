@@ -243,6 +243,31 @@ describe('Homewick Cloud: the backup allowance keeps the last three days', () =>
     expect(o.healthMessage).toMatch(/last three days are kept/);
   });
 
+  it('says so to the household when its data no longer fits the allowance: it will not mend itself tonight', async () => {
+    const h = await threeDays();
+    backupControl(h.app).quotaBytes = 1024;
+    expect((await run(h, '2026-06-11T03:00:00Z')).state).toBe('failed');
+    const o = (await backupControl(h.app).overview()) as BackupOverview;
+    for (const said of [o.healthMessage, o.lastAttempt?.message, notices(h, 'backup-failed')[0]?.body]) expect(said).toMatch(/is larger than its backup allowance .*support\.$/);
+  });
+
+  it('puts a technical failure in plain words for the household, and keeps the reason to the server', async () => {
+    const h = await threeDays();
+    const ctl = backupControl(h.app);
+    ctl.tempRoot = '/proc/no-such-folder';
+    expect((await ctl.restoreTest())?.message).toMatch(/no-such-folder/);
+    // A file where the backups folder should be.
+    fs.renameSync(ctl.dir, `${ctl.dir}-away`);
+    fs.writeFileSync(ctl.dir, '');
+    const failed = await run(h, '2026-06-11T03:00:00Z');
+    expect(failed.state).toBe('failed');
+    expect(failed.message).toMatch(/ENOTDIR|EEXIST/);
+    const sent = JSON.stringify([await ctl.overview(), h.app.db.prepare('SELECT title, body FROM notifications').all()]);
+    expect(sent).toContain('The last backup didn’t finish.');
+    expect(sent).toContain('The last check of a backup didn’t finish.');
+    expect(sent).not.toMatch(/no-such-folder|ENOENT|ENOTDIR|EEXIST/);
+  });
+
   it('removes a backup once it is older than that, and says it went early', async () => {
     const h = await threeDays();
     expect((await run(h, '2026-06-11T03:00:00Z')).state).toBe('verified');

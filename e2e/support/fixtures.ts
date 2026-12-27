@@ -48,6 +48,8 @@ interface Options {
   restoreInApp: boolean;
   /** The server can be told to send today's chore reminders (support/serve.ts). Off for almost every test. */
   reminders: boolean;
+  /** More server settings, as .env would give them (see ServerOptions). */
+  serverEnv: Record<string, string>;
 }
 
 const local = (url: string, origins: string[]) => {
@@ -63,9 +65,10 @@ export const test = base.extend<Fixtures & Options>({
   expectedRefusals: [[], { option: true }],
   reminders: [false, { option: true }],
   restoreInApp: [false, { option: true }],
+  serverEnv: [{}, { option: true }],
 
-  server: async ({ expectedRefusals, restoreInApp, reminders }, use) => {
-    const server = await startServer({ restoreInApp, reminders });
+  server: async ({ expectedRefusals, restoreInApp, reminders, serverEnv }, use) => {
+    const server = await startServer({ restoreInApp, reminders, env: serverEnv });
     try {
       await use(server);
       // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it),

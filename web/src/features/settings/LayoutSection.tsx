@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, RotateCcw, Star } from 'lucide-react';
 import type { MemberPrefs, ModuleKey, WidgetSize } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
-import { SWITCHABLE_AREAS, useMemberPrefs, useModuleEnabled, useUpdateMemberPrefs } from '../../shell/areas';
+import { SWITCHABLE_AREAS, useDisabledModules, useMemberPrefs, useModuleEnabled, useUpdateMemberPrefs } from '../../shell/areas';
 import { Button, IconButton, Switch, confirmDialog, toast, toastError } from '../../ui';
 import { arrangeCards, availableCards, cardShown, cardSize, RESET_TODAY, todayCustomised, type TodayCardDef } from '../home/cards';
 import { SettingsSection } from './SettingsSection';
@@ -24,6 +24,7 @@ function move<T>(list: T[], index: number, by: number): T[] {
 export function LayoutSection() {
   const { isAdult, role } = useAuth();
   const settings = useSettings();
+  const disabledModules = useDisabledModules();
   const enabled = useModuleEnabled();
   const prefs = useMemberPrefs();
   const update = useUpdateMemberPrefs();
@@ -40,7 +41,7 @@ export function LayoutSection() {
     save({ favourites: [...favourites, module] });
   };
 
-  const cards = arrangeCards(availableCards({ role: role ?? 'child', disabledModules: settings?.disabledModules ?? [] }), prefs, true);
+  const cards = arrangeCards(availableCards({ role: role ?? 'child', disabledModules }), prefs, true);
   return (
     <>
       <SettingsSection title="Your shortcuts" description="The first two go in the bottom bar on phones.">

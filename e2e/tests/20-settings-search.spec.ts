@@ -159,14 +159,14 @@ test('without a connection the search still works, on the app’s saved copies',
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   // Once with a connection, so the app has what it needs saved.
   await page.goto('/settings/profile');
-  await box(page).fill('api key');
-  await expect(results(page).filter({ hasText: 'Ticketmaster' })).toBeVisible();
+  await box(page).fill('week starts');
+  await expect(results(page).filter({ hasText: 'Week starts on' })).toBeVisible();
   await page.waitForLoadState('networkidle').catch(() => undefined);
 
   gateway.become('cut');
   await page.reload();
-  await box(page).fill('api key');
-  await expect(results(page).filter({ hasText: 'Ticketmaster' })).toBeVisible();
+  await box(page).fill('week starts');
+  await expect(results(page).filter({ hasText: 'Week starts on' })).toBeVisible();
   await box(page).fill('dark mode');
   await page.keyboard.press('Enter');
   await expect(marked(page)).toHaveAccessibleName('Light or dark');
@@ -187,11 +187,14 @@ test('every setting in the list is where the search says it is', async ({ server
   });
   /** Not on the page of a brand new, self-hosted household: each needs something set up first. */
   const NEEDS_MORE = ['Children’s location sharing', 'Backups kept', 'One-off changes (like bank holidays)'];
+  // What needs a plan, a key on the server or something connected is not on offer here, so the search leaves it out (search.test.ts).
+  const view = await (await page.request.get('/api/integrations')).json();
+  const offered = new Set(['calendar-links', 'pictures', ...[...view.connections, ...view.sources, ...view.lookups].map((x: { id: string }) => x.id)]);
   const missing: string[] = [];
   let looked = 0;
   for (const [slug, { settings }] of Object.entries(SEARCH_INDEX)) {
     for (const s of settings) {
-      if (s.hosting === 'cloud' || s.at === null || NEEDS_MORE.includes(s.title)) continue;
+      if (s.hosting === 'cloud' || s.at === null || NEEDS_MORE.includes(s.title) || (s.offer && !offered.has(s.offer))) continue;
       if (looked === 0) await page.goto('/settings/profile');
       await box(page).fill(s.title);
       const hit = results(page).and(page.locator(`[href="/settings/${slug}"]`)).filter({ has: page.getByText(s.title, { exact: true }) });

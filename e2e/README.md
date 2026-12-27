@@ -82,6 +82,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `25-quick-add` | A line typed into Quick Add fills in the event form; Enter shows what was understood and saves nothing; a part it can't use goes to the notes; only **Add event** saves. On a phone set to another time zone, the time typed is the time at home |
 | `26-ember-replies` | A reply from Ember appears as it arrives, and **Stop** keeps what is there; a reply the server takes back leaves the screen (the test plays the server's part of the chat, so no AI is asked) |
 | `28-pairing-requests` | A device waiting to be approved asks for nothing until it is answered, then moves on within two seconds; a page nobody is looking at sends nothing and catches up when opened; a wall display whose browser always says it is hidden still moves on within two seconds; with a server that has no live connection for it, a wall display still pairs; a phone approved or turned down on the screen it was invited from hears at once, and goes on saying it was turned down |
+| `31-integrations` | Settings → Integrations on a server of your own and on Homewick Cloud: a new household sees no faults, no keys and nothing about providers, by page, by search or by asking the server; a privacy choice made on a phone is kept; server diagnostics only where they are switched on; not for children |
 
 ## What is not covered
 

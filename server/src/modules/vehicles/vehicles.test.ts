@@ -715,7 +715,6 @@ describe('vehicles API', () => {
       expect((await as(t, cookie, 'PUT', `/api/vehicles/${v.id}/battery`, { percent: 50 })).status).toBe(403);
       expect((await as(t, cookie, 'PUT', '/api/vehicles/charging/setup', { standardRate: 1 })).status).toBe(403);
       expect((await as(t, cookie, 'POST', '/api/vehicles/dvla/lookup', { registration: 'AB12CDE' })).status).toBe(403);
-      expect((await as(t, cookie, 'PUT', '/api/vehicles/dvla/key', { apiKey: 'abcdefghijk' })).status).toBe(403);
       // Nothing about the car reaches them through the shared agenda or costs either.
       expect((await as<AgendaItem[]>(t, cookie, 'GET', `/api/agenda?from=${TODAY}&to=2028-12-31`)).body.filter((a) => a.module === 'vehicles')).toEqual([]);
       expect((await as(t, cookie, 'GET', '/api/costs')).status).toBe(403);
@@ -724,7 +723,6 @@ describe('vehicles API', () => {
     // Another adult sees and can change everything except the DVLA key.
     expect((await as<VehicleSummary[]>(t, adult.cookie, 'GET', '/api/vehicles')).body).toHaveLength(1);
     expect((await as(t, adult.cookie, 'POST', `/api/vehicles/${v.id}/odometer`, { miles: 5 })).status).toBe(200);
-    expect((await as(t, adult.cookie, 'PUT', '/api/vehicles/dvla/key', { apiKey: 'abcdefghijk' })).status).toBe(403);
     expect((await as(t, adult.cookie, 'DELETE', '/api/vehicles/dvla/key')).status).toBe(403);
   });
 
@@ -1235,17 +1233,16 @@ describe('vehicles API', () => {
 
   const DVLA_ANSWER = { registrationNumber: 'AB12CDE', taxStatus: 'Taxed', taxDueDate: '2027-03-01', motStatus: 'Valid', motExpiryDate: '2027-06-14', make: 'POLESTAR', colour: 'GREY', fuelType: 'ELECTRICITY', yearOfManufacture: 2023, monthOfFirstRegistration: '2023-06' };
 
-  it('the DVLA key is saved by an admin, never shown again, and everything works without it', async () => {
+  it('the DVLA key is the server’s, never shown, and everything works without it', async () => {
     expect((await t.api('GET', '/api/vehicles/dvla/status')).body).toEqual({ configured: false });
     const none = await t.api<DvlaLookup>('POST', '/api/vehicles/dvla/lookup', { registration: 'AB12CDE' });
     expect(none.status).toBe(200);
     expect(none.body).toMatchObject({ ok: false, reason: 'no-key' });
 
-    expect((await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'short' })).status).toBe(400);
-    const saved = await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
-    expect(saved.body).toEqual({ configured: true });
-    expect(JSON.stringify(saved.body)).not.toContain('dvla-secret');
-    expect(t.app.settings.get().integrations.dvlaApiKey).toBe('dvla-secret-key-123');
+    // Not typed into the app any more; one an earlier version saved still works.
+    expect((await t.api('PATCH', '/api/settings', { integrations: { dvlaApiKey: 'dvla-secret-key-123' } })).status).toBe(409);
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
+    expect((await t.api('GET', '/api/vehicles/dvla/status')).body).toEqual({ configured: true });
     // Another adult sees only that it is set up.
     const adult = await t.addMember({ name: 'Jo', role: 'adult' });
     expect((await as(t, adult.cookie, 'GET', '/api/vehicles/dvla/status')).body).toEqual({ configured: true });
@@ -1262,7 +1259,7 @@ describe('vehicles API', () => {
   });
 
   it('a DVLA refresh fills in the car and its tax and MOT dates', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     const answer = { ...DVLA_ANSWER };
     const fetch = vi.fn(async () => json(answer));
     vehiclesState(t.app).fetch = fetch;
@@ -1305,7 +1302,7 @@ describe('vehicles API', () => {
   });
 
   it('a brand-new car gets an estimated first MOT, and the weekly check only asks when it is due', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     const fetch = vi.fn(async () => json({ ...DVLA_ANSWER, motStatus: 'No details held by DVLA', motExpiryDate: undefined, monthOfFirstRegistration: '2025-09' }));
     vehiclesState(t.app).fetch = fetch;
     const v = (await addVehicle(t)).body;
@@ -1456,7 +1453,7 @@ describe('vehicles API: fixes after review', () => {
     expect(await out('PATCH', `/api/vehicles/${v.id}`, { sensors: { battery: 'sensor.x' } })).toBe(401);
     expect(await out('DELETE', `/api/vehicles/${v.id}`)).toBe(401);
     expect(await out('POST', `/api/vehicles/${v.id}/dates`, { kind: 'mot', dueDate: '2027-01-01' })).toBe(401);
-    expect(await out('PUT', '/api/vehicles/dvla/key', { apiKey: 'abcdefghijkl' })).toBe(401);
+    expect(await out('DELETE', '/api/vehicles/dvla/key')).toBe(401);
     expect(await out('GET', '/api/vehicles/charging/prices')).toBe(401);
     expect(await out('GET', `/api/vehicles/${v.id}/plan`)).toBe(401);
     expect((await t.api<VehicleDetail>('GET', `/api/vehicles/${v.id}`)).body.nickname).toBe('Polestar');
@@ -1542,7 +1539,7 @@ describe('vehicles API: fixes after review', () => {
   });
 
   it('DVLA lagging behind a renewal just marked done does not bring the old date back', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     const v = (await addVehicle(t, { taxDue: '2026-12-10', motDue: '2026-12-20' })).body;
     const tax = v.keyDates.find((d) => d.kind === 'tax')!;
     const mot = v.keyDates.find((d) => d.kind === 'mot')!;
@@ -1571,7 +1568,7 @@ describe('vehicles API: fixes after review', () => {
   });
 
   it('a tax or MOT date the family deleted is not put back by the weekly check, only when they ask', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     vehiclesState(t.app).fetch = vi.fn(async () => json(DVLA));
     const { jobs } = vehiclesModule(t.app);
     const v = (await addVehicle(t, { taxDue: '2027-03-01' })).body;
@@ -1687,7 +1684,7 @@ describe('vehicles API: fixes after review', () => {
     expect(dvlaRetryAfterMs(2)).toBe(2 * 24 * HOUR);
     expect(dvlaRetryAfterMs(3)).toBe(4 * 24 * HOUR);
     expect(dvlaRetryAfterMs(4)).toBe(7 * 24 * HOUR);
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     const fetch = vi.fn(async () => json({}, 404));
     vehiclesState(t.app).fetch = fetch;
     const { jobs } = vehiclesModule(t.app);
@@ -1713,7 +1710,7 @@ describe('vehicles API: fixes after review', () => {
     expect(await runAt('2026-12-21T18:10:00.000Z')).toBe(6);
     expect(await runAt('2026-12-21T20:00:00.000Z')).toBe(6);
     // …and so is the car after a new key.
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-another-key-456' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-another-key-456' } });
     expect(await runAt('2026-12-21T20:10:00.000Z')).toBe(7);
 
     // When it works again, the slate is wiped.
@@ -1928,7 +1925,7 @@ describe('vehicles API: production readiness', () => {
     expect(classic.mot).toMatchObject({ basis: 'none', historic: true, checkGuidance: true });
 
     // DVLA's MOT date beats a worked-out one.
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     vehiclesState(t.app).fetch = vi.fn(async () => json(DVLA));
     const withReg = (await addVehicle(t, { nickname: 'Polestar 2', firstRegistered: '2024-06-01' })).body;
     expect(withReg.mot.basis).toBe('calculated');
@@ -1938,7 +1935,7 @@ describe('vehicles API: production readiness', () => {
   });
 
   it('DVLA: one look-up per car a day for adults (admins may always ask), answers cached, busy means back off, health reported without the key', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-secret-key-123' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-secret-key-123' } });
     const fetch = vi.fn(async () => json(DVLA));
     vehiclesState(t.app).fetch = fetch;
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
@@ -2108,9 +2105,9 @@ describe('vehicles API: production readiness', () => {
     // A price typed in is remembered with when.
     const typed = (await t.api<ChargingSetup>('PUT', '/api/vehicles/charging/setup', { fuelPriceMode: 'manual', petrolPence: 139.9 })).body;
     expect(typed.fuelPrices.petrol).toMatchObject({ pence: 139.9, source: 'manual', updatedAt: '2026-12-11T18:30:00.000Z' });
-    // Switching off reports it as off.
+    // Switched off, it is no longer listed.
     await t.api('PUT', '/api/vehicles/charging/fuel-feed', { enabled: false });
-    expect((await health('fuel-prices'))?.status).toBe('off');
+    expect(await health('fuel-prices')).toBeUndefined();
   });
 
   it('fill-ups are what was actually spent; estimated home charges are not', async () => {
@@ -2367,7 +2364,7 @@ describe('vehicles: costs, mileage and outside services', () => {
   describe('a changed registration on a car that was looked up', () => {
     const ROVER = { make: 'ROVER', colour: 'RED', yearOfManufacture: 2009, monthOfFirstRegistration: '2009-05', taxDueDate: '2027-03-01', motExpiryDate: '2027-06-14' };
     const lookedUp = async (): Promise<VehicleDetail> => {
-      await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-test-key' });
+      t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-test-key' } });
       vehiclesState(t.app).fetch = vi.fn(async () => json(ROVER));
       const v = (await addVehicle(t, { make: '', year: null, motDue: '2027-06-14' })).body;
       await t.api('POST', `/api/vehicles/${v.id}/dvla/refresh`);
@@ -2426,7 +2423,7 @@ describe('vehicles: costs, mileage and outside services', () => {
   });
 
   it('counts only real look-ups towards the DVLA limit, and its own limit is not the car’s failure', async () => {
-    await t.api('PUT', '/api/vehicles/dvla/key', { apiKey: 'dvla-test-key' });
+    t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-test-key' } });
     const fetch = vi.fn(async () => json({ make: 'ROVER' }));
     vehiclesState(t.app).fetch = fetch;
     const lookup = (registration: string) => t.api<DvlaLookup & { ownLimit?: boolean }>('POST', '/api/vehicles/dvla/lookup', { registration });

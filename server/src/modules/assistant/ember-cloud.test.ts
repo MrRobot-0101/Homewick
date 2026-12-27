@@ -210,8 +210,10 @@ describe('Homewick Cloud: managed Ember', () => {
     const state = (await t.api<EmberAdminState>('GET', '/api/admin/ember')).body;
     expect(state.managed).toBe(true);
     expect(state.catalog).toEqual([]);
-    expect(state.providers).toHaveLength(1);
-    expect(state.providers[0]).toMatchObject({ id: CLOUD_PROVIDER_ID, kind: 'homewick-cloud', label: 'Homewick Cloud', location: 'cloud', apiKey: '', baseUrl: '', enabled: true });
+    // The one provider is Homewick Cloud's own, and a household is not shown its details or its model.
+    expect(state.providers).toEqual([]);
+    expect(assistantState(t.app).ember.providers()).toMatchObject([{ id: CLOUD_PROVIDER_ID, kind: 'homewick-cloud', label: 'Homewick Cloud', location: 'cloud', enabled: true }]);
+    expect(JSON.stringify(state)).not.toContain('claude-cloud-test');
     expect(state.config.routing).toMatchObject({ economy: { providerId: CLOUD_PROVIDER_ID }, advanced: { providerId: CLOUD_PROVIDER_ID }, fallbacks: [] });
     expect(state.config.limits).toMatchObject({ monthlySpend: null, dailySpend: null });
 
@@ -296,13 +298,15 @@ describe('Homewick Cloud: managed Ember', () => {
     expect(messageToEvents(message([{ type: 'text', text: 'Hi' }], 'end_turn'))).toContain('"text_delta"');
   });
 
-  it('answers diagnostics and the connection test from the model list, without a chat message', async () => {
+  it('tests the connection from the model list, without a chat message', async () => {
     const { t, gw } = await cloudHousehold();
-    const test = await t.api<{ ok: boolean; message: string; models: string[] }>('POST', `/api/admin/ember/providers/${CLOUD_PROVIDER_ID}/test`);
-    expect(test.body).toMatchObject({ ok: true, models: ['claude-cloud-test'] });
-    const diag = await t.api<{ providers: { ok: boolean }[]; problems: string[] }>('POST', '/api/admin/ember/diagnostics');
-    expect(diag.body.providers).toMatchObject([{ ok: true }]);
-    expect(diag.body.problems).toEqual([]);
+    const state = assistantState(t.app);
+    expect(await state.providers.test(state.ember.providers()[0]!)).toMatchObject({ ok: true, models: ['claude-cloud-test'] });
+    for (const [method, url] of [['POST', `/api/admin/ember/providers/${CLOUD_PROVIDER_ID}/test`], ['POST', '/api/admin/ember/diagnostics'], ['GET', '/api/admin/ember/providers'], ['GET', `/api/admin/ember/providers/${CLOUD_PROVIDER_ID}/models`]] as const) {
+      const res = await t.api(method, url);
+      expect(res.status, url).toBe(404);
+      expect(JSON.stringify(res.body)).not.toContain('claude-cloud-test');
+    }
     expect(gw.calls('/v1/messages')).toHaveLength(0);
   });
 });
@@ -320,8 +324,7 @@ describe('Homewick Cloud: what an admin cannot change', () => {
       expect(res.body).toMatchObject({ error: 'managed_by_cloud' });
     }
     expect((await t.api('DELETE', `/api/admin/ember/providers/${CLOUD_PROVIDER_ID}`)).status).toBe(409);
-    const after = (await t.api<{ providers: EmberProvider[] }>('GET', '/api/admin/ember/providers')).body;
-    expect(after.providers).toMatchObject([{ id: CLOUD_PROVIDER_ID, label: 'Homewick Cloud', enabled: true }]);
+    expect(assistantState(t.app).ember.providers()).toMatchObject([{ id: CLOUD_PROVIDER_ID, label: 'Homewick Cloud', enabled: true }]);
   });
 
   it('refuses a different model or spending limit, and keeps every other setting the household’s own', async () => {
@@ -380,7 +383,7 @@ describe('Homewick Cloud: the allowance', () => {
     expect(first.body).toMatchObject({
       available: true,
       message: null,
-      model: 'claude-cloud-test',
+      model: null,
       status: 'ok',
       periodStart: '2026-12-01T00:00:00.000Z',
       periodEnd: '2027-01-01T00:00:00.000Z',
@@ -414,7 +417,7 @@ describe('Homewick Cloud: the allowance', () => {
     gw.allowance = reply as Reply;
     const res = await t.api<EmberCloudAllowance>('GET', '/api/admin/ember/allowance');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ available: false, message: 'Allowance unavailable right now.', model: 'claude-cloud-test', remaining: null });
+    expect(res.body).toMatchObject({ available: false, message: 'Allowance unavailable right now.', model: null, remaining: null });
     // Chat still works.
     expect(textOf((await chat(t, 'Write a short poem about our cat')).events)).toBe('Hello from Homewick Cloud');
   });
@@ -425,7 +428,7 @@ describe('Homewick Cloud: the allowance', () => {
       assistantState(t.app).cloud!['allowances'].invalidate();
       gw.allowance = { status, body: { type: 'error', error: { type: 'not_found_error', message: 'Not found' } } };
       const res = await t.api<EmberCloudAllowance>('GET', '/api/admin/ember/allowance');
-      expect(res.body).toMatchObject({ available: false, message: "Your household's AI allowance is managed by Homewick Cloud.", model: 'claude-cloud-test', remaining: null, periodEnd: null });
+      expect(res.body).toMatchObject({ available: false, message: "Your household's AI allowance is managed by Homewick Cloud.", model: null, remaining: null, periodEnd: null });
     }
     expect((await t.api<AssistantStatus>('GET', '/api/assistant/status')).body.cloud).toEqual({ limited: false, message: null });
     expect(textOf((await chat(t, 'Write a short poem about our cat')).events)).toBe('Hello from Homewick Cloud');
@@ -435,7 +438,7 @@ describe('Homewick Cloud: the allowance', () => {
     const { t, gw } = await cloudHousehold();
     gw.allowance = { status: 403, body: { type: 'error', error: { type: 'permission_error', message: 'suspended' } } };
     const res = await t.api<EmberCloudAllowance>('GET', '/api/admin/ember/allowance');
-    expect(res.body).toMatchObject({ available: false, message: expect.stringContaining("didn't accept this household's Ember credential") });
+    expect(res.body).toMatchObject({ available: false, message: "Ember isn't available just now. If it goes on, contact Homewick support." });
   });
 
   it('tells members when the household allowance is used up', async () => {
@@ -465,8 +468,8 @@ describe('Homewick Cloud: limits reached', () => {
     const status = (await t.api<AssistantStatus>('GET', '/api/assistant/status')).body;
     expect(status.cloud).toEqual({ limited: true, message: "This month's Ember allowance has been used. It resets on 1 January." });
     // The provider is marked, and nothing records the gateway's own words.
-    const provider = (await t.api<{ providers: EmberProvider[] }>('GET', '/api/admin/ember/providers')).body.providers[0];
-    expect(provider.health.status).toBe('warning');
+    const provider = assistantState(t.app).ember.providers()[0]!;
+    expect(provider.healthStatus).toBe('warning');
   });
 
   it('treats any 429 as the allowance used up, reading only what is well formed', async () => {
@@ -495,7 +498,7 @@ describe('Homewick Cloud: limits reached', () => {
   it('says Homewick Cloud is busy when its overall limit is reached', async () => {
     const { t, gw } = await cloudHousehold();
     gw.messages = [limit('global')];
-    expect(errorOf((await chat(t, 'Write a short poem about our cat')).events)).toBe('Ember is busy across Homewick Cloud right now. Try again later.');
+    expect(errorOf((await chat(t, 'Write a short poem about our cat')).events)).toBe('Ember is busy just now. Try again later.');
     expect(gw.calls('/v1/messages')).toHaveLength(1);
     expect((await t.api<AssistantStatus>('GET', '/api/assistant/status')).body.cloud?.limited).toBe(false);
   });
@@ -504,14 +507,14 @@ describe('Homewick Cloud: limits reached', () => {
     const { t, gw } = await cloudHousehold();
     gw.messages = [{ status, body: { type: 'error', error: { type: status === 401 ? 'authentication_error' : 'permission_error', message: 'Household suspended' } } }];
     const message = errorOf((await chat(t, 'Write a short poem about our cat')).events);
-    expect(message).toBe("Ember can't use Homewick Cloud's AI for this household right now. An admin can check the household's Homewick Cloud account.");
+    expect(message).toBe("Ember isn't available just now. If it goes on, a family admin can contact Homewick support.");
     expect(gw.calls('/v1/messages')).toHaveLength(1);
   });
 
   it.each([500, 502, 503, 529])('asks once when the gateway fails (%i), because each try may be charged', async (status) => {
     const { t, gw } = await cloudHousehold();
     gw.messages = Array.from({ length: 8 }, () => ({ status, headers: { 'retry-after-ms': '1' }, body: { type: 'error', error: { type: 'api_error', message: 'oops' } } }));
-    expect(errorOf((await chat(t, 'Write a short poem about our cat')).events)).toBe("Ember couldn't reach the AI provider just now. Try again in a moment.");
+    expect(errorOf((await chat(t, 'Write a short poem about our cat')).events)).toBe("Ember can't chat just now. Try again in a moment.");
     expect(gw.calls('/v1/messages')).toHaveLength(1);
     // Asking again is the person's choice, and works.
     gw.messages = [];

@@ -78,7 +78,7 @@ function CloudLicence({ s }: { s: LicenceSummary }) {
             <div>
               <p className="lic-status__name">{EDITIONS.cloud.name}</p>
               <p className="muted lic-status__line">
-                {c.status === 'active' && 'Hosted for you, with every Plus feature.'}
+                {c.status === 'active' && 'Hosted for you, with most Plus features.'}
                 {c.status === 'grace' && c.graceEndsAt && `Renewal late. Everything keeps working until ${dateText(c.graceEndsAt)}; check your billing details.`}
                 {c.status === 'lapsed' && 'Subscription ended, so you’re on Free. Nothing is deleted.'}
                 {c.status === 'missing' && 'Setting up your licence. Works as Free until then.'}
@@ -110,8 +110,8 @@ function CloudLicence({ s }: { s: LicenceSummary }) {
           </div>
         </Panel>
         {c.lastFile && !c.lastFile.ok && c.lastFile.problem !== 'missing' && (
-          <Notice tone="warning" title="The latest licence from Homewick Cloud was not applied">
-            {c.lastFile.message} Your current licence still applies. Contact support if this lasts over a day.
+          <Notice tone="warning" title="Homewick couldn’t update your plan">
+            Your current plan still applies. Contact support if this lasts over a day.
           </Notice>
         )}
       </SettingsSection>
@@ -460,7 +460,7 @@ function Comparison({ s }: { s: LicenceSummary }) {
         </table>
       </Panel>
       <p className="lic-help">
-        {EDITIONS.cloud.name} is available for UK households: hosted for you, with off-site backups, for{' '}
+        {EDITIONS.cloud.name} is for UK households: hosted for you, with off-site backups, for{' '}
         {EDITIONS.cloud.price}.{' '}
         <a href="https://homewick.app/pricing/#cloud-plan" target="_blank" rel="noopener noreferrer">
           See Homewick Cloud

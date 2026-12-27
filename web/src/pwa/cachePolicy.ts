@@ -39,6 +39,8 @@ export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/discover\/places(\/|$)/,
   /^\/api\/admin(\/|$)/,
   /^\/api\/activity(\/|$)/,
+  // Admins only, and it lists the household's own feed addresses, which may hold a private token.
+  /^\/api\/integrations(\/(?!credits$)|$)/,
   /^\/api\/notifications\/upcoming$/,
   /^\/api\/(storage|onboarding)(\/|$)/,
   /^\/api\/discover\/(admin|regional)(\/|$)/,

@@ -6,7 +6,7 @@
  */
 import type { OfferSavingCheck } from '@homewick/shared';
 import { formatMoney, normaliseKey } from '../text.js';
-import { isLiveOrigin, livePage, LIVE_PRICE_MAX_AGE_DAYS } from './prices.js';
+import { isLiveOrigin, LIVE_PRICE_MAX_AGE_DAYS } from './prices.js';
 import type { OfferRow, PriceCheckRow } from './store.js';
 
 export const NOT_CHECKED_NOTE = 'Needs confirmation – standard price not checked';
@@ -43,7 +43,7 @@ export function matchPriceCheck(offer: Pick<OfferRow, 'title' | 'venue' | 'provi
 
 /** Where a price came from, in words. */
 function originWords(check: PriceCheckRow): string {
-  if (isLiveOrigin(check.origin)) return `read live from ${livePage(check.origin)?.host ?? 'the attraction\'s website'}`;
+  if (isLiveOrigin(check.origin)) return 'read live from the attraction’s website';
   return ORIGIN_WORDS[check.origin] ?? `read from ${check.origin}`;
 }
 

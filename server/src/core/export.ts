@@ -372,6 +372,8 @@ function knownSecrets(app: FastifyInstance): string[] {
   try {
     const i = app.settings.get().integrations;
     out.push(i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.dvlaApiKey, i.homeAssistantToken);
+    // The server's own, where a saved one is used first.
+    out.push(app.config.ticketmasterApiKey, app.config.anthropicApiKey, app.config.googleClientSecret, app.config.dvlaApiKey);
   } catch {
     /* ignore */
   }

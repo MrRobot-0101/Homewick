@@ -9,6 +9,7 @@ const seen = vi.hoisted(() => ({ said: [] as string[], retype: (_e: { target: { 
 vi.mock('react-router-dom', () => ({ useNavigate: () => () => undefined }));
 vi.mock('../../lib/auth', () => ({ useAuth: () => ({ isAdmin: true }) }));
 vi.mock('../../lib/licence', () => ({ PlusButton: () => null }));
+vi.mock('../../shell/areas', () => ({ useSmartHomeOffered: () => true }));
 vi.mock('./api', () => ({
   calls: { update: 'update', dvlaRefresh: 'refresh' },
   useDvlaStatus: () => ({ data: { configured: true } }),

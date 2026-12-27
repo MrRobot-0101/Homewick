@@ -70,6 +70,7 @@
  * to Google is on), a fresh copy is sent to the same calendar — only while
  * sending is still on; otherwise nothing goes to Google.
  */
+import { googleClientOf } from './client.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ID, IntegrationStatus } from '@homewick/shared';
@@ -268,7 +269,7 @@ function friendly(err: unknown): string {
     if (err.status === 404) return 'Google says this calendar no longer exists.';
     if (err.status === 403 && !isTransient(err)) return 'Google would not allow that — check you can still open this calendar in Google Calendar.';
     if (isTransient(err)) return 'Google is busy right now. Homewick will try again shortly.';
-    return `Google answered with an error (${err.status}): ${err.message}`.slice(0, 300);
+    return 'Google didn’t accept a request. Homewick will try again; if it goes on, connect Google Calendar again.';
   }
   if (isTransient(err)) return "Homewick couldn't reach Google. It will try again shortly.";
   return 'Something went wrong while syncing. Homewick will try again shortly.';
@@ -282,11 +283,9 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   marks.prepare();
 
   function creds(): ClientCredentials {
-    const { googleClientId, googleClientSecret } = app.settings.get().integrations;
-    const clientId = (googleClientId ?? '').trim();
-    const clientSecret = (googleClientSecret ?? '').trim();
-    if (!clientId || !clientSecret) throw new NotConfigured();
-    return { clientId, clientSecret };
+    const client = googleClientOf(app);
+    if (!client) throw new NotConfigured();
+    return client;
   }
 
   /**
@@ -359,7 +358,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
           message = 'Google needs reconnecting.';
         } else if (err instanceof NotConfigured) {
           status = 'error';
-          message = 'The Google client ID or secret is missing in Settings → Integrations.';
+          message = 'There is no Google client on this server (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).';
         } else if (isQuota(err)) {
           status = 'warning';
           message = "Google's usage limit for this Homewick has been reached for now. Homewick will try again later.";
@@ -439,7 +438,8 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       if (token.refreshToken) gs.setRefresh(account.id, token.refreshToken);
       return token.accessToken;
     } catch (err) {
-      if (err instanceof GoogleApiError && err.reason === 'invalid_grant') {
+      // `unauthorized_client`: the connection was made with a different Google client from the one this server has now.
+      if (err instanceof GoogleApiError && (err.reason === 'invalid_grant' || err.reason === 'unauthorized_client')) {
         // Only the first failure flips the flag (and notifies); later callers just see it set.
         const current = gs.account(account.id);
         if (current && !current.needsReconnect) markNeedsReconnect(current);
@@ -642,8 +642,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
     // With nothing that could be sent now, the five-minute sync looks again soon enough.
-    const { googleClientId, googleClientSecret } = app.settings.get().integrations;
-    if (!maySend() || !googleClientId?.trim() || !googleClientSecret?.trim()) return;
+    if (!maySend() || !googleClientOf(app)) return;
     const at = gs.nextDueAt();
     if (at === null) return;
     retryTimer = setTimeout(kick, Math.min(Math.max(at - now(), 1_000), RETRY_MAX_MS));
@@ -747,9 +746,9 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       const reason = err instanceof GoogleApiError ? err.message : 'unexpected error';
       if (current.pending === 'delete') gs.deleteEventLink(current.id);
       else gs.updateEventLink({ ...current, pending: null, attempts: 0, nextAttemptAt: 0, lastError: reason.slice(0, 300) });
-      gs.linkFailed(link.id, `Couldn't send ${title ? `"${title}"` : 'a change'} to Google: ${reason}`.slice(0, 300));
+      gs.linkFailed(link.id, `Google didn’t accept ${title ? `"${title}"` : 'a change'}.${current.pending === 'delete' ? '' : ' Edit the event to try again.'}`.slice(0, 300));
       app.bus.publish('feeds');
-      if (!(err instanceof GoogleApiError)) app.log.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'gcal push failed');
+      app.log.warn(err instanceof GoogleApiError ? { status: err.status, reason: err.message.slice(0, 300) } : { err: err instanceof Error ? err.message : 'unknown' }, 'gcal push failed');
       return false;
     }
   }
@@ -1609,6 +1608,9 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     gs.pruneStates(now());
     // A connection still held for a child (after an update or a restore) ends here.
     for (const account of gs.accounts()) if (isChild(account.memberId)) endForChild(account.memberId);
+    // Nobody connected: nothing to do. (Connected, but no Google client on this server any more: nothing is asked of
+    // Google either, and each calendar says why it has stopped.)
+    if (!gs.accounts().length) return idle();
     await drain();
     for (const account of gs.accounts()) {
       if (account.needsReconnect) continue;

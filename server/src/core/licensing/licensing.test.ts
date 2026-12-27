@@ -748,10 +748,8 @@ describe('route and job audit', () => {
     // Automated imports, price feeds and location-based reminders stay Plus.
     expect(requirementFor('POST', '/api/discover/offers/import/link')?.feature).toBe('discover.localIntegrations');
     expect(requirementFor('POST', '/api/meals/recipes/import')?.feature).toBe('meals.recipeImport');
-    expect(requirementFor('POST', '/api/discover/offers/prices/refresh')?.feature).toBe('discover.localIntegrations');
     expect(requirementFor('POST', '/api/place-reminders')?.feature).toBe('location.reminders');
     expect(JOB_FEATURES['location-leave-now']).toBe('location.reminders');
-    expect(JOB_FEATURES['discover-attraction-prices']).toBe('discover.localIntegrations');
     expect(JOB_FEATURES['renewals-price-cap']).toBe('renewals.advanced');
   });
 

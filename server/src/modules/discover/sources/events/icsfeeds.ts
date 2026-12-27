@@ -37,7 +37,7 @@ interface FeedCursor {
 /** Those still going on from before `from`, and then at most MAX_OCCURRENCES more. */
 const firstFew = (floats: number[], from: number): number[] => floats.slice(0, floats.filter((f) => f < from).length + MAX_OCCURRENCES);
 
-const feedAddress = (line: string): string => line.replace(/^webcals?:\/\//i, 'https://');
+export const feedAddress = (line: string): string => line.replace(/^webcals?:\/\//i, 'https://');
 /** The start of every id from one feed. */
 const feedKey = (url: string): string => hash(url, 8);
 
@@ -94,6 +94,9 @@ export function icsToEvents(text: string, feedUrl: string, ctx: Pick<SourceConte
   return withRepeatBudget(() => eventsInWindow(events, feedUrl, ctx));
 }
 
+/** The website a feed is on, for events that have no link of their own. */
+export const siteOf = (feedUrl: string): string => `${new URL(feedUrl).origin}/`;
+
 function eventsInWindow(events: ReturnType<typeof parseIcs>, feedUrl: string, ctx: Pick<SourceContext, 'timezone' | 'window'>): SourcedEvent[] {
   let out: SourcedEvent[] = [];
   const key = feedKey(feedUrl);
@@ -104,7 +107,7 @@ function eventsInWindow(events: ReturnType<typeof parseIcs>, feedUrl: string, ct
       description: e.description.slice(0, MAX_DESCRIPTION) || null,
       venue: e.location ? e.location.split(',')[0] : null,
       address: e.location || null,
-      url: linkIn(e.description) || feedUrl,
+      url: linkIn(e.description) || siteOf(feedUrl),
       tags: [] as string[],
     };
     const one = (start: string, end: string, suffix: string) => {
@@ -179,6 +182,8 @@ export const icsFeeds: SourceAdapter<SourcedEvent> = {
     // A saved list holding longer texts than are kept now is read afresh.
     for (const [url, feed] of Object.entries(cursor.feeds)) {
       if (feed.items.some((i) => i.sourceEventId.length > 300 || (i.description?.length ?? 0) > MAX_DESCRIPTION)) delete cursor.feeds[url];
+      // Saved lists the same way: an event without a link of its own gets the calendar's website.
+      for (const i of feed.items) if (i.url === url) i.url = siteOf(url);
     }
     const next: FeedCursor = { v: 1, feeds: {} };
     const items: SourcedEvent[] = [];

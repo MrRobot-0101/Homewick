@@ -81,6 +81,9 @@ function scrubOwnAddress(url: string): string {
   }
 }
 
+/** A sentence about how the look-up works inside, which helps nobody fill the form in. */
+const HOW_IT_IS_MADE = /\b(?:API|JSON|backend|endpoint|Cloudflare|Turnstile|headless|override|azurewebsites|PremiseID)\b/i;
+
 /**
  * The helper's notes are written for people typing commands. Reword the bits
  * that would mean nothing in a settings screen; leave everything else alone.
@@ -117,6 +120,10 @@ export function tidyNote(input: string): string {
     .replace(/\s+([.,])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
+  note = note
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !HOW_IT_IS_MADE.test(sentence))
+    .join(' ');
   if (note.length > 900) note = `${note.slice(0, 899).trimEnd()}…`;
   return note;
 }

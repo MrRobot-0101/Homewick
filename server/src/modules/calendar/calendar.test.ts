@@ -1012,7 +1012,7 @@ describe('subscribed feeds', () => {
     fetchMock.mockImplementationOnce(async () => new Response('nope', { status: 500 }));
     let res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
     expect(res.status).toBe(200);
-    expect(res.body.lastError).toMatch(/500/);
+    expect(res.body.lastError).toBe('The calendar’s website had a problem. Homewick will try again');
     expect(res.body.eventCount).toBe(6);
     expect(res.body.lastSyncedAt).toBe(feed.lastSyncedAt);
     expect((await list('2026-07-04', '2026-07-04')).map((o) => o.title)).toEqual(['Summer fair']);

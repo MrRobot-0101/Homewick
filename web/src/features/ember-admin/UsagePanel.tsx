@@ -21,17 +21,42 @@ const dayLabel = (d: string) =>
     month: 'short',
   });
 
-export function UsagePanel() {
+export function UsagePanel({ managed = false }: { managed?: boolean }) {
   const [days, setDays] = useState('30');
   const q = useEmberUsage(Number(days));
   return (
     <SettingsSection
-      title="Usage and costs"
-      description="Costs are estimates."
+      title={managed ? 'Usage' : 'Usage and costs'}
+      description={managed ? undefined : 'Costs are estimates.'}
       actions={<SegmentedControl size="sm" options={RANGES} value={days} onChange={setDays} />}
     >
-      {q.isLoading ? <LoadingBlock /> : !q.data || isRefusal(q.error) ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : <Usage u={q.data} />}
+      {q.isLoading ? <LoadingBlock /> : !q.data || isRefusal(q.error) ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : managed ? <CloudUsage u={q.data} /> : <Usage u={q.data} />}
     </SettingsSection>
+  );
+}
+
+/** On Homewick Cloud: how much Ember was used and by whom. There is no bill, model or token count of the household's. */
+function CloudUsage({ u }: { u: EmberUsageSummary }) {
+  const t = u.totals;
+  const people = [...u.byMember].sort((a, b) => b.requests - a.requests);
+  return (
+    <Panel>
+      <div className="emb-tiles">
+        <Tile label="Answered with AI" value={String(t.requests - t.builtIn - t.blocked)} sub="Counts towards your allowance" />
+        <Tile label="Answered by Homewick" value={String(t.builtIn)} sub="Free, no AI used" />
+      </div>
+      <DayChart rows={u.byDay} money={(n) => String(n)} />
+      {people.length > 0 && (
+        <dl className="set-facts" aria-label="By person">
+          {people.map((p) => (
+            <div key={p.key} className="set-facts__row">
+              <dt>{p.label}</dt>
+              <dd>{p.requests === 1 ? '1 message' : `${p.requests} messages`}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Panel>
   );
 }
 

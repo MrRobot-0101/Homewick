@@ -114,13 +114,13 @@ export function AssistantSettings() {
       {(napping || builtInOnly) && (
         <Card className="ember-settings__nap">
           <div>
-            <strong>{napping ? 'Ember isn’t switched on for you' : 'Chat needs an AI provider'}</strong>
+            <strong>{napping ? 'Ember isn’t switched on for you' : 'Ember answers simple questions here'}</strong>
             <p className="muted">
               {napping
                 ? status.data?.reason
                 : isAdmin
-                  ? 'Simple questions only for now.'
-                  : 'Simple questions only. An admin can set one up.'}
+                  ? 'To chat about more, switch on AI in Ember AI settings.'
+                  : 'Like what’s on, your lists, bin days and the weather.'}
             </p>
           </div>
           {isAdmin && (

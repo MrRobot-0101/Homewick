@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Lock, Settings2, X } from 'lucide-react';
+import { ArrowLeftRight, X } from 'lucide-react';
 import { api, isRefusal } from '../../../lib/api';
-import { useAuth } from '../../../lib/auth';
-import { useMembers } from '../../../lib/hooks';
 import { homewickNative } from '../../../native';
 import { Button, IconButton, LoadingBlock, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { GoogleCalendarConnected } from './GoogleCalendarConnected';
-import { GoogleCalendarSetup } from './GoogleCalendarSetup';
-import { useSettingsQuery } from '../HouseholdSection';
 import { REDIRECT_PROBLEM_TEXT, redirectProblem, useGoogleStatus } from './googleData';
 import { Callout, Panel, QueryError } from './parts';
 import { PlusNotice } from '../../../lib/licence';
@@ -21,24 +17,20 @@ const PROBLEMS: Record<string, string> = {
   denied: "Access wasn't given, so nothing was connected.",
   permission: "Calendar permission wasn't given. Try again and leave the calendar box ticked.",
   no_refresh: "Google didn't grant lasting access. Please try again.",
-  not_configured: "Google Calendar isn't set up yet.",
+  not_configured: "Google Calendar isn't available on this Homewick.",
   unreachable: "Couldn't reach Google. Please try again.",
-  exchange: "Google rejected the client ID or secret in Settings → Integrations.",
+  exchange: "Google didn't accept the connection. Please try again later.",
   google: 'Google reported a problem. Please try again.',
 };
-
-const formatNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 
 /**
  * "Google Calendar": brings the signed-in adult's own Google calendars into
  * Homewick (which is also what Samsung Calendar shows), and sends Homewick changes
  * back only when they switch that on.
  */
-/** `inGuide`: shown in the setup guide, so the one-time set-up appears in place and Google brings you back to the guide. */
+/** `inGuide`: shown in the setup guide, so Google brings you back to the guide. */
 export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) {
-  const { isAdmin, isAdult } = useAuth();
   const qc = useQueryClient();
-  const members = useMembers();
   const [params, setParams] = useSearchParams();
   const [problem, setProblem] = useState<string | null>(null);
   const handled = useRef<string | null>(null);
@@ -80,8 +72,10 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
   });
 
   const s = status.data;
-  const admins = members.filter((m) => m.role === 'admin').map((m) => m.name);
-  const blocked = s ? redirectProblem(s.redirectUri) : null;
+  const blocked = s?.redirectUri ? redirectProblem(s.redirectUri) : null;
+
+  // Not on offer here (nothing set up on the server, or a child looking): no empty box, and nobody to ask.
+  if (s && !s.connected && (!s.configured || !s.canConnect)) return null;
 
   return (
     <SettingsSection title="Google Calendar">
@@ -108,28 +102,6 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
         <QueryError error={status.error} onRetry={() => status.refetch()} what="Google Calendar" />
       ) : s.connected ? (
         <GoogleCalendarConnected status={s} onReconnect={() => connect.mutate()} reconnecting={connect.isPending} />
-      ) : !s.configured ? (
-        <Panel>
-          <div className="hs-gintro">
-            <span className="hs-tile hs-tile--accent" aria-hidden="true">
-              <Settings2 size={22} />
-            </span>
-            <div className="hs-gintro__text">
-              <strong>Not set up yet</strong>
-              {!isAdmin && <span className="muted">Ask {admins.length ? formatNames(admins) : 'an admin'} to set it up.</span>}
-            </div>
-            {isAdmin && !inGuide && (
-              <Link className="h-btn h-btn--primary h-btn--md hs-gintro__action" to="/settings/integrations">
-                <span>Set up in Integrations</span>
-              </Link>
-            )}
-          </div>
-          {isAdmin && inGuide && <GoogleSetupInPlace />}
-        </Panel>
-      ) : !s.canConnect || !isAdult ? (
-        <Callout tone="neutral" icon={<Lock size={16} />}>
-          Adults only.
-        </Callout>
       ) : (
         <>
           <Panel>
@@ -154,11 +126,4 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
       )}
     </SettingsSection>
   );
-}
-
-/** The one-time Google set-up (normally in Settings → Integrations), shown in place in the setup guide. */
-function GoogleSetupInPlace() {
-  const settings = useSettingsQuery();
-  if (!settings.data) return <LoadingBlock />;
-  return <GoogleCalendarSetup clientId={settings.data.integrations.googleClientId} clientSecret={settings.data.integrations.googleClientSecret} />;
 }

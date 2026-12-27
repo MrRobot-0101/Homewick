@@ -217,7 +217,7 @@ const BURY = { councilId: 'BuryCouncil', postcode: 'bl9 0sw', houseNumber: '3' }
 
 describe('council bins: the list of councils', () => {
   it('lists every council with the boxes it needs, in name order', async () => {
-    await setUp();
+    await setUp({ webdriver: 'http://selenium:4444' });
     const res = await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils');
     expect(res.status).toBe(200);
     const list = res.body;
@@ -246,6 +246,14 @@ describe('council bins: the list of councils', () => {
     expect((await as(child.cookie, 'GET', '/api/bins/council/councils')).body).toHaveLength(351);
     expect((await as(await displayCookie(), 'GET', '/api/bins/council/councils')).status).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/api/bins/council/councils' })).statusCode).toBe(401);
+  });
+
+  it('lists only the councils that can be looked up from here', async () => {
+    await setUp();
+    const list = (await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body;
+    // 78 of the 351 need a browser, which this server has not got.
+    expect(list).toHaveLength(273);
+    expect(list.some((c) => c.needsBrowser)).toBe(false);
   });
 
   it('keeps nothing of the example households from the helper’s own list', () => {
@@ -318,7 +326,7 @@ describe('council bins: the list of councils', () => {
       // A list that will not parse falls back to the snapshot.
       fs.writeFileSync(path.join(pkg, 'tests', 'input.json'), '{ not json');
       advance(DAY);
-      expect((await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body).toHaveLength(351);
+      expect((await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body).toHaveLength(273);
     } finally {
       fs.rmSync(site, { recursive: true, force: true });
     }
@@ -562,14 +570,14 @@ describe('council bins: running the helper', () => {
     await setUp({ helper: { installed: false } });
     let s = await status();
     expect(s).toEqual({ builtinCouncils: 0, helper: { available: false, version: null, browser: false, councils: 351 }, connection: null, hosting: 'self', drift: null });
-    // The picker still works from the snapshot, and the lookup explains itself without being run.
-    expect((await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body).toHaveLength(351);
+    // Nothing to pick, and a lookup asked for by hand explains itself without being run.
+    expect((await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body).toEqual([]);
     const res = await check(ABERDEEN);
     expect(res.body).toEqual({
       ok: false,
       failure: {
         reason: 'not_installed',
-        message: "Aberdeen City isn't one of the councils Homewick can look up by itself. It needs the extra council helper, and that isn't switched on on this server.",
+        message: "Homewick can't look up bin days for Aberdeen City automatically. You can add them by hand.",
         at: NOW,
       },
     });
@@ -599,7 +607,7 @@ describe('council bins: running the helper', () => {
     expect((await status()).helper.browser).toBe(false);
     expect((await check(arun)).body).toEqual({
       ok: false,
-      failure: { reason: 'needs_browser', message: "Arun's website only works in a full web browser, and this server doesn't have the browser helper set up.", at: NOW },
+      failure: { reason: 'needs_browser', message: "Homewick can't look up bin days for Arun automatically. You can add them by hand.", at: NOW },
     });
     expect(lookups()).toHaveLength(0);
 
@@ -1397,7 +1405,7 @@ describe('council bins: rules for the councils the helper reads in its own way',
   });
 
   it('puts the reviewed rules, labels and the date of the review into the list the screen reads', async () => {
-    await setUp();
+    await setUp({ webdriver: 'http://selenium:4444' });
     const list = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
     expect(list).toHaveLength(351);
     const reviewed = list.filter((c) => c.capability.review.level === 'reviewed').map((c) => c.id).sort();
@@ -1440,7 +1448,7 @@ describe('council bins: finding the property is separate from fetching the dates
   });
 
   it('does not offer a resolver that is not permitted here, or one that supplies the wrong kind of ID', async () => {
-    await setUp();
+    await setUp({ webdriver: 'http://selenium:4444' });
     councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     const state = councilState(t.app);
     state.resolvers.push(resolver({ permitted: () => false }));
@@ -1690,7 +1698,7 @@ describe('council bins: telling failures apart', () => {
     expect(await reason({ councilId: 'BristolCityCouncil', uprn: '1' })).toBe('no_dates');
     const { failureMessage } = await import('./council/types.js');
     expect(failureMessage('rate_limit', 'Aberdeen City')).toBe("Aberdeen City's website asked Homewick to slow down. It will try again later.");
-    expect(failureMessage('restricted', 'Aberdeen City')).toMatch(/Homewick Cloud limits which websites/);
+    expect(failureMessage('restricted', 'Aberdeen City')).toBe("Homewick can't look up bin days for Aberdeen City automatically. You can add them by hand.");
     expect(failureMessage('reconfirm', 'Aberdeen City')).toMatch(/choose your property again/);
   });
 
@@ -1883,6 +1891,18 @@ describe('council bins: finding the council from a postcode', () => {
     // A reply with only a county code, or no code, is not turned into a council.
     stub(() => new Response(JSON.stringify({ result: { admin_county: 'A County', codes: { admin_county: 'E10000999' } } }), { status: 200 }));
     expect((await identify('AA1 1AA')).body).toMatchObject({ outcome: 'not_found', councils: [] });
+  });
+
+  it('a council that needs a browser is found only where the helper has one', async () => {
+    await setUp();
+    stub(() => answer('E07000224', 'Arun'));
+    const without = (await identify('AA1 1AA')).body;
+    expect(without).toMatchObject({ outcome: 'not_in_list', councils: [] });
+    expect(without.message).toBeTruthy();
+    await t.close();
+    await setUp({ webdriver: 'http://selenium:4444' });
+    stub(() => answer('E07000224', 'Arun'));
+    expect((await identify('AA1 1AA')).body).toMatchObject({ outcome: 'found', councils: [{ id: 'ArunCouncil' }] });
   });
 
   it('tells "not in the list", "not found", "unavailable" and a bad postcode apart', async () => {

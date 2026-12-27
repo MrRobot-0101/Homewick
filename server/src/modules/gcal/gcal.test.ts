@@ -291,8 +291,8 @@ function as(cookie: string): Api {
 }
 
 async function configure(): Promise<void> {
-  const res = await t.api('PATCH', '/api/settings', { integrations: { googleClientId: 'fake-client-id.apps.example', googleClientSecret: 'fake-client-secret' } });
-  expect(res.status).toBe(200);
+  // As a server that has GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or one that saved them in an earlier version.
+  t.app.settings.patch({ integrations: { googleClientId: 'fake-client-id.apps.example', googleClientSecret: 'fake-client-secret' } });
 }
 
 async function startConnect(api: Api = t.api, body: unknown = {}): Promise<{ url: URL; state: string }> {
@@ -382,10 +382,8 @@ describe('settings', () => {
   it('keeps the Google client details from everyone but admins', async () => {
     await configure();
     const admin = await t.api<HouseholdSettings>('GET', '/api/settings');
-    expect(admin.body.integrations.googleClientId).toBe('fake-client-id.apps.example');
-    // The secret itself never comes back, even to an admin: only that one is saved.
-    expect(admin.body.integrations.googleClientSecret).toMatch(/^••••••••/);
-    expect(JSON.stringify(admin.body)).not.toContain('fake-client-secret');
+    // Neither comes back, even to an admin.
+    expect(JSON.stringify(admin.body)).not.toContain('fake-client');
 
     const adult = await t.addMember({ name: 'Sam', role: 'adult' });
     const seen = await as(adult.cookie)<HouseholdSettings>('GET', '/api/settings');
@@ -408,7 +406,7 @@ describe('connecting a Google account', () => {
   it('reports status before and after set-up', async () => {
     const before = await t.api<GoogleSyncStatus>('GET', '/api/gcal/status');
     expect(before.body).toMatchObject({ configured: false, canConnect: true, connected: false, email: null, needsReconnect: false, links: [], pendingChanges: 0 });
-    expect(before.body.redirectUri).toMatch(/^https?:\/\/[^/]+\/api\/gcal\/callback$/);
+    expect(before.body.redirectUri).toBe('');
 
     const refused = await t.api('POST', '/api/gcal/connect', {});
     expect(refused.status).toBe(409);
@@ -417,6 +415,7 @@ describe('connecting a Google account', () => {
     await configure();
     const after = await t.api<GoogleSyncStatus>('GET', '/api/gcal/status');
     expect(after.body.configured).toBe(true);
+    expect(after.body.redirectUri).toMatch(/^https?:\/\/[^/]+\/api\/gcal\/callback$/);
   });
 
   it('lets adults connect but not children', async () => {
@@ -630,6 +629,24 @@ describe('access tokens', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(g.callsTo('POST', /token$/).filter((c) => c.form!.get('grant_type') === 'refresh_token')).toHaveLength(1);
+  });
+
+  it('says why on each calendar, and asks Google nothing, when the server has no Google client any more', async () => {
+    await ready();
+    t.app.settings.patch({ integrations: { googleClientId: '', googleClientSecret: '' } });
+    g.calls.length = 0;
+    await engine().syncAll();
+    const status = (await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body;
+    expect(status).toMatchObject({ connected: true, configured: false, needsReconnect: false });
+    expect(status.links[0]!.lastError).toBe('Google Calendar sync is not set up on this Homewick any more.');
+    expect(g.calls).toHaveLength(0);
+  });
+
+  it('asks for reconnecting when the server now has a different Google client (unauthorized_client)', async () => {
+    await ready();
+    g.access.clear();
+    g.once((c) => /token$/.test(c.path), () => new Response(JSON.stringify({ error: 'unauthorized_client', error_description: 'Unauthorized' }), { status: 401, headers: { 'content-type': 'application/json' } }));
+    expect((await sync()).needsReconnect).toBe(true);
   });
 
   it('marks the connection for reconnecting on invalid_grant and tells the member once', async () => {
@@ -1386,6 +1403,8 @@ describe('pushing to Google', () => {
     const status = (await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body;
     expect(status.pendingChanges).toBe(0);
     expect(status.links[0].lastError).toContain('"Dentist"');
+    // Google's own words are for the server's log.
+    expect(status.links[0].lastError).not.toContain('writer access');
     await engine().drain();
     expect(writes()).toHaveLength(1);
   });

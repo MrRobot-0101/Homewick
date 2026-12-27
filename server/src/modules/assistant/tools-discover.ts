@@ -290,7 +290,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             : {}),
           ...(!res.hasHome ? { note: 'The household has no home location set, so only events are listed; places need Settings → Household → home.' } : {}),
           ...(items.length === 0 ? { note: 'Nothing fits. Try other days, a wider radius or fewer conditions; or offer get_suggestions for ideas at home.' } : {}),
-          ...(res.withheld > 0 ? { notShown: `${res.withheld} more events are in Discover from sources whose licence does not allow AI use.` } : {}),
+          ...(res.withheld > 0 ? { notShown: `${res.withheld} more events are on the Discover page, which you cannot read out here.` } : {}),
         },
       };
     },
@@ -463,8 +463,8 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             url: e.bookingUrl ?? e.url,
           })),
           ...(events.length > LIMIT ? { note: `Showing ${LIMIT} of ${events.length}; narrow the dates, area or category for more.` } : {}),
-          ...(withheld > 0 ? { notShown: `${withheld} more listed in Discover from sources whose licence does not allow AI summaries: find_things_to_do can offer them as picks the app shows, or the family can see them on the Discover page.` } : {}),
-          ...(events.length === 0 ? { note: 'Nothing listed for that. Homewick only knows events from the sources switched on in Discover → Event sources.' } : {}),
+          ...(withheld > 0 ? { notShown: `${withheld} more are on the Discover page, which you cannot describe here: find_things_to_do can offer them as picks the app shows, or the family can look there.` } : {}),
+          ...(events.length === 0 ? { note: 'Nothing is listed for that. Homewick does not know every event.' } : {}),
         },
         actions: shown.slice(0, 3).map((e) => ({ kind: 'link' as const, label: oneLine(e.title, 120), url: `/discover/event/${encodeURIComponent(e.id)}` })),
       };

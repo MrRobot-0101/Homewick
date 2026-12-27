@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@homewick/shared';
+import type { FastifyInstance } from 'fastify';
+import type { SourceRunner } from './sources/runner.js';
 import { registerPlanner } from './planner/routes.js';
 import type { HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, forbidden, isIsoDate, localDate, notFound, parse } from '../../core/util.js';
 import { createDiscoverService } from './service.js';
 import { discoverMigrations } from './store.js';
 import { setupSources } from './sources/setup.js';
+import { tidyCalendarLinks } from './events/calendar-links.js';
 import { setupLocalEvents } from './events/setup.js';
 import { registerOffers } from './offers/routes.js';
 import { coarseKm } from './events/model.js';
@@ -44,6 +47,15 @@ const dealsQuery = z.object({ kind: z.preprocess(blankToUndefined, z.enum(DEAL_K
 const freeDaysQuery = z.object({ from: bound, to: bound });
 const suggestionsQuery = z.object({ focus: z.enum(['all', 'home', 'shops']).optional(), audience: z.preprocess(blankToUndefined, z.enum(AUDIENCES).optional()) });
 const dismissParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,95}$/, 'Not a suggestion id') });
+
+/** What Settings → Integrations asks Discover (modules/integrations). */
+export interface DiscoverHandle {
+  sources: SourceRunner;
+  /** The local listings Homewick Cloud provides cannot be fetched just now. */
+  listingsFailing(): boolean;
+}
+const handles = new WeakMap<FastifyInstance, DiscoverHandle>();
+export const discoverHandle = (app: FastifyInstance): DiscoverHandle | null => handles.get(app) ?? null;
 
 const mod: HomewickModule = {
   name: 'discover',
@@ -139,6 +151,14 @@ const mod: HomewickModule = {
       return { ok: true };
     });
 
+    app.addHook('onReady', async () => {
+      try {
+        tidyCalendarLinks(app.db);
+      } catch (err) {
+        app.log.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'discover: could not tidy saved event links');
+      }
+    });
+
     app.services.discover = {
       nearbyEvents: (from, to) => service.nearbyEvents(from, to),
       deals: () => service.deals(),
@@ -155,7 +175,8 @@ const mod: HomewickModule = {
     });
     localEvents.attach(sources);
     // Plan my day (0.9.0): one planner for every Discover experience, under /api/discover.
-    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources, ingestEvents: (items, meta) => localEvents.ingest(items, meta) });
+    const { cache } = registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources, ingestEvents: (items, meta) => localEvents.ingest(items, meta) });
+    handles.set(app, { sources, listingsFailing: () => cache.failing() });
     // Offers & memberships (offers/routes.ts): the offers ingest, routes, feeds and Ember data.
     registerOffers(app, sources);
   },

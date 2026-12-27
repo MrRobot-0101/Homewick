@@ -44,6 +44,8 @@ export interface EmberProviderInfo {
   defaultBaseUrl: string;
   baseUrlEditable: boolean;
   needsKey: boolean;
+  /** The server has a key for it, used when none is entered here. */
+  keyOnServer?: boolean;
   /** Where to get a key or set the server up. */
   helpUrl: string;
   capabilities: EmberCapabilities;

@@ -14,6 +14,7 @@ const seen = vi.hoisted(() => ({
   edits: [] as unknown[],
 }));
 
+vi.mock('../../lib/hooks', async (original) => ({ ...(await original<typeof import('../../lib/hooks')>()), useSettings: () => undefined }));
 vi.mock('../../ui', () => ({
   Button: ({ children }: { children: unknown }) => children,
   Card: ({ children }: { children: unknown }) => children,

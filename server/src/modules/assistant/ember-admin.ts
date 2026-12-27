@@ -2,6 +2,7 @@
  * Settings → Ember, for family admins: AI providers (this file grows with each part of Ember 2.0).
  * Keys are write-only: they are saved here and only ever shown masked.
  */
+import { apiKeyOf } from './model.js';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
@@ -109,13 +110,39 @@ function sameAddress(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/** Stands in for the model's name in what a Homewick Cloud household is sent. */
+const CLOUD_MODEL_NAME = 'homewick-cloud';
+
 export function registerEmberAdmin(app: FastifyInstance, state: AssistantState): void {
   const { ember, cloud } = state;
   /** On Homewick Cloud there is nothing to add: the managed provider is the only one. */
-  const catalog = (): EmberProviderInfo[] => (cloud ? [] : PROVIDER_KINDS.map((k) => PROVIDER_CATALOG[k]));
+  const catalog = (): EmberProviderInfo[] => (cloud ? [] : PROVIDER_KINDS.map((k) => (k === 'anthropic' && apiKeyOf(app) ? { ...PROVIDER_CATALOG[k], keyOnServer: true } : PROVIDER_CATALOG[k])));
   /** Homewick Cloud sets the provider, its key, address and model: refused before anything is read or saved. */
   const notManaged = () => {
     if (cloud) throw managedByCloud();
+  };
+  /** What was last heard from Anthropic was about a key or model since changed: not known until Ember is next used. */
+  const anthropicChanged = (kind: string) => {
+    if (kind === 'anthropic') app.services.health?.report('anthropic', { status: 'unknown', message: 'Not used since its settings changed', verified: false, detail: {} });
+  };
+  const keyWasRefused = (): boolean => {
+    const heard = app.db.prepare("SELECT detail FROM integration_health WHERE name = 'anthropic'").get() as { detail: string | null } | undefined;
+    return /"httpStatus":40[13]\b/.test(heard?.detail ?? '');
+  };
+  /** On Homewick Cloud the settings do not name the model: that is Homewick Cloud's choice. */
+  const publicConfig = (c: EmberConfig): EmberConfig => {
+    if (!cloud) return c;
+    const hide = (r: EmberModelRef | null) => (r ? { ...r, model: CLOUD_MODEL_NAME } : null);
+    return { ...c, routing: { ...c.routing, economy: hide(c.routing.economy), advanced: hide(c.routing.advanced), fallbacks: [] } };
+  };
+  /** A page that sends the routing back whole sends that stand-in: it means "as it is". */
+  const realRefs = (sent: Partial<EmberConfig['routing']> | undefined, current: EmberConfig['routing']): Partial<EmberConfig['routing']> => ({
+    ...(sent?.economy?.model === CLOUD_MODEL_NAME ? { economy: current.economy } : {}),
+    ...(sent?.advanced?.model === CLOUD_MODEL_NAME ? { advanced: current.advanced } : {}),
+  });
+  /** Looking into the AI service itself: there is nothing of the household's to look into on Homewick Cloud. */
+  const notCloud = () => {
+    if (cloud) throw notFound('Homewick Cloud looks after Ember’s connection.');
   };
   /**
    * The admin's own PIN, for a change that leaves children less protected (loosening.ts) and the others that ask.
@@ -144,8 +171,10 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     // A saved key never follows a changed address or location: the key has to be entered again with it.
     else if (existing && info.baseUrlEditable && location !== existing.location) apiKey = '';
     else if (existing && info.baseUrlEditable && input.baseUrl !== undefined && sameAddress(input.baseUrl, existing.baseUrl) === false) apiKey = '';
+    // Without a key of its own, an Anthropic provider uses the server's (ANTHROPIC_API_KEY).
     const legacyAnthropic = kind === 'anthropic' && existing !== null && existing.apiKey === '';
-    if (info.needsKey && !apiKey && !legacyAnthropic) throw badRequest(`${info.label} needs an API key.`);
+    const serverKey = kind === 'anthropic' && apiKeyOf(app) !== '';
+    if (info.needsKey && !apiKey && !legacyAnthropic && !serverKey) throw badRequest(`${info.label} needs an API key.`);
     let baseUrl: string;
     try {
       const url = await checkEndpoint({ kind, location, baseUrl: input.baseUrl ?? existing?.baseUrl ?? '', ownPort: app.config.port });
@@ -200,7 +229,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   };
 
   app.get('/api/admin/ember/providers', admin, async (): Promise<{ providers: EmberProvider[]; catalog: EmberProviderInfo[] }> => {
-    await cloud?.currentModel();
+    notCloud();
     return { providers: ember.providers().map(publicProvider), catalog: catalog() };
   });
 
@@ -210,6 +239,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const input = parse(providerSchema, req.body ?? {}) as EmberProviderInput;
     const row = ember.insertProvider(await validated(input, null));
     markAdminChanged(ember);
+    anthropicChanged(row.kind);
     ember.log('provider', req.auth?.memberId ?? null, `Added provider ${row.label}`);
     recordService(req, 'ai-service-added', `Added an AI service for Ember: ${PROVIDER_CATALOG[row.kind].label}`, [{ field: 'Address', from: null, to: hostOf(row) }]);
     app.bus.publish('assistant');
@@ -227,6 +257,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const row = ember.updateProvider(existing.id, next)!;
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
+    anthropicChanged(row.kind);
     ember.log('provider', req.auth?.memberId ?? null, `Changed provider ${row.label}`);
     recordService(req, 'ai-service-changed', `Changed an AI service Ember uses: ${PROVIDER_CATALOG[row.kind].label}${next.apiKey && next.apiKey !== existing.apiKey ? ' (with a new key)' : ''}`, [
       { field: 'Address', from: hostOf(existing), to: hostOf(row) },
@@ -244,6 +275,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     ember.deleteProvider(existing.id);
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
+    anthropicChanged(existing.kind);
     ember.log('provider', req.auth?.memberId ?? null, `Removed provider ${existing.label}`);
     recordService(req, 'ai-service-removed', `Removed an AI service from Ember: ${PROVIDER_CATALOG[existing.kind].label}`);
     app.bus.publish('assistant');
@@ -252,9 +284,12 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   /** Connection test. Lists models, which no provider charges for. */
   app.post<{ Params: { id: string } }>('/api/admin/ember/providers/:id/test', admin, async (req) => {
+    notCloud();
     notDemo();
     const row = providerOr404(req.params.id);
     const result = await state.providers.test(row);
+    // The key works again. (A missing model is not shown to be there by listing models, so that stays.)
+    if (result.ok && row.kind === 'anthropic' && keyWasRefused()) anthropicChanged(row.kind);
     ember.log('provider', req.auth?.memberId ?? null, `Tested ${row.label}: ${result.ok ? 'connected' : 'failed'}`);
     return { ...result, provider: publicProvider(ember.provider(row.id)!) };
   });
@@ -282,14 +317,15 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   };
 
   app.get('/api/admin/ember', admin, async (): Promise<EmberAdminState> => {
-    // Homewick Cloud: the model the gateway names (cached for a minute), so the settings show it.
+    // Homewick Cloud: learn the gateway's model (cached for a minute), so that the next chats are counted under its name.
+    // It is not in the answer.
     await cloud?.currentModel();
     const config = ember.config();
     return {
       managed: Boolean(cloud),
       consent: consentState(app, ember),
-      config,
-      providers: ember.providers().map(publicProvider),
+      config: publicConfig(config),
+      providers: cloud ? [] : ember.providers().map(publicProvider),
       catalog: catalog(),
       members: membersView(),
       rules: ember.rules(),
@@ -374,7 +410,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const next: EmberConfig = {
       enabled: parsed.enabled ?? current.enabled,
       currency: parsed.currency ?? current.currency,
-      routing: { ...current.routing, ...parsed.routing },
+      routing: { ...current.routing, ...parsed.routing, ...(cloud ? realRefs(parsed.routing, current.routing) : {}) },
       limits: { ...current.limits, ...parsed.limits },
       access: { ...current.access, ...parsed.access },
       safeguarding: { ...current.safeguarding, ...parsed.safeguarding },
@@ -435,7 +471,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     if (changed.length) ember.log('settings', req.auth?.memberId ?? null, `Changed Ember settings: ${changed.join(', ')}`);
     if (before.enabled !== next.enabled) ember.log('settings', req.auth?.memberId ?? null, next.enabled ? 'Switched Ember on for the household' : 'Switched Ember off for the household');
     app.bus.publish('assistant');
-    return next;
+    return publicConfig(next);
   });
 
   /* ───────── Agreeing to the privacy note ───────── */
@@ -565,18 +601,27 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   app.get<{ Querystring: { days?: string } }>('/api/admin/ember/usage', admin, async (req) => {
     const days = Math.min(400, Math.max(1, Math.floor(Number(req.query.days ?? 30)) || 30));
-    return usageSummary(app, state, days);
+    const usage = usageSummary(app, state, days);
+    if (!cloud) return usage;
+    // On Homewick Cloud: who used Ember and how often.
+    return { ...usage, totals: { ...usage.totals, inputTokens: 0, outputTokens: 0 }, byModel: [], providers: [], warnings: [] };
   });
 
-  app.get('/api/admin/ember/activity', admin, async (): Promise<EmberActivity[]> => ember.activity(200));
+  app.get('/api/admin/ember/activity', admin, async (): Promise<EmberActivity[]> => {
+    const lines = ember.activity(200);
+    // The AI service's own faults are for whoever runs it. Everything about the family's use of Ember stays.
+    return cloud ? lines.filter((a) => a.kind !== 'failure') : lines;
+  });
 
   /** Homewick Cloud: this household's Ember allowance, as the AI gateway reports it (cached for a minute). */
   app.get('/api/admin/ember/allowance', admin, async (): Promise<EmberCloudAllowance> => {
     if (!cloud) throw notFound('Ember is not provided by Homewick Cloud on this server.');
-    return cloud.allowance();
+    // Which model is Homewick Cloud's business: the household sees what is left and when it starts again.
+    return { ...(await cloud.allowance()), model: null };
   });
 
   app.post('/api/admin/ember/diagnostics', admin, async (): Promise<EmberDiagnostics> => {
+    notCloud();
     const config = ember.config();
     const rows = ember.providers();
     const providers = await Promise.all(
@@ -608,6 +653,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   /** Models the provider says it has, to pick from (no charge). */
   app.get<{ Params: { id: string } }>('/api/admin/ember/providers/:id/models', admin, async (req) => {
+    notCloud();
     notDemo();
     const row = providerOr404(req.params.id);
     const result = await state.providers.test(row);

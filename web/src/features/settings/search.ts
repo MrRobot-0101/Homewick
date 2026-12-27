@@ -14,6 +14,8 @@ export interface Searcher {
   ember: boolean;
   /** Is the area switched on? */
   enabled: (module: ModuleKey) => boolean;
+  /** Can this be connected or chosen here, by this person? */
+  offered: (what: string) => boolean;
   /** Does the household have this part of Plus? */
   entitled: (feature: FeatureId) => boolean;
 }
@@ -68,12 +70,12 @@ const FILLER = new Set(wordsOf('a an the my our your i we me to in on off of for
 const mayUse = (who: SectionAccess | undefined, p: Searcher) => who === undefined || who === 'everyone' || (who === 'admin' ? p.isAdmin : p.isAdult);
 
 const usable = (e: SettingEntry, p: Searcher) =>
-  mayUse(e.who, p) && (!e.feature || p.entitled(e.feature)) && (!e.needsEmber || p.ember) && (!e.hosting || (p.cloud !== undefined && p.cloud === (e.hosting === 'cloud')));
+  mayUse(e.who, p) && (!e.feature || p.entitled(e.feature)) && (!e.offer || p.offered(e.offer)) && (!e.needsEmber || p.ember) && (!e.hosting || (p.cloud !== undefined && p.cloud === (e.hosting === 'cloud')));
 
 function settingsOf(section: SectionDef, p: Searcher): SettingEntry[] {
   const own = SEARCH_INDEX[section.slug]?.settings ?? [];
   if (section.slug === 'areas') {
-    return [...own, ...SWITCHABLE_AREAS.map((a): SettingEntry => ({ title: a.label, words: `${a.description} ${AREA_WORDS[a.module] ?? ''}`, who: 'admin' }))];
+    return [...own, ...SWITCHABLE_AREAS.map((a): SettingEntry => ({ title: a.label, words: `${a.description} ${AREA_WORDS[a.module] ?? ''}`, who: 'admin', ...(a.module === 'smarthome' ? { offer: 'smart-home' } : {}) }))];
   }
   if (section.slug === 'notifications') {
     const rows = PREF_GROUPS.flatMap((g) => g.rows).filter((r) => !r.module || p.enabled(r.module));

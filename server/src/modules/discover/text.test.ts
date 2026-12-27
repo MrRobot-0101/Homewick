@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { draftFromEmail, linksFromText, providerFrom, restrictionsIn } from './offers/email.js';
 import { draftFromPage } from './offers/link.js';
-import { pageText } from './offers/prices.js';
 import { jsonLdObjects, metaContent } from './sources/events/jsonld.js';
-import { firstImageSrc, htmlToText, plusEncode, scriptBodies, truncate, unwrapCdata } from './text.js';
+import { firstImageSrc, htmlToText, htmlToTextUpTo, plusEncode, scriptBodies, truncate, unwrapCdata } from './text.js';
 
 /**
  * Text from feeds, pages and pasted emails is cleaned with patterns that must take time in proportion to
@@ -46,7 +45,7 @@ describe('cleaning remote text takes time in proportion to its size', () => {
       expect(timed(() => scriptBodies(input, /ld\+json/i))).toBeLessThan(LIMIT_MS);
       expect(timed(() => jsonLdObjects(input))).toBeLessThan(LIMIT_MS);
       expect(timed(() => metaContent(input, 'og:title'))).toBeLessThan(LIMIT_MS);
-      expect(timed(() => pageText(input))).toBeLessThan(LIMIT_MS);
+      expect(timed(() => htmlToTextUpTo(input, 4 * 1024 * 1024))).toBeLessThan(LIMIT_MS);
     });
   }
 

@@ -323,3 +323,14 @@
 .set-provider__facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .set-provider__docs { display: flex; flex-wrap: wrap; gap: 2px var(--space-2); }
 .set-provider__docs a { display: inline-flex; align-items: center; gap: 2px; }
+
+/* ───────── Integrations ───────── */
+.int-issues { display: flex; flex-direction: column; gap: var(--space-2); }
+.int-issues a { font-weight: 600; white-space: nowrap; }
+.int-detail { overflow-wrap: anywhere; }
+.int-addresses { margin-top: var(--space-2); border-top: 1px solid var(--border); }
+.int-links { margin: 0; }
+.int-action { margin-right: 0; }
+.int-credits { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; }
+.int-credits dt { font-weight: 600; }
+.int-credits dd { margin: 0; overflow-wrap: anywhere; }

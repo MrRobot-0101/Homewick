@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HouseholdSettings } from '@homewick/shared';
-import { IntegrationsSection, OutsidePicturesPanel } from '../settings/IntegrationsSection';
+import { OutsidePictures } from '../settings/IntegrationsSection';
 import { CoverImage } from './CoverImage';
 
 const PICTURE = 'https://pictures.example/show.jpg';
@@ -60,16 +60,10 @@ describe('a picture from an outside website', () => {
 });
 
 describe('Settings → Integrations', () => {
-  it('has a switch that follows the household setting', () => {
-    expect(render(<OutsidePicturesPanel settings={household()} />)).toContain('aria-checked="true"');
-    expect(render(<OutsidePicturesPanel settings={household({ hideOutsidePictures: true })} />)).toContain('aria-checked="false"');
-  });
-
-  it('says where Ticketmaster and deal feeds are set up that pictures come from outside websites', () => {
-    const html = render(<IntegrationsSection />, household());
-    expect(html).toContain('Event pictures load straight from Ticketmaster');
-    expect(html).toContain('Deal pictures load straight from the website that hosts them');
-    expect(html).toContain('Show pictures from outside websites');
+  it('has a switch that follows the household setting, and says who sees what', () => {
+    expect(render(<OutsidePictures settings={household()} />)).toContain('aria-checked="true"');
+    expect(render(<OutsidePictures settings={household({ hideOutsidePictures: true })} />)).toContain('aria-checked="false"');
+    expect(render(<OutsidePictures settings={household()} />)).toContain('can see your home’s internet address');
   });
 });
 

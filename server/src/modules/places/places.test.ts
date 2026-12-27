@@ -207,7 +207,7 @@ describe('place search', () => {
     const res = await t.api('GET', '/api/places/search?q=Center%20Parcs');
     expect(res.status).toBe(502);
     const health = await t.api('GET', '/api/admin/integrations');
-    expect(JSON.stringify(health.body)).toMatch(/Place search \(OpenStreetMap\)/);
+    expect(JSON.stringify(health.body)).toContain('"name":"places","label":"Address search (OpenStreetMap)"');
   });
 
   it('answers 503 provider-off when an admin switches it off', async () => {

@@ -74,7 +74,7 @@ export function EmberConsentDialog({ open, onClose, consent, enable }: { open: b
       )}
       <EmberDisclaimerText hosting={consent.hosting} />
       <Checkbox checked={ticked} onChange={setTicked} label={enable ? d.confirm : 'I have read this and agree to Ember staying on for this household'} />
-      <p className="muted emb-note__small">Homewick records which admin agreed and when. It is kept on your Homewick server.</p>
+      <p className="muted emb-note__small">Homewick records which admin agreed and when. It is kept in your Homewick.</p>
     </Modal>
   );
 }
@@ -125,7 +125,7 @@ export function ConsentPanel({ state }: { state: EmberAdminState }) {
           {waiting
             ? 'Ember answers from Homewick itself for now. No AI is used until an admin has read the privacy note and agreed.'
             : c.record?.kind === 'existing-setup'
-              ? 'Ember carries on as you set it up. The note says what is sent to your AI provider, and what has changed in this version.'
+              ? 'Ember carries on as you set it up. The note says what is sent to the AI service, and what has changed in this version.'
               : 'The note has changed since an admin agreed to it.'}
         </Notice>
       )}

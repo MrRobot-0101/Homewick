@@ -59,7 +59,7 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
   if (state.managed) {
     // Homewick Cloud chooses the model: only the built-in answers switch is the household's.
     return (
-      <SettingsSection title="Models and routing" description="Homewick Cloud chooses the AI model.">
+      <SettingsSection title="Everyday answers">
         <Panel>
           <Switch
             checked={c.routing.builtInFirst}
@@ -166,10 +166,10 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
     );
   const unpriced = modelOptions(state).filter((o) => !o.priced);
   return (
-    <SettingsSection title="Spending and limits" description="Costs are estimates.">
+    <SettingsSection title="Spending and limits" description={state.managed ? 'How many messages your family may send.' : 'Costs are estimates.'}>
       <Panel>
         {state.managed && (
-          <Notice tone="info" title="Homewick Cloud sets the allowance">
+          <Notice tone="info" title="Your plan sets the allowance">
             Limits here can only be stricter.
           </Notice>
         )}
@@ -184,7 +184,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
             Unavailable with a spending limit: {unpriced.map((o) => o.label).join(', ')}.
           </Notice>
         )}
-        <Advanced>
+        {!state.managed && <Advanced>
           <div className="set-grid2">
             <NumberField label="Warn at (% of a limit)" min={10} max={100} value={l.warnAtPercent} onChange={(v) => set({ warnAtPercent: v ?? 80 })} />
             <NumberField label="Most input tokens per request" min={1000} max={1000000} step={1000} value={l.maxInputTokens} onChange={(v) => set({ maxInputTokens: v ?? 24000 })} />
@@ -194,7 +194,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
             <NumberField label="Tool steps per reply" min={1} max={8} value={l.maxToolRounds} onChange={(v) => set({ maxToolRounds: v ?? 6 })} />
             <NumberField label="Requests at the same time" min={1} max={20} value={l.maxConcurrent} onChange={(v) => set({ maxConcurrent: v ?? 3 })} />
           </div>
-        </Advanced>
+        </Advanced>}
       </Panel>
     </SettingsSection>
   );
@@ -214,13 +214,13 @@ export function PrivacyPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberConfig['privacy']>) => save.mutate((x) => ({ ...x, privacy: { ...x.privacy, ...patch } }));
   return (
     <>
-      <SettingsSection title="Privacy and memory" description="Providers receive the question, who is in the family (names, roles, children’s ages) and tool results. Never dates of birth or the household name.">
+      <SettingsSection title="Privacy and memory" description="The AI service receives the question, who is in the family (names, roles, children’s ages) and tool results. Never dates of birth or the household name.">
         <Panel>
           <Switch
             checked={p.allowCloud}
             onChange={(v) => set({ allowCloud: v })}
-            label="Allow cloud AI providers"
-            description="Off: local providers only."
+            label={state.managed ? 'Let Ember use AI' : 'Allow cloud AI providers'}
+            description={state.managed ? 'Off: Ember only gives its own simple answers, and nothing is sent to an AI service.' : 'Off: local providers only.'}
           />
           <DietarySwitch state={state} />
           <Switch

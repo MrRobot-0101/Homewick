@@ -163,7 +163,8 @@ export function registerPlanner(
   /* ── Set-up and settings ── */
   app.get('/api/discover/planner', async (req) => {
     const v = viewer(req);
-    return { settings: planner.settings(), modes: MODES.filter((m) => v.role !== 'child' || !m.adultsOnly), regional: cache.status(), hasOrigin: !!planner.homeOrigin() };
+    // `regional` only keeps a page from 0.9.20 or earlier, still open, working. How the catalogue is doing is not for households.
+    return { settings: planner.settings(), modes: MODES.filter((m) => v.role !== 'child' || !m.adultsOnly), hasOrigin: !!planner.homeOrigin(), regional: { configured: false } };
   });
   app.put('/api/discover/planner/settings', admin, async (req): Promise<PlannerSettings> => {
     planner.saveSettings(parse(plannerSettings, req.body));
@@ -339,20 +340,13 @@ export function registerPlanner(
     return challenges.untick(p.id, p.entryId, v.memberId, v.role);
   });
 
-  /* ── Regional catalogue status (admins) ── */
-  app.get('/api/discover/regional', admin, async () => cache.status());
-  app.post('/api/discover/regional/refresh', admin, async () => {
-    await catalogue.refresh(true);
-    return cache.status();
-  });
-
   /* ── The catalogue's events in Discover (members) ── */
   app.get('/api/discover/catalogue', async (req): Promise<CatalogueEventsStatus> => {
     viewer(req);
     return catalogue.status();
   });
   // Opening the Events list asks for areas that are due (the same rule as the 15-minute check, so asking often costs
-  // nothing); an admin may ask for everything now, like the planner's "Refresh now".
+  // nothing); an admin may ask for everything now.
   app.post('/api/discover/catalogue/refresh', async (req): Promise<CatalogueEventsStatus> => {
     const v = viewer(req);
     const { force } = parse(z.object({ force: z.boolean().optional() }), req.body ?? {});

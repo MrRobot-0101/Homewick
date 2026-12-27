@@ -475,11 +475,13 @@ control, and first publish Homewick's port on `127.0.0.1` only
 (`"127.0.0.1:4000:4000"`). A wall display on the home network then needs the
 proxy's address. With rootless Docker or some NAS set-ups every
 connection, even from the home network, can come from one address: check the
-address shown in **Settings → Integrations → Remote access** before listing it.
+address Homewick names (see below) before listing it.
 
 When proxy headers arrive from an address that is not listed, Homewick ignores
-them, logs a warning, and **Settings → Integrations → Remote access** names the
-address. Until the proxy is listed, everything still works, but everyone
+them. If one of your trusted devices came through it, the server's log names the
+address. With [server diagnostics](INTEGRATIONS.md#server-diagnostics) switched on
+(`HOMEWICK_DIAGNOSTICS=1`), **Settings → Integrations → Server diagnostics** shows
+it too, under **Remote access**, once `PUBLIC_URL` is set. Until the proxy is listed, everything still works, but everyone
 behind it shares one set of wrong-PIN limits (one person's mistakes can make
 others wait), and the "home network / outside" hint is wrong. Cookies are
 still marked Secure on the `PUBLIC_URL` address when it is `https://`; on any

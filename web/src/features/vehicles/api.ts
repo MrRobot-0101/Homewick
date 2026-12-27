@@ -113,8 +113,6 @@ export const calls = {
   refreshFuelFeed: () => api.post<ChargingSetup>('/api/vehicles/charging/fuel-feed/refresh'),
   refreshPrices: () => api.post<ChargingSetup>('/api/vehicles/charging/refresh'),
 
-  saveDvlaKey: (apiKey: string) => api.put<DvlaStatus>('/api/vehicles/dvla/key', { apiKey }),
-  removeDvlaKey: () => api.delete<DvlaStatus>('/api/vehicles/dvla/key'),
   dvlaLookup: (registration: string) => api.post<DvlaLookup>('/api/vehicles/dvla/lookup', { registration }),
   dvlaRefresh: (id: ID) => api.post<VehicleDetail>(`${v(id)}/dvla/refresh`),
 };

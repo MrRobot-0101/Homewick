@@ -506,8 +506,7 @@ export interface HouseholdSettings {
   hideOutsidePictures?: boolean;
   display: DisplaySettings;
   /**
-   * Only returned in full to admins. For everyone else the secret strings are
-   * blanked; use `integrationStatus` to know what is configured.
+   * Never sent: keys and addresses are blank for everyone. See `GET /api/integrations`.
    */
   integrations: IntegrationSettings;
   /** Areas of Homewick this household has switched off (Settings → Areas of Homewick). Admins change it; everyone can read it. */
@@ -520,10 +519,11 @@ export interface HouseholdSettings {
    */
   appearance?: HouseholdAppearance;
   /**
-   * providedByCloud: a Homewick Cloud household. Event and offer listings (Ticketmaster, Skiddle, Awin) are fetched
-   * centrally by Homewick Cloud, so there is no key or feed to add here.
+   * `providedByCloud`: a Homewick Cloud household. `calendarLinks` and `homeAssistant`: new ones can be connected from
+   * here (always, on a server of your own). The rest is told to admins only; what is connected and how it is doing is
+   * `GET /api/integrations`.
    */
-  integrationStatus: { ticketmaster: boolean; ai: boolean; dealFeeds: number; providedByCloud: boolean };
+  integrationStatus: { ticketmaster: boolean; ai: boolean; dealFeeds: number; providedByCloud: boolean; calendarLinks?: boolean; homeAssistant?: boolean; recipeImport?: boolean; energyPrices?: boolean };
 }
 
 /**
@@ -2289,3 +2289,4 @@ export * from './ember.js';
 export * from './ember-disclaimer.js';
 export * from './licence.js';
 export * from './planner.js';
+export * from './integrations.js';

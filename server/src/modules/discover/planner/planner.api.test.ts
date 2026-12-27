@@ -66,9 +66,9 @@ beforeAll(async () => {
   delete process.env.HOMEWICK_REGIONAL;
   await t.api('PATCH', '/api/settings', { latitude: BLACKPOOL.latitude, longitude: BLACKPOOL.longitude, locationName: 'Blackpool' });
   stubRegional();
-  const r = await t.api('POST', '/api/discover/regional/refresh');
+  const r = await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
   expect(r.status).toBe(200);
-  expect(r.body.items).toBeGreaterThan(10);
+  expect((t.app.db.prepare('SELECT COUNT(*) AS n FROM planner_places').get() as { n: number }).n).toBeGreaterThan(10);
 });
 afterAll(async () => {
   vi.unstubAllGlobals();
@@ -99,7 +99,7 @@ describe('the regional catalogue client', () => {
   it('waits only as long as a relay asks when it is briefly busy (Retry-After)', async () => {
     t.app.db.prepare('UPDATE planner_regional SET next_try_at = NULL').run();
     uplinkBusy = true;
-    await t.api('POST', '/api/discover/regional/refresh');
+    await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
     const row = t.app.db.prepare("SELECT next_try_at, last_error FROM planner_regional WHERE cell = 'gctf'").get() as { next_try_at: string; last_error: string };
     expect(row.last_error).toBe('unavailable');
     expect(Date.parse(row.next_try_at) - Date.now()).toBeLessThanOrEqual(61_000);
@@ -109,7 +109,7 @@ describe('the regional catalogue client', () => {
     const asked = async (keptUntilHours: number | null) => {
       if (keptUntilHours !== null) t.app.db.prepare("UPDATE planner_regional SET expires_at = ? WHERE cell = 'gctf'").run(new Date(Date.now() + keptUntilHours * 3_600_000).toISOString());
       calls = [];
-      await t.api('POST', '/api/discover/regional/refresh');
+      await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
       return calls.find((c) => c.url.includes('/gctf/'))!.headers['if-none-match'];
     };
     await asked(null);
@@ -124,12 +124,12 @@ describe('the regional catalogue client', () => {
   it('waits six hours at most, whatever a refusal asks for', async () => {
     for (const retryAfterSeconds of [1e9, 1e300]) {
       answer = () => new Response(JSON.stringify({ error: { code: 'rate_limited', retryAfterSeconds } }), { status: 429 });
-      await t.api('POST', '/api/discover/regional/refresh');
+      await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
       expect(state().last_error).toBe('rate_limited');
       expect(Date.parse(state().next_try_at) - Date.now()).toBeLessThanOrEqual(6 * 3_600_000);
     }
     answer = () => new Response(JSON.stringify({ error: { code: 'constructor' } }), { status: 500 });
-    await t.api('POST', '/api/discover/regional/refresh');
+    await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
     expect(state().last_error).toBe('unavailable');
   });
 
@@ -141,7 +141,7 @@ describe('the regional catalogue client', () => {
         let sent = 0;
         return new Response(new ReadableStream({ pull(c) { most = Math.max(most, ++sent); if (sent > 40) c.close(); else c.enqueue(new Uint8Array(1024 * 1024).fill(32)); } }), { status });
       };
-      await t.api('POST', '/api/discover/regional/refresh');
+      await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
       expect(state().last_error).toBe('unavailable');
       expect(most).toBeLessThan(10);
     }
@@ -160,9 +160,8 @@ describe('the regional catalogue client', () => {
 
   it('keeps planning on local data when the service is down', async () => {
     regionalDown = true;
-    const r = await t.api('POST', '/api/discover/regional/refresh');
-    expect(r.body.lastError).toMatch(/^unavailable/);
-    expect(r.body.lastSuccessAt).not.toBeNull(); // settings still says when the catalogue last updated
+    await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
+    expect(state().last_error).toMatch(/^unavailable/);
     const p = (await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP })).body as Plan;
     expect(p.options.length).toBeGreaterThan(0); // the cached bundle is still within its permitted cache time
   });

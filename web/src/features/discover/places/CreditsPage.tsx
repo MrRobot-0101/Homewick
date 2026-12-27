@@ -85,7 +85,6 @@ function Credits({ held }: { held: PlaceDataSources }) {
         Places near you, What’s On and Plan my day use open information. These are the sources your home has information from, or has switched on. Homewick shows each place’s own source on its
         card.
       </p>
-      {held.catalogue && <p>Some of it comes through Homewick Cloud’s regional catalogue.</p>}
 
       {from('osm') && (
         <>

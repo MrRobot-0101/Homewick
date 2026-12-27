@@ -5,7 +5,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { EMBER_DIETARY_CONSENT_VERSION, EMBER_DISCLAIMER_VERSION, type Member } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import type { Config } from '../core/config.js';
-import { plusLicence, TEST_KEYS } from './licence-fixtures.js';
+import { cloudLicence, plusLicence, TEST_KEYS } from './licence-fixtures.js';
 
 export interface TestApp {
   app: FastifyInstance;
@@ -117,9 +117,22 @@ export async function agreeToDietary(app: FastifyInstance, cookie: string, membe
 }
 
 /**
+ * Settings for a paid-up Homewick Cloud household, for `createTestApp({ edition: 'free', config: cloudHousehold() })`
+ * (the licence comes from the host, so none is imported). `over` adds to them.
+ */
+export function cloudHousehold(over: Partial<Config> = {}): Partial<Config> {
+  const installationId = '0b5e8c1a-7d2f-4e3a-9c1b-2a3d4e5f6a7b';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-cloud-test-'));
+  const licenceFile = path.join(dir, 'licence');
+  fs.writeFileSync(licenceFile, `${cloudLicence(installationId)}\n`);
+  return { cloud: { installationId, licenceFile, statusFile: path.join(dir, 'status.json') }, ...over };
+}
+
+/**
  * A fresh in-memory household (timezone Europe/London, jobs disabled) with an admin signed in.
  * It has Homewick Plus (a test-signed licence) so feature tests see every feature; `edition: 'free'` leaves it on Free.
  * `config` overrides server settings (e.g. the Homewick Cloud AI gateway).
+ * Server diagnostics are on here (off on a real server unless asked for), because many tests check what they say.
  *
  * Ember: a new household has Ember off until an admin agrees to its privacy note. Most tests are about what Ember
  * does once it is on, so by default the admin agrees and switches it on here, through the real route.
@@ -127,7 +140,7 @@ export async function agreeToDietary(app: FastifyInstance, cookie: string, membe
  */
 export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: Partial<Config>; ember?: 'agreed' | 'new' } = {}): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-test-'));
-  const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS, ...opts.config });
+  const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS, diagnostics: true, ...opts.config });
   const setup = await app.inject({
     method: 'POST',
     url: '/api/auth/setup',

@@ -305,7 +305,7 @@ describe('Community ICS feeds with very long ids and texts', () => {
     for (const e of events) {
       expect(e.sourceEventId.length).toBeLessThan(300);
       expect(e.description!.length).toBeLessThanOrEqual(4000);
-      expect(e.url).toBe(url);
+      expect(e.url).toBe('https://feeds.example/');
     }
     // The same feed read again gives the same ids.
     expect(icsToEvents(series('u'.repeat(100_000)), url, testContext()).map((e) => e.sourceEventId)).toEqual(events.map((e) => e.sourceEventId));
@@ -314,6 +314,15 @@ describe('Community ICS feeds with very long ids and texts', () => {
   it('tells apart ids that only differ near the end', () => {
     const ids = ['a', 'b'].map((end) => icsToEvents(series(`${'u'.repeat(2000)}${end}`, 'x', ''), url, testContext())[0]!.sourceEventId);
     expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('uses the calendar’s website for saved events without a link', async () => {
+    const secret = 'https://feeds.example/private-SECRET/basic.ics';
+    const day = testContext().window.to;
+    const saved = [{ sourceEventId: 'k:old', title: 'Old', allDay: true, start: day, end: day, url: secret }];
+    const cursor = JSON.stringify({ v: 1, feeds: { [secret]: { etag: '"v1"', lastModified: null, items: saved, read: testContext().window.from } } });
+    const run = await icsFeeds.fetch(testContext({ config: [secret], cursor, fetch: async () => ({ status: 304, text: '', etag: '"v1"', lastModified: null }) as never }));
+    expect(run.items.map((e) => e.url)).toEqual(['https://feeds.example/']);
   });
 
   it('reads a feed afresh when the saved list holds longer texts than are kept now', async () => {
@@ -343,7 +352,8 @@ describe('Community ICS feeds: links, events that run over days, and unchanged f
     ['Map (https://example.org/fair).', 'https://example.org/fair'],
     ['https://example.org/wiki/Fair_(village)', 'https://example.org/wiki/Fair_(village)'],
     ['<p>Tickets:<br>https://example.org/book?a=1&amp;b=2&nbsp;now</p>', 'https://example.org/book?a=1&b=2'],
-    ['Nothing to open here: https://', url],
+    // No link of its own: the calendar's website.
+    ['Nothing to open here: https://', `${new URL(url).origin}/`],
   ])('reads the link from %s', (description, expected) => {
     const [event] = icsToEvents(calendar(['DTSTART;VALUE=DATE:20270410', `DESCRIPTION:${description.replace(/;/g, '\\;')}`]), url, testContext());
     expect(event!.url).toBe(expected);

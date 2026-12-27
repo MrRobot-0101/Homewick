@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarSearch, Search, Settings2, SlidersHorizontal } from 'lucide-react';
+import { CalendarSearch, Search, SlidersHorizontal } from 'lucide-react';
 import type { LocalEvent, LocalEventCategory, LocalEventQuery, LocalEventWhen } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
@@ -85,7 +85,7 @@ type Layout = 'grouped' | 'date';
 /** One Discover section of local events: quick ranges, filters, then a list (or a month calendar). */
 export function LocalEventsView({ section }: { section: LocalSection }) {
   const spec = SECTIONS[section];
-  const { isAdmin, isAdult, role } = useAuth();
+  const { isAdult, role } = useAuth();
   const settings = useSettings();
   const prefs = useDiscoverPrefs();
   const [params, setParams] = useUrlState();
@@ -272,7 +272,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
         )}
       </div>
 
-      {!locked && section !== 'saved' && <CatalogueNote sessions={!!list.data?.sessions} />}
+      {!locked && section !== 'saved' && <CatalogueNote />}
 
       {/* Offered only when there are some to show. */}
       {!locked && section === 'whats-on' && (sessions || !!list.data?.sessions) && (
@@ -315,11 +315,6 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
                   Clear filters
                 </Button>
               </div>
-            ) : isAdmin && section !== 'saved' ? (
-              <Link className="h-btn h-btn--secondary h-btn--md" to="/discover/sources">
-                <Settings2 size={18} aria-hidden="true" />
-                <span>Event sources</span>
-              </Link>
             ) : undefined
           }
         />

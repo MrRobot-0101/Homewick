@@ -85,7 +85,7 @@ export function emberDisclaimer(hosting: EmberHosting): EmberDisclaimer {
       {
         heading: 'Keeping and stopping',
         points: [
-          'Chats are kept on your Homewick server for the time shown in Settings → Ember AI → Conversation retention.',
+          'Chats are kept with the rest of your household’s Homewick data, for the time shown in Settings → Ember AI → Conversation retention.',
           'You can switch Ember off at any time in Settings → Ember AI. Nothing more is sent after that. Chats already kept stay until that time ends or they are deleted.',
           'Ember can make mistakes. Check anything important.',
         ],
@@ -123,10 +123,10 @@ export function emberDietaryConsent(hosting: EmberHosting): EmberDietaryConsentT
       'What is shared: your allergies and diets, dislikes that read like a health note, and Homewick’s meal warnings about them (for example “Contains peanuts”). This is health information.',
       DIETARY_WHERE[hosting],
       'Why: so Ember can suggest meals that suit you and warn about your allergies. They are sent only when someone asks Ember about meals, never with every message.',
-      'It is optional, and off until you switch it on. Without it, Ember is not told and reminds people to check ingredients. Homewick’s own allergy check on your server works either way.',
+      'It is optional, and off until you switch it on. Without it, Ember is not told and reminds people to check ingredients. Homewick’s own allergy check does not use the AI, and works either way.',
       'Only you can agree for yourself. An admin cannot agree for you. Children’s allergies and diets are never shared with Ember.',
       'To stop, switch it off in Meals → Who eats what or in your Ember settings. Nothing more is sent from the next message. An admin can also switch it off for the whole household.',
-      'Homewick records that you agreed, when and to which version, on your own server.',
+      'Homewick records that you agreed, when and to which version, with the rest of your household’s Homewick data.',
     ],
     confirm: 'I agree to share my allergies and diets with Ember’s AI provider',
   };

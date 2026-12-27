@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Search } from 'lucide-react';
 import clsx from 'clsx';
+import { useSmartHomeOffered } from '../../shell/areas';
 import type { DvlaLookup, ID, MotJurisdiction, VehicleDetail, VehicleFuel, VehicleInput, VehicleType } from '@homewick/shared';
 import { PlusButton } from '../../lib/licence';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
@@ -114,6 +115,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
   const [lookupNote, setLookupNote] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [showSensors, setShowSensors] = useState(false);
+  const smartHome = useSmartHomeOffered();
   // Which Home Assistant sensors a car reads from is an admin's choice (the server refuses anyone else).
   const { isAdmin } = useAuth();
 
@@ -349,7 +351,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
           <MemberPicker multiple value={d.driverIds} onChange={(driverIds) => set({ driverIds })} />
         </div>
 
-        {plugIn && (
+        {plugIn && (smartHome || vehicle?.sensors.battery || vehicle?.sensors.charging) && (
           <div className="veh-fieldset">
             <button type="button" className="veh-toggle" aria-expanded={showSensors} onClick={() => setShowSensors((s) => !s)}>
               <ChevronRight size={18} aria-hidden className={clsx(showSensors && 'is-open')} /> Read the battery from Home Assistant

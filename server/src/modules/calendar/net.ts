@@ -151,7 +151,7 @@ export async function fetchCalendarText(address: string): Promise<string> {
       if (res.status === 401 || res.status === 403) throw new Error('The calendar refused access — check the address is a public or secret link');
       if (forPassword) throw new Error(HTTPS_NEEDED);
       if (res.status === 404 || res.status === 410) throw new Error('No calendar was found at that address');
-      throw new Error(`The calendar server answered with an error (${res.status})`);
+      throw new Error('The calendar’s website had a problem. Homewick will try again');
     }
     try {
       return await readCapped(res);

@@ -1,16 +1,20 @@
 # Integrations, and what leaves the house
 
 Homewick keeps your family's data on your own server. A handful of features
-need to fetch something from the outside world, and several of them are optional
-extras that you switch on yourself. This guide explains each one: what it
-does, how to set it up, and exactly what is sent.
+need to fetch something from the outside world. Some work straight away, and
+the rest are optional extras. This guide explains each one: what it does, how
+to set it up, and exactly what is sent.
 
 - [At a glance](#at-a-glance)
-- [Data providers and their licences](#data-providers-and-their-licences)
+- [Setting up on your own server](#setting-up-on-your-own-server)
+- [Settings → Integrations](#settings--integrations)
+- [On Homewick Cloud](#on-homewick-cloud)
 - [Weather](#weather)
 - [Bank holidays](#bank-holidays)
+- [Maps and address search](#maps-and-address-search)
+- [Places near you (OpenStreetMap)](#places-near-you-openstreetmap)
 - [Events near you (Ticketmaster)](#events-near-you-ticketmaster)
-- [Skiddle affiliate feeds and Awin offers (operator only)](#skiddle-affiliate-feeds-and-awin-offers-operator-only)
+- [Community calendars](#community-calendars)
 - [Deal feeds](#deal-feeds)
 - [Event and deal pictures](#event-and-deal-pictures)
 - [Energy price check](#energy-price-check)
@@ -25,229 +29,143 @@ does, how to set it up, and exactly what is sent.
 - [Passport and travel checks](#passport-and-travel-checks)
 - [Location and privacy](#location-and-privacy)
 - [Running with no outside connections at all](#running-with-no-outside-connections-at-all)
+- [For whoever runs the server](#for-whoever-runs-the-server): server diagnostics, data providers and licences
 
 ## At a glance
 
-A third-party service having no separate charge does not mean that the Homewick feature is part of Free. The edition column below refers to self-hosted Homewick; Cloud uses only integrations supported and configured for the managed service. Cloud purchases are not open to new households.
+Everything here is optional. "Setting" is where you switch it on: a page of the
+app, or a line in the server's `.env` file (names in `CAPITALS`). The editions
+are for a self-hosted Homewick. A free account with another company does not
+unlock a Homewick Plus feature.
 
-| Feature | Homewick edition | Needs setting up? | Service | Third-party cost |
+**Works straight away**
+
+| Integration | What it adds | Edition | Setting | Account needed |
 | --- | --- | --- | --- | --- |
-| Weather | Free and Plus | No | MET Norway (or Open-Meteo's commercial API, if the operator has a subscription) | Default free; paid Open-Meteo subscription optional |
-| Looking up a place by name | Free and Plus | No | Open-Meteo place search (self-hosted, non-commercial); postcodes.io postcodes and place names (Great Britain) | Free |
-| Bank holidays | Free and Plus | No | gov.uk | Free |
-| ICS calendar imports and subscriptions | Free and Plus | Calendar file or address | Your chosen calendar source | Depends on source |
-| Events near you | Plus | Yes — a key (self-hosted, non-commercial use only) | Ticketmaster | Free key |
-| Skiddle event feeds, Awin offers | Plus | Server operator only, with a signed agreement | Skiddle, Awin | Subject to agreement |
-| Deal feeds | Plus | Yes — add feed addresses | The sites you choose | Depends on source |
-| Energy price check | Plus | Enter your tariff | Octopus Energy's public price list | Free |
-| Bin days from your council | Plus | Choose supported council and address; some require the extra council helper | Your council's website | Free; manual dates available in Free |
-| Chatting with Ember, AI-written briefings | Plus | Yes — a provider (Settings → Ember AI) | The AI provider you choose, or a model on your own network | Cloud providers charge for usage; local models use your hardware |
-| Two-way sync with Google Calendar (and so Samsung Calendar) | Plus | Yes — two values from Google, once | Google Calendar | Free |
-| Smart home | Plus | Yes — your Home Assistant address and a token | Your own Home Assistant, inside your home | Your own installation |
-| Filling in a car's details from its registration | Plus | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
-| Cheapest time to charge an electric car | Plus | Choose a supported half-hourly tariff | Octopus Energy's public price list | Free |
-| Importing a recipe | Plus | Paste a recipe address | The recipe website you paste | Depends on source |
-| Looking for new versions of Homewick | Free and Plus | An admin says yes (self-hosted only) | Homewick's website, homewick.app | Free |
+| [Weather](#weather) | The forecast, from MET Norway | Free and Plus | **Settings → Household**: your home's location | No |
+| [Bank holidays](#bank-holidays) | UK bank holidays, from GOV.UK | Free and Plus | None | No |
+| [Address, town and postcode search, and maps](#maps-and-address-search) | Finding a place and choosing it on a map | Free and Plus | None | No |
+| Calendar files and links (ICS) | Another calendar inside Homewick, read-only | Free and Plus | **Settings → Calendars** | No |
 
-Basic Ember answers and briefings work in Free without an AI provider. See the [edition comparison](https://homewick.app/pricing/) for all features.
+**Switched on in the app**
 
-Events, deal feeds and Google Calendar are set up under
-**Settings → Integrations** (Ember's AI providers under **Settings → Ember AI**), which only family admins can open. Bin days from
-your council are set up where the bins are, under **Settings → Bin days**.
-Home Assistant is connected from **Smart home**, and the DVLA key is added in
-**Vehicles**; both are admin-only. Keys and tokens are stored in Homewick's
-database on your server and are never shown again once saved — admins see only
-dots and the last four characters, so they can tell which key is in use.
+| Integration | What it adds | Edition | Setting | Account needed |
+| --- | --- | --- | --- | --- |
+| [Places near you](#places-near-you-openstreetmap) | Parks, beaches, museums and cafés near home | Plus | **Settings → Integrations** | No |
+| [Community calendars](#community-calendars) | Events from a school, club or council calendar, in Discover | Plus | **Settings → Integrations** | No |
+| [Deal feeds](#deal-feeds) | Offers from websites you choose | Plus | **Settings → Integrations** | No |
+| [Bin days from your council](#bin-days-from-your-council) | Your council's own collection dates | Plus | `HOMEWICK_VARIANT=-council`, then **Settings → Bin days** | No |
+| [Home Assistant](#home-assistant) | Lights, heating and sensors in your home | Plus | **Smart home** | Your own Home Assistant |
+| [Energy price check](#energy-price-check) | Is your tariff still a good one? | Plus | **Renewals**: enter your tariff | No |
+| [Half-hourly charging prices](#half-hourly-charging-prices-octopus-agile) | The cheapest hours to charge an electric car | Plus | **Vehicles** | No |
+| [Recipe import](#importing-a-recipe-from-a-web-page) | A recipe from a web page | Plus | **Meals**: paste its address | No |
+| [New versions](#looking-for-new-versions) | A note to admins when there is an update | Free and Plus | **Settings → About Homewick** | No |
 
-## Data providers and their licences
+**Switched on in `.env`, with an account of your own**
 
-Publicly reachable data is not the same as data Homewick may use. From 0.8.2 every outside data
-service Homewick reads from has an entry in one **provider registry** (`server/src/core/providers/registry.ts`)
-recording what its licence allows, and the server checks that entry before **every** request. A
-provider that is not allowed here makes no request at all: switching it off in the browser is not
-what stops it, the server is.
+| Integration | What it adds | Edition | Setting | Account needed |
+| --- | --- | --- | --- | --- |
+| [Ticketmaster](#events-near-you-ticketmaster) | Concerts, theatre and family shows near you | Plus | `TICKETMASTER_API_KEY` | Yes, free. Not for commercial use |
+| [Google Calendar](#google-calendar-two-way-sync) (and so Samsung Calendar) | Each grown-up's own calendars, two ways | Plus | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Yes, free Google Cloud project |
+| [DVLA look-up](#looking-up-a-car-dvla) | A car's details from its registration | Plus | `DVLA_API_KEY` | Yes, free. Approval can take a few days |
+| [Ember with Anthropic](#ember-and-ai-providers) | Chat, and briefings written by AI | Plus | `ANTHROPIC_API_KEY`, or **Settings → Ember AI** | Yes, and you pay for use |
+| [Ember with another AI provider](#ember-and-ai-providers), or a model on your own network | The same | Plus | **Settings → Ember AI** | Depends on the provider. None for a local model |
 
-Each entry records: the licence status and its documentation; whether commercial use is allowed;
-whether it may run on Homewick Cloud and on a self-hosted server; whether its data may be cached
-(and for how long) and passed on; whether it may be given to an AI model or read aloud in a spoken
-briefing; the attribution it needs; its rate limits; and how Homewick identifies itself to it.
+Basic Ember answers and briefings work in Free without an AI provider. See the
+[edition comparison](https://homewick.app/pricing/) for all features.
 
-### Who decides
+## Setting up on your own server
 
-A provider runs only when all of these allow it, in this order:
+An integration that needs an account with another company is set up by whoever
+runs the server, in the `.env` file. The app has no boxes for these keys.
 
-1. **Its licence.** Withdrawn providers never run.
-2. **Where Homewick runs.** Homewick Cloud is always a commercial service. A self-hosted server counts
-   as personal, non-commercial use unless its operator sets `HOMEWICK_COMMERCIAL=1` (for example a
-   business running Homewick for others).
-3. **The operator's agreement.** A provider whose terms need a signed agreement stays off until the
-   operator records it in `HOMEWICK_PROVIDER_APPROVALS`. A household cannot grant this itself.
-4. **What the operator has configured.** Keys and feed addresses (below).
-5. **The admin's switch.** Family admins can switch any provider off under **Settings → Integrations →
-   Data providers**, and back on, but only where 1–4 already allow it.
+1. Get the key from the company. Each section below says how.
+2. Put it in `.env` ([`.env.example`](../.env.example) has a line ready for each one).
+3. Restart Homewick:
 
-The same is available to scripts as `GET /api/admin/providers` (the registry with each provider's state)
-and `PATCH /api/admin/providers/:id` with `{"enabled": true|false}`; both are admin-only, and switching
-on a provider its licence does not allow here is refused (HTTP 409).
+```sh
+docker compose up -d              # Docker
+sudo systemctl restart homewick   # Node.js route
+```
 
-### The providers
+With Docker, `docker compose restart` is not enough: it does not read `.env` again.
 
-| Provider | Licence | Commercial / Cloud | Self-hosted (personal) | Cached | AI and spoken briefings | Attribution shown |
-| --- | --- | --- | --- | --- | --- | --- |
-| MET Norway Locationforecast (weather, default) | NLOD 2.0 / CC BY 4.0 | Yes | Yes | Yes, honouring its `Expires` | Yes | "Weather data from MET Norway" |
-| Open-Meteo forecast, commercial API (optional) | Paid subscription; data CC BY 4.0 | With the operator's subscription | With the operator's subscription | Yes | Yes | "Weather data by Open-Meteo.com" |
-| Open-Meteo place search | Free endpoint non-commercial only | Only with the subscription | Yes (free endpoint) | 24 hours | Yes | GeoNames / Open-Meteo |
-| Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours (searches); venue positions are kept, up to 5,000 | Yes | OS / Royal Mail / ONS notice |
-| Postcodes.io place names, Great Britain (OS Open Names) | Free open data from Ordnance Survey; licence wording to be confirmed ([report](reports/town-search-options.md)) | Yes | Yes | 24 hours | Yes | "Contains OS data © Crown copyright and database right" |
-| Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | Where licensed, venue positions are deleted after 24 hours | No | — |
-| GOV.UK bank holidays | OGL v3.0 | Yes | Yes | Yes | Yes | GOV.UK, OGL |
-| Skiddle Events API | **Withdrawn** | No | No | — | — | — |
-| Skiddle affiliate XML feeds | Affiliate agreement | With the agreement | With the agreement | 24 hours | No | "Event listings from Skiddle" |
-| Ticketmaster Discovery API | Commercial use pending approval | **No** | Yes, with the household's own key | 6 hours | No | Ticketmaster |
-| Wowcher website | **Withdrawn** (terms allow personal use only) | No | No | — | — | — |
-| Awin product feeds | Publisher agreement | With the agreement | With the agreement | 24 hours | No | Awin, affiliate link |
-| Community calendar feeds (ICS) | Supplied by the household | Yes | Yes | Yes | Yes | — |
-| OpenStreetMap places (public Overpass API) | ODbL 1.0 | **No** on Homewick Cloud (it would send the home's location) | Yes, once an admin switches it on | 7 days | Yes | "© OpenStreetMap contributors" |
+**Not set up means not there.** Leave a setting empty and that integration is
+not shown anywhere in the app, nothing is asked of that company, and it is never
+reported as a problem. To switch one off, empty its line and restart.
 
-### Settings on the server (operator only)
+**Keep a copy of `.env`.** It is not in Homewick's own backups (see
+[what is not in the data folder](BACKUP.md#what-is-not-in-the-data-folder)).
 
-These live in the server's environment (`.env`), never in the database a household can edit and
-never in anything sent to a browser:
+### Keys you saved in the app before 0.9.21
 
-| Setting | What it does |
-| --- | --- |
-| `HOMEWICK_COMMERCIAL=1` | This self-hosted server is used commercially: providers without a commercial licence stay off. Always on for Homewick Cloud. |
-| `HOMEWICK_PROVIDER_APPROVALS` | The agreements the operator holds, as `provider=reference` pairs separated by commas, e.g. `awin=AWIN-123,skiddle-affiliate=SK-9`. |
-| `HOMEWICK_PROVIDER_CONTACT` | The contact (an `https://` page or `mailto:` address) put in the User-Agent so providers can reach whoever runs the server. Default `https://homewick.app/`. |
-| `HOMEWICK_OPEN_METEO_API_KEY` | The Open-Meteo commercial subscription key. Needs `open-meteo-forecast` (and, for place search on a commercial server, `open-meteo-geocoding`) in the approvals. |
-| `HOMEWICK_AWIN_API_KEY`, `HOMEWICK_AWIN_FEED_IDS` | The Awin publisher feed key and the approved advertisers' feed ids (comma-separated numbers). |
-| `HOMEWICK_SKIDDLE_FEED_URLS` | The feed addresses issued under the Skiddle affiliate agreement (comma- or space-separated). |
+Homewick 0.9.20 and earlier took these keys in the app. **They keep working**, and
+are used before the ones in `.env`, so nothing changes when you update. Admins see
+which ones are saved under **Settings → Integrations → Saved keys**, never the
+keys themselves. To move one to the server:
 
-### On Homewick Cloud: fetched centrally
+1. Put the key in `.env` and restart. For Google, use the **same client ID**
+   (Google Cloud, **Clients**, your existing client). If its secret is no longer
+   shown there, add a new secret to that same client and use that. Only a
+   different client ID means each person has to connect again.
+2. Check that **Saved keys** says your server has its own key too, then press
+   **Remove**. For Google, delete the old secret in Google Cloud after that.
 
-Supported event and deal feeds are fetched centrally by Homewick Cloud where it has the necessary provider permissions and has enabled them. Ticketmaster is **not available on Cloud or commercial self-hosted servers** while commercial approval is pending. The Skiddle affiliate and Awin feeds require their own operator agreements. A managed household does not configure these feeds or its own Ticketmaster key; Ember on Cloud uses the managed AI gateway rather than a household API key. Discover never asks a Cloud household for a key. A self-hosted Plus household can use the integrations that its own setup and the provider terms permit.
+If you remove one before the server has its own, that integration stops until you
+set the key on the server.
 
-### On Homewick Cloud: no OpenStreetMap places
+## Settings → Integrations
 
-Asking the public Overpass API for places near home sends the home's
-coordinates (to four decimal places, about 11 metres) to a public server run by
-volunteers, and nearby suggestions only need a broad area. So on a Cloud
-household (`HOMEWICK_CLOUD=1`) Homewick never asks Overpass, whatever the
-admin's switch says and whatever was switched on before an update: the provider
-shows as **Not available here** with the reason, with no switch, and Discover →
-sources shows the same instead of a switch. Places come only from the Homewick
-Cloud **regional catalogue**, which is asked about a coarse area (about 40 by
-20 km) and nothing about the household. Places fetched from OpenStreetMap
-before the update are hidden, not deleted. A self-hosted server is unchanged:
-OpenStreetMap places are off until an admin switches them on.
+Family admins can open this page. It shows only what your Homewick can offer:
 
-Once a day it asks for named places within the Discover distance (at most 40 km): parks, play areas, beaches, places to
-eat (cafés, restaurants, pubs and takeaways), indoor play, bowling, museums, sport and other places to go. What is
-within 5 km is asked for first, and parks, play areas and beaches and places to eat each have their own limit, so a busy
-area gives the nearest and not everything.
+- **Connected services**: Google Calendar and Home Assistant.
+- **Optional sources**: community calendars, deal feeds, Places near you, and
+  Ticketmaster once your server has a key for it. All of these feed Discover.
+- **Privacy and preferences**: a switch for pictures from outside websites, the
+  weather forecast, maps, address and postcode search, and bank holidays. Switch
+  one off and Homewick stops asking for it. With a map service of your own
+  (`HOMEWICK_MAP_TILE_URL`) there is no switch for maps: empty that line to stop using it.
+- **Saved keys**, only if an earlier version saved some.
 
-Once on, they feed Plan my day, Ember and **Discover → Places near you** (Homewick Plus). **Where places come from**
-in Discover names only the sources your home has information from, or has switched on.
+A message at the top appears only when something you use is not working now. It
+goes when the problem does.
 
-### On Homewick Cloud: regional catalogue events in Discover
+Everyone can see whose information Homewick uses, and its licence, under
+**Settings → About Homewick → Sources and acknowledgements**.
 
-From 0.9.2, events in the Homewick Cloud **regional catalogue** (today from Data Thistle) appear in Discover's
-Events list as well as in Plan my day, as the source **Data Thistle** (`catalogue-datathistle`). Apart from venue
-postcodes (see **Where** below), nothing new leaves the household: the server asks
-the catalogue about the same coarse areas as before (geohash-4 cells around the
-approximate home, within the planner's travel reach), every 15 minutes for areas that are due (every 6 hours, or
-when the catalogue said to retry), and when someone opens the Events list. It does this whenever the catalogue is
-configured and the household has a home position, whether or not anyone uses Plan my day. Admins can force a
-check with **Refresh now**.
+## On Homewick Cloud
 
-- **Switched on only:** shown only with `HOMEWICK_REGIONAL=on`. In `shadow` mode the catalogue is fetched but its
-  events are never shown. A self-hosted server has no catalogue and is unchanged.
-- **Rights travel with each item**, as for the planner: a listing is removed from Discover as soon as its provider's
-  cache time ends (Data Thistle: 24 hours), within one 15-minute check; it reaches Ember or a spoken briefing only if
-  every item of that provider allows it (Data Thistle allows neither; from 0.9.3 Ember may *pick* Data Thistle
-  listings without describing them, shown as Data Thistle's own cards: see the 0.9.3 section below); it goes in the Discover calendar links (ICS)
-  only if the provider allows redistribution. Saved marks on a listing that goes are removed with it; an event
-  already added to the family calendar stays there.
-- **Credit:** Data Thistle's logo and its **Add or update an event** link appear above the list and on each Data
-  Thistle event's page.
-- **Where:** the catalogue places Data Thistle events by area, not at the venue, so Homewick works out an
-  approximate distance (≈) from the venue's postcode through postcodes.io. Only venue postcodes are sent, after a
-  catalogue check, up to 100 at a time, and each postcode and its position is remembered. Northern Ireland
-  postcodes follow the same rule as postcode search. A film card leads with the nearest cinema, in both the
-  by-category and by-date views. Such a listing is left out for being too far only once a distance or journey limit
-  has been chosen. A listing whose distance is not known is still shown.
-- **Categories** come from the catalogue (cinema is its own category, films never anything else). Listings with
-  none are sorted by the same name rules as the catalogue's (Story time → Family & kids, Knit and Natter →
-  Workshops & classes, quizzes → Community).
-- **How many:** the catalogue asks Data Thistle for about the next 14 days and at most two pages of 20 events per
-  area (one page of cinema, one of everything else), within a daily and monthly quota, so a busy area shows the
-  nearest events, not all of them.
-- **No home position:** if the household has a location name but no coordinates, Discover says so and points to
-  Settings → Household.
+Homewick Cloud is set up for you: there are no keys to get and nothing to
+install. Weather, maps, postcode search, bank holidays, phone notifications and
+bin dates from supported councils work there.
 
-### On Homewick Cloud: free open data with the catalogue's places (0.9.3)
-
-The regional catalogue adds three free sources to its places, centrally on Homewick Cloud (never from your server,
-and never asked about your household): **food hygiene ratings** from the Food Standards Agency (Open Government
-Licence v3.0; shown as text with the date the rating was given, never the FSA's rating images), **family
-facilities, cuisine and opening hours** from OpenStreetMap tags (© OpenStreetMap contributors, ODbL), and **well-known
-attractions** from Wikidata (CC0). Restaurants, pubs, takeaways and ice-cream shops are now catalogue places too, as
-are theme parks, indoor play, bowling, piers and similar. Your server receives them with the places it already asks
-for; nothing new leaves the household.
-
-Ember's **find things to do** (0.9.3) ranks these places and Discover's events for a question. Data Thistle listings
-reach Ember only **to choose from** ("Ember picks, app shows"): title, kind, day and time, price, town, age limit and
-a short reference, never a description or link; each one Ember suggests is shown as Data Thistle's own card with its
-credit. See docs/EMBER.md, "Things to do".
-
-### On Homewick Cloud: OS Open Greenspace, and classes and sessions
-
-These come through the regional catalogue too, and appear only once Homewick Cloud has switched them on. Your server
-asks only about the same coarse areas as before.
-
-- **OS Open Greenspace** adds parks and play areas. Credit: Contains OS data © Crown copyright and
-  database right, Open Government Licence v3.0.
-- **Classes and sessions** are dated sessions that leisure centres, councils and clubs publish as OpenActive data
-  (CC BY 4.0). Each names its publisher and links to the licence. They are listed under **What's On → Classes and
-  sessions** and, a few for this week, under Places near you. Plan my day does not use them.
-
-### Requests, caching and back-off
-
-Every request names Homewick, its version and the operator contact in its User-Agent, and carries no
-household data in it. Each provider is asked no more often than its entry allows; a provider that
-answers "slow down" (HTTP 429) or fails is left alone for a while, and the last good copy is shown
-meanwhile. A Discover source may only reach its own provider's addresses.
-
-From community calendar feeds Homewick takes at most 2,000 events from one calendar and 10,000 from all of them
-together, the soonest first. When there are more, the source says there were too many to collect them all, and
-while that is so, events are not marked as cancelled just because they are missing. A feed with more repeating
-events than Homewick can work through is skipped: the source shows that a feed failed and keeps the last list
-collected from it.
-
-### Hidden, not deleted
-
-When a provider stops being allowed (withdrawn, switched off, or an agreement lapses), what it
-supplied earlier is **hidden, not deleted**: listings and offers it provided stop appearing in
-Discover and stop reaching Ember, but stay in the database, and come back if the provider is allowed
-again. Anything the family made themselves — calendar entries, saved or hidden marks, offers they
-typed in or imported, notes — is never touched.
-
-### AI models and spoken briefings
-
-Content from a provider whose licence does not cover it (Skiddle, Awin, Ticketmaster, Northern Ireland
-postcode data) is never given to an AI model and is never read out in a spoken briefing. Ember can still
-mention that Discover has listings; it does not see or repeat their details.
+- **Google Calendar** is planned.
+- **Home Assistant** and **your own deal (RSS) feeds** need Homewick on your own server.
+- **Not available yet:** subscribing to a calendar link, community calendars,
+  bringing in a recipe from a website, live energy and fuel prices, and the DVLA
+  look-up. You can import a calendar file, and type in recipes, prices and
+  vehicle details.
+- Anything you have already connected stays listed, and can be removed.
+- **Local events** come from Homewick Cloud itself, where it covers your area. Ticketmaster is
+  not available on Cloud.
+- **Places near you** come from Homewick Cloud's own list of places, not from
+  OpenStreetMap's public server, because asking that server would send your
+  home's position to it.
+- **What your Homewick asks for them:** public places and events in a coarse area
+  (about 40 by 20 km) around your home. Nothing about your household is sent. To
+  work out how far away an event is, it also looks up the **venue's** postcode with
+  [postcodes.io](https://postcodes.io).
+- **Ember** uses Homewick Cloud's AI service, so there is no AI provider to choose
+  ([more](EMBER.md#homewick-cloud-managed-ember)).
 
 ## Weather
 
-**Nothing to set up.** From 0.8.2 Homewick gets its forecast from
+**Nothing to set up.** Homewick gets its forecast from
 [MET Norway](https://api.met.no/) (the Norwegian Meteorological Institute's
 Locationforecast), which is free for any use, commercial included, under
 NLOD 2.0 / CC BY 4.0. "Weather data from MET Norway" is shown with the forecast,
-as its licence asks. Open-Meteo's free API is for non-commercial use only, so
-Homewick no longer calls it; a server operator with an Open-Meteo commercial
-subscription can use that instead (see
-[Settings on the server](#settings-on-the-server-operator-only)).
+as its licence asks. Whoever runs the server can use Open-Meteo instead, with its
+paid subscription (see [Settings on the server](#settings-on-the-server-operator-only)).
 
 - **What is sent:** the coordinates of your home location, rounded to two
   decimal places (about 1 km), and nothing else. The same applies to Open-Meteo.
@@ -260,6 +178,7 @@ subscription can use that instead (see
 - **Where it shows:** the Today page, the wall display, Ember's briefings, and
   the Discover page (which uses it to decide whether to suggest outdoor or
   indoor ideas).
+- **Switching it off:** **Settings → Integrations → Weather forecast**.
 
 Home is set under **Settings → Household**. Type a town or a postcode and
 pick the right result. That lookup uses Open-Meteo's place search where it is
@@ -298,6 +217,7 @@ and Ember know when a long weekend is coming.
   everyone.
 - **Which list:** choose **England and Wales**, **Scotland** or **Northern
   Ireland** under **Settings → Household**.
+- **Switching it off:** **Settings → Integrations → Bank holidays**.
 
 A bin day that falls on a bank holiday gets a short note beside it: councils often
 collect on a different day around bank holidays, so check the council's page.
@@ -307,19 +227,55 @@ Bank holidays are only shown for UK households. School holidays and inset days
 are different everywhere, so you type those in yourself under
 **Settings → School holidays**.
 
+## Maps and address search
+
+**Nothing to set up.** In an event's **Where**, **Find on map** searches for a place
+or address and shows it on a map. Both come from OpenStreetMap and carry its credit.
+
+- **What is sent when you search:** the words you typed, your country (to put nearby
+  places first) and, if you drop a pin to find its address, the pin's position. Never
+  your home's position, or who is searching. Homewick searches when you press
+  **Search**, not as you type.
+- **What is sent for the map:** which map pictures are needed, so the map service sees
+  the area shown. Your server fetches and keeps them, so your phone never contacts the
+  map service.
+- **Switching them off:** **Settings → Integrations → Maps**, and **Address and postcode
+  search**. The second also covers the town and postcode search described under
+  [Weather](#weather).
+
+To use a map service of your own, see
+[Maps for events](INSTALL.md#2-download-homewick-and-start-it) in the installation guide.
+
+## Places near you (OpenStreetMap)
+
+**Optional, free, no account. Self-hosted only.** Shows parks, play areas, beaches,
+museums, places to eat and other places to go near home, in **Discover → Places near
+you**, in Plan my day and to Ember. Part of Homewick Plus.
+
+- **Switching it on:** **Settings → Integrations → Places near you**. It is off until an
+  admin does.
+- **What is sent:** your home's position, to four decimal places (about 11 metres), and
+  the distance to look within, to the public OpenStreetMap search server (Overpass),
+  which volunteers run. Nothing else about your household.
+- **How often:** about once a day.
+- **How many:** places within your Discover distance, 40 km at most. What is within 5 km
+  is asked for first. Parks, play areas and beaches, and places to eat, each have their
+  own limit, so a busy area gives the nearest and not everything.
+- **Credit:** © OpenStreetMap contributors, under the ODbL.
+- **Switching it off:** the same switch. Places already found are hidden, not deleted.
+
+**Where places come from**, in Discover, names the sources your home has information from.
+
 ## Events near you (Ticketmaster)
 
-**Optional, free, self-hosted only.** Ticketmaster's terms need its approval for
-commercial use, which Homewick does not yet have, so this never runs on Homewick
-Cloud or on a server marked `HOMEWICK_COMMERCIAL=1`. A self-hosted household can
-still use its own free key for its own use. Ticketmaster listings are not given
-to Ember's AI or read aloud. On Homewick Cloud, events come from Homewick Cloud itself and there is no key box
-(see [On Homewick Cloud](#on-homewick-cloud-fetched-centrally)).
+**Optional, free, self-hosted only.** With a Ticketmaster key, the Discover page
+shows concerts, theatre, sport and family events near home, and Homewick's ideas
+for free days can include them. Part of Homewick Plus.
 
-With a Ticketmaster key, the Discover page shows concerts,
-theatre, sport and family events near home, and Homewick's ideas for free days
-can include them. Without one, Discover still works — it simply has no event
-listings.
+**For your own household only.** Ticketmaster's terms need its approval for
+commercial use, which Homewick does not have, so it never runs on Homewick Cloud
+or on a server marked `HOMEWICK_COMMERCIAL=1`. Ticketmaster listings are not given
+to Ember's AI or read aloud.
 
 ### Getting a key
 
@@ -329,12 +285,15 @@ listings.
    fine — and you can leave the optional boxes empty.
 3. Open the app you just made and copy its **Consumer Key** (a string of
    letters and numbers). You do not need the "Consumer Secret".
-4. In Homewick, go to **Settings → Integrations**, paste the key into the
-   **Ticketmaster** box and save.
+4. Put it in `.env` on the server as `TICKETMASTER_API_KEY=` followed by the key,
+   and [restart](#setting-up-on-your-own-server).
 
-Open **Discover** and the events section should fill in within a few seconds.
-How far Homewick looks is set by **Settings → Things to do** (your interests and
-how far you are happy to travel).
+Ticketmaster then appears under **Settings → Integrations → Optional sources**,
+switched on. How far Homewick looks is set by **Settings → Things to do** (your
+interests and how far you are happy to travel).
+
+To switch it off, use its switch there. To take it away altogether, empty the line
+in `.env` and restart.
 
 ### What is sent
 
@@ -347,37 +306,35 @@ Event pictures are different: each phone or computer loads them itself. See
 
 ### If nothing appears
 
-- Check the key was copied whole, with no spaces — it is the *Consumer Key*,
-  not the secret.
+- Check the key was copied whole — it is the *Consumer Key*, not the secret.
 - A brand-new key can take a few minutes to start working.
+- Homewick needs to know where home is: **Settings → Household**.
 - Ticketmaster lists events in the countries it sells tickets in; in a rural
   spot, try a bigger distance under **Settings → Things to do**.
 
-## Skiddle affiliate feeds and Awin offers (operator only)
+## Community calendars
 
-**Nothing for a household to set up.** These come from agreements the server's
-operator signs with Skiddle (affiliate event feeds) and Awin (product feeds from
-advertisers who have approved Homewick). The feed addresses and key are set on the
-server (`HOMEWICK_SKIDDLE_FEED_URLS`; `HOMEWICK_AWIN_API_KEY` and
-`HOMEWICK_AWIN_FEED_IDS`) together with the agreement reference in
-`HOMEWICK_PROVIDER_APPROVALS`. Without all of them, nothing is fetched.
+**Optional, free.** Discover can list events from a calendar that a school, club,
+venue or council publishes. Part of Homewick Plus. (To put a calendar's events on
+the **family calendar** instead, use **Settings → Calendars → Subscribe to a
+calendar link**.)
 
-- **What is sent:** nothing about the household. Homewick downloads the operator's
-  feeds — every six hours for Skiddle, once a day for Awin — and keeps the
-  listings that suit the household's area.
-- **Links:** "Book" and "View offer" go through the affiliate link exactly as
-  Skiddle or Awin issued it, so the tracking is kept. Pictures are not copied.
-- **AI:** these listings are not given to Ember's AI or read aloud.
+- **Adding one:** **Settings → Integrations → Community calendars → Add calendar**, then
+  paste the calendar's address. It is usually called "Subscribe", "iCal" or "ICS", and
+  can start `webcal://`. You can add up to 20.
+- **What is sent:** an ordinary request for that address, at most every six hours.
+  Nothing about your family.
+- **Removing one:** the bin icon beside it.
 
-**Withdrawn in 0.8.2:** the Skiddle Events API (replaced by the affiliate feeds) and
-reading Wowcher's website, both the daily collection and reading a Wowcher page when
-someone shares its link (the link is now saved as typed). Items they supplied before
-are hidden, not deleted.
+Homewick takes at most 2,000 events from one calendar and 10,000 from all of them
+together, the soonest first. A calendar with more repeating events than Homewick can
+work through is skipped, and what was last collected from it is kept.
 
 ## Deal feeds
 
 **Optional, free.** Discover can show current offers — a night away, a day
-out, a meal deal, theatre tickets — taken from websites *you* choose. Homewick
+out, a meal deal, theatre tickets — taken from websites *you* choose. Part of
+Homewick Plus. Homewick
 has no list of deal sites built in and never looks at any site you have not
 added.
 
@@ -415,9 +372,8 @@ Not every site has one. If you cannot find a feed, that site cannot be added.
 
 ### Adding it to Homewick
 
-Go to **Settings → Integrations → Deal feeds**, paste the address into
-**Add a feed** (it must start with `https://`) and save. Remove a feed with
-the bin icon beside it.
+Go to **Settings → Integrations → Deal feeds**, press **Add feed** and paste the
+address. You can add up to 20. Remove a feed with the bin icon beside it.
 
 Homewick sorts each offer into *night away*, *day out*, *dining*, *theatre* or
 *other* by the words in its title and description, and shows them on the
@@ -450,8 +406,8 @@ such pictures.
   are on your home Wi-Fi), when the picture was loaded, and the usual browser
   details. Homewick does not tell it which page you were on.
 - **When they load.** Only as a card comes near the screen, not all at once.
-- **Hiding them.** An admin can switch off **Settings → Integrations → Event and
-  deal pictures → Show pictures from outside websites**. Cards then show an icon
+- **Hiding them.** An admin can switch off **Settings → Integrations → Show
+  pictures from outside websites**. Cards then show an icon
   instead, for everyone in the household. It is on unless you change it.
 - **Wall displays** never show these pictures, whatever you choose.
 
@@ -510,15 +466,15 @@ lists, and say which of your bins each one is (or let Homewick make new ones).
 Nothing is saved until the last step, and you can always add your bins by hand.
 
 The postcode goes to the postcode service (postcodes.io) to find the council, and
-to your council's own address list where one is switched on (today only Wyre's;
-the others are built but stay off until each has been tried on the council's site:
-see `docs/reports/council-address-lists.md`). It is never written to the
+to your council's own address list where Homewick can use it (one council's today;
+more are built but stay off until each has been tried on the council's site:
+see [the report](reports/council-address-lists.md)). It is never written to the
 household's location or weather settings and never appears in a log.
 
 ### Festive and bank holiday changes
 
 The council's page for your address is what Homewick shows. For councils whose
-public festive notice has been checked by a person (Wyre today), Homewick also
+public festive notice has been checked by a person (one so far), Homewick also
 reads that notice once a day (one fixed public page, nothing about you is sent).
 When the notice clearly moves a collection, the new day is shown, with the date
 your council's page still gives and a plain explanation. When the notice and your
@@ -531,7 +487,8 @@ the council. If the notice can't be read, nothing changes. See
 Open the list in the app and type your council's name — that list is always
 the up-to-date answer. It holds about 350 councils across the UK. They work
 through an extra helper on the server, which is switched off until you ask for
-it (next section). The list marks them **Needs the extra helper** until you do.
+it (next section). **Get bin days from your council** appears in Settings → Bin
+days once the helper is there. No council works without it today.
 
 The helper is [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData),
 a free program written and kept up to date by Robert Bradley and a community
@@ -553,9 +510,8 @@ docker compose pull
 docker compose up -d
 ```
 
-That image is about 340 MB bigger than the standard one. Then go back to
-**Settings → Bin days**; if the list still says the helper is needed, press
-**Check again**.
+That image is about 340 MB bigger than the standard one. Once Homewick has restarted,
+**Settings → Bin days** offers **Get bin days from your council**.
 
 **Building Homewick from its source yourself** — only then is `COUNCIL_BINS=1`
 the switch: it is a build argument (`docker build --build-arg COUNCIL_BINS=1 -t homewick .`),
@@ -563,9 +519,8 @@ not something to put in `.env` for the ready-made image. The build downloads
 the helper and the Python it needs and takes a few minutes (longer on a
 Raspberry Pi).
 
-**Homewick Cloud** does not run the helper, and its restricted network does not
-let a household's server reach council websites, so the set-up screen says so
-instead of asking you to install anything. Bins by hand always work.
+**On Homewick Cloud** there is nothing to install. Where your Homewick cannot ask
+your council, it isn't in the list. Bins by hand always work.
 
 **Without Docker (Route B in [INSTALL.md](INSTALL.md))** — the helper needs
 Python 3.12 or newer (`python3 --version`; Debian 13, Ubuntu 24.04 and newer
@@ -589,9 +544,8 @@ Homewick looks for the helper at `/opt/council-bins/bin/python`, and then for
 
 ### Councils that need a web browser
 
-Around 80 councils' websites only work in a real web browser. The set-up
-screen tells you when you choose one of them, before you fill anything in.
-To use one, give the helper a browser to drive:
+Around 80 councils' websites only work in a real web browser. They are not in
+the list until the helper has one. To use one of them, give the helper a browser to drive:
 
 1. In `compose.yaml`, uncomment the `selenium` service (it is under
    "Optional: a web browser for council bin days").
@@ -629,8 +583,8 @@ screen asks for exactly that, with the council's own names for each number:
 - the **web address of your own bin-day page**, only ever on the council's own site.
 
 The steps are the same everywhere: choose your council; use your household's
-postcode if you tap to say so, or type another; choose your property when the
-screen can offer a list (it cannot yet: see below); press **Check** to see the
+postcode if you tap to say so, or type another; choose your property where the
+screen offers a list (see below); press **Check** to see the
 dates the council actually lists; then confirm and save. Nothing is saved
 before the last step, and nothing in the set-up ever changes your weather
 location, or the other way round. You can always add bins by hand instead.
@@ -643,17 +597,16 @@ first match from a list, or accept a partial match.
 Crawley, Gloucester, Tamworth, Fenland, Newark and Sherwood) were read, by hand, against
 the helper's own code for version 0.173.9, and their rules are exact. The
 other 344 are marked on screen as not checked one by one: Homewick asks for
-the boxes the list shows and cannot say more. **No council has been checked
-against its own website yet**, so the screen never says a council is
-"supported", only what was checked and when. The full per-council picture is in
+the boxes the list shows and cannot say more. Only one council has been compared
+with its own website, for one property on one day, so the screen never says a
+council is "supported", only what was checked and when. The full per-council picture is in
 [docs/reports/council-coverage.md](reports/council-coverage.md).
 
-**Address lists.** A button to choose your property from a list appears only
-when something that is allowed on your server can supply the right kind of number
-for your council. Nothing does today. Looking up a UPRN from a postcode needs a
-licensed address service; none is built in, and nothing about it will be turned on
-without its terms being checked first. Until then you type the number yourself
-(each box says where to find it).
+**Address lists.** You can choose your property from a list only where your council
+publishes one that Homewick has tried on the council's own site: one council today
+(see [the report](reports/council-address-lists.md)). Homewick has no address service
+of its own that finds a UPRN from a postcode. Everywhere else you type the number
+yourself (each box says where to find it).
 
 **Saved connections from earlier versions** keep working. If Homewick can no
 longer be sure a saved property is the right one (for example a connection
@@ -664,7 +617,7 @@ you to choose the property again.
 **When the helper and Homewick disagree.** If the helper on your server is a
 different version from the one Homewick's rules were checked against, or its own
 list describes a council differently, an admin sees a note under **Settings →
-Bin days**.
+Bin days** while [server diagnostics](#server-diagnostics) is switched on.
 
 **Checking a council yourself.** `server/scripts/council-smoke-check.ts` asks one
 council about one property, by hand, so that a person with permission can compare the dates
@@ -745,8 +698,7 @@ The helper's version is fixed for each Homewick release, however you install it.
 
 If it is still failing after that, the place to look (and to report it) is the
 [helper's issue list](https://github.com/robbrad/UKBinCollectionData/issues).
-For a built-in council the fix comes with an update to Homewick itself. In the
-meantime you can record a moved collection by hand under **Changes this
+In the meantime you can record a moved collection by hand under **Changes this
 time**, or stop using council dates altogether.
 
 ### Switching it off
@@ -756,17 +708,18 @@ address and stops asking the council. You choose whether to keep the dates it
 already has (they stay until they run out) or go straight back to each bin's
 own repeat. Your bins and their reminders stay.
 
-To remove the helper from the server as well, set `COUNCIL_BINS=0` in `.env`
-and run `docker compose up -d --build` (without Docker:
-`sudo rm -rf /opt/council-bins`). The built-in councils keep working.
+To remove the helper from the server as well, take `HOMEWICK_VARIANT=-council` out
+of `.env`, then run `docker compose pull` and `docker compose up -d` (without Docker:
+`sudo rm -rf /opt/council-bins`).
 
 ### Settings on the server
 
-All optional, in `.env`:
+All optional, in `.env` (`COUNCIL_BINS` is not one of them: it only matters when you
+[build the image yourself](#switching-on-the-helper)):
 
 | Setting | What it does |
 | --- | --- |
-| `COUNCIL_BINS` | Docker only. `1` includes the helper when the image is built; `0` (the default) leaves it out. Rebuild after changing it. |
+| `HOMEWICK_VARIANT` | Docker only. `-council` uses the image that includes the helper; unset (the default) is the standard image. |
 | `COUNCIL_BINS_WEBDRIVER` | Address of a Selenium browser for the councils that need one, e.g. `http://selenium:4444`. |
 | `COUNCIL_BINS_PYTHON` | Without Docker: the Python that has the helper installed, if it is not at `/opt/council-bins/bin/python` or `python3`. |
 | `COUNCIL_BINS_TIMEOUT_MS` | How long one look-up through the helper may take, in milliseconds. Default `120000` (two minutes). |
@@ -800,16 +753,23 @@ Ember is Homewick's household helper. Out of the box, with nothing sent anywhere
 briefings from built-in rules and answers simple questions: what's on, what's on your lists, bin days
 and the weather. Each person chooses their briefings under **Settings → Ember**.
 
-An admin can connect an **AI provider** under **Settings → Ember AI** so that Ember can chat and,
-optionally, write briefings in its own words. Providers include OpenAI, Anthropic, Google Gemini,
+With Homewick Plus, an admin can connect an **AI provider** under **Settings → Ember AI** so that Ember can
+chat and, optionally, write briefings in its own words. Providers include OpenAI, Anthropic, Google Gemini,
 DeepSeek, Groq, OpenRouter, and models on your own network (Ollama, LM Studio, or any
 OpenAI-compatible server). The same page sets spending limits, who can use Ember (children only
 once approved), safeguarding and tool permissions. Setup, costs and what each setting does are in
 **[EMBER.md](EMBER.md)**.
 
-An Anthropic key saved here, or set as `ANTHROPIC_API_KEY` in `.env`, still works: on upgrading to 0.6
-it becomes an Anthropic provider in Settings → Ember AI, using the model in `ANTHROPIC_MODEL` (or the
-0.5 default). Add that model's prices there before setting a spending limit.
+**`ANTHROPIC_API_KEY` in `.env`** is another way to connect Anthropic. Homewick adds an Anthropic provider
+that uses the key, with the model in `ANTHROPIC_MODEL` or its own default. Three things to know:
+
+- This only happens while no AI provider has been added and nobody has changed Ember's settings. After that,
+  add Anthropic under **Settings → Ember AI → AI providers** and leave its key empty: it uses the one in `.env`.
+- `ANTHROPIC_MODEL` is only read when the provider is added. Change the model later in **Settings → Ember AI**,
+  and add its prices there before setting a spending limit.
+- If you take the key away, remove the Anthropic provider there as well. It has no key of its own.
+
+Nothing is sent until an admin switches Ember on and agrees to its privacy note.
 
 ### What is sent to an AI provider
 
@@ -855,10 +815,11 @@ add a provider: every other part of Homewick works without one.
 Homewick can keep itself and Google Calendar in step, in both directions: add,
 change or delete an event in either place and the other follows. Each adult
 connects their **own** Google account and chooses which of their calendars
-take part.
+take part. It is part of Homewick Plus, and appears in the app only once the server
+has the two values from Google described below.
 
 This is different from the three simpler options on **Settings → Calendars**,
-which need no setting up and are still there:
+which need no setting up on the server:
 
 | Option | What it does |
 | --- | --- |
@@ -936,10 +897,9 @@ older one is in brackets.
    **Credentials**) → **Create client** (**Create credentials** → **OAuth
    client ID**).
    - Application type: **Web application**. Name: "Homewick".
-   - Under **Authorised redirect URIs** press **Add URI** and paste the
-     address shown in Homewick under **Settings → Integrations → Google
-     Calendar** (there is a Copy button). It looks like
-     `https://homewick.example.com/api/gcal/callback` and must match
+   - Under **Authorised redirect URIs** press **Add URI** and type your
+     `PUBLIC_URL` followed by `/api/gcal/callback`, for example
+     `https://homewick.example.com/api/gcal/callback`. It must match
      **exactly** — `https`, no trailing slash, the same name people use to open
      Homewick.
    - Leave "Authorised JavaScript origins" empty. Press **Create**.
@@ -947,9 +907,15 @@ older one is in brackets.
    `.apps.googleusercontent.com`) and a **Client secret**. Copy the secret
    straight away — Google may not show it again later, though you can always
    make a new one.
-7. **Paste them into Homewick.** As an admin, go to **Settings → Integrations →
-   Google Calendar**, paste the client ID and client secret, and save. They
-   are stored in Homewick's database on your server and shown only to admins.
+7. **Give them to Homewick.** Put both in `.env` on the server, as `GOOGLE_CLIENT_ID=`
+   and `GOOGLE_CLIENT_SECRET=`, and [restart](#setting-up-on-your-own-server). With only
+   one of them, Homewick acts as if neither is set. They are never shown in the app.
+
+**Google Calendar** then appears under **Settings → Calendars** for each grown-up. To
+switch it off for everyone, empty both lines and restart. Homewick stops asking Google
+anything. Events already copied stay, and so does each person's connection, for when
+you set the same two values again. To end the connections, ask everyone to
+[disconnect](#disconnecting) first.
 
 ### Connecting a Google account (each adult)
 
@@ -1114,16 +1080,18 @@ Unticking a single calendar removes the events that came from it from Homewick
 ### If something goes wrong
 
 - **"Error 400: redirect_uri_mismatch"** on Google's page — the address in
-  step 5 does not match the one Homewick is using. Copy it again from
-  **Settings → Integrations** and compare character by character; check
-  `PUBLIC_URL`.
+  step 5 does not match the one Homewick is using, which is `PUBLIC_URL` followed by
+  `/api/gcal/callback`. Compare them character by character.
+- **There is no Google Calendar under Settings → Calendars** — the server does not have
+  both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or was not restarted after they
+  were added.
 - **"Access blocked"** / **"Error 403: access_denied"** — the app is still in
   Testing and this Google account is not on the test-user list. Publish the
   app, or add the address (step 4).
 - **"Google Calendar needs connecting again"** every week — the app is still
   in Testing; publish it (step 4). The same message appears if access was
-  removed in the Google account, or the client secret was changed.
-- **Homewick says Google turned down its details** — the client ID or secret
+  removed in the Google account, or this server now has a different client ID.
+- **"Google didn't accept the connection"** — the client ID or secret in `.env`
   was mistyped, or the client was deleted in the Google console.
 - **A calendar shows an error line** — Homewick will try again by itself every
   five minutes; **Sync now** tries straight away.
@@ -1206,14 +1174,8 @@ has to start with `https://`, so that your access token is protected (if you
 type it without either, Homewick uses `https://`). An internet `http://` address
 you connected before keeps working, and **Smart home → Set-up** tells admins how
 to change it. If your Home Assistant at home stops using `https://`, type its
-address and paste the access token again. On **Homewick Cloud** the server is
-not on your network, so Home
-Assistant has to be reachable from the internet at a public `https://` address
-(a private, `.local` or `http://` address is refused), and Homewick checks the
-address it connects to every time. If a saved Cloud address starts with `http`,
-Smart home stops connecting: an admin makes a new access token in Home
-Assistant, deletes the old one and connects again with the `https` address.
-Cloud checks Home Assistant by regular polling rather than a live connection.
+address and paste the access token again. Home Assistant is not
+available on **Homewick Cloud**.
 
 ### If it stops working
 
@@ -1223,14 +1185,18 @@ changed address, or a deleted token (create a new one and enter it again).
 
 ## Looking up a car (DVLA)
 
-With a key from the DVLA, Homewick fills in a car's make, colour, fuel, year, tax
-due date and MOT expiry from its registration, and can refresh the tax and MOT
-dates later. Without a key, everything is typed in by hand and works the same.
+**Optional, free, part of Homewick Plus.** With a key from the DVLA, Homewick fills in
+a car's make, colour, fuel, year, tax due date and MOT expiry from its registration,
+and checks the tax and MOT dates again each week. Without a key, everything is typed in
+by hand and works the same.
 
 - **Getting a key:** apply for the *Vehicle Enquiry Service API* on the DVLA's
   developer portal (free; approval can take a few days).
-- **Adding it:** **Vehicles → DVLA look-up → Set up** (admins).
+- **Switching it on:** put it in `.env` on the server as `DVLA_API_KEY=` followed by the key,
+  and [restart](#setting-up-on-your-own-server). **DVLA look-up** then appears in
+  **Vehicles**.
 - **What is sent:** only the registration number, to the DVLA, with your key.
+- **Switching it off:** empty the line and restart. Dates already filled in stay.
 
 ## Half-hourly charging prices (Octopus Agile)
 
@@ -1373,8 +1339,9 @@ the phone's own settings.
 
 Homewick is perfectly usable on a network with no internet access.
 It then cannot look for new versions of itself, if you had switched that on.
-An admin can also switch off any outside data provider individually under
-**Settings → Integrations → Data providers**. The calendar,
+An admin can also switch off the weather forecast, maps, address and postcode search
+and bank holidays, one by one, under **Settings → Integrations → Privacy and
+preferences**. The calendar,
 lists, chores, photos, bins, renewals, the wall display and Ember's rule-based
 briefings all work. You will be without the weather forecast, new bank
 holidays, subscribed calendars, Google Calendar sync, event listings, deals, supplier prices in the
@@ -1387,3 +1354,130 @@ Push notifications to phones go through your browser maker's own push service
 (Google, Mozilla, Apple or Microsoft). Homewick only accepts a phone or browser
 whose push address is on one of those services, and only sends to a service
 whose name resolves to a public address.
+
+## For whoever runs the server
+
+The rest of this guide is for the person who looks after a self-hosted server, or runs
+Homewick for others. A household does not need any of it.
+
+### Server diagnostics
+
+Set `HOMEWICK_DIAGNOSTICS=1` in `.env` and [restart](#setting-up-on-your-own-server).
+Family admins then have **Settings → Integrations → Server diagnostics**, with:
+
+- **Status**: what each outside service in use last reported, and when it last worked.
+  **Remote access** (once `PUBLIC_URL` is set) says whether requests arrive through your `PUBLIC_URL`, and names a
+  reverse proxy that Homewick does not trust yet.
+- **Data providers**: each provider, its licence, and a switch where its licence allows it here.
+- **Event and offer collection**: each source of events, offers and places, with its last
+  runs and a way to run it now.
+
+It is off to begin with, and never there on Homewick Cloud or in the demo. The same
+switch turns on these routes for scripts signed in as an admin: `GET /api/admin/integrations`,
+`GET /api/admin/providers`, `PATCH /api/admin/providers/:id` with `{"enabled": true|false}`,
+and `/api/discover/admin/*`. Otherwise they answer 404.
+
+When one of your trusted devices comes through a reverse proxy that Homewick does not trust,
+the server's log names it, with diagnostics on or off.
+
+### Data providers and their licences
+
+Publicly reachable data is not the same as data Homewick may use. Every outside data
+service Homewick reads from has an entry in one **provider registry** (`server/src/core/providers/registry.ts`)
+recording what its licence allows, and the server checks that entry before **every** request. A
+provider that is not allowed here makes no request at all.
+
+Each entry records: the licence status and its documentation; whether commercial use is allowed;
+whether it may run on Homewick Cloud and on a self-hosted server; whether its data may be cached
+(and for how long) and passed on; whether it may be given to an AI model or read aloud in a spoken
+briefing; the attribution it needs; its rate limits; and how Homewick identifies itself to it.
+
+#### Who decides
+
+A provider runs only when all of these allow it, in this order:
+
+1. **Its licence.** Withdrawn providers never run.
+2. **Where Homewick runs.** Homewick Cloud is always a commercial service. A self-hosted server counts
+   as personal, non-commercial use unless its operator sets `HOMEWICK_COMMERCIAL=1` (for example a
+   business running Homewick for others).
+3. **The operator's agreement.** A provider whose terms need a signed agreement stays off until the
+   operator records it in `HOMEWICK_PROVIDER_APPROVALS`. A household cannot grant this itself.
+4. **What is set on the server.** Keys and feed addresses.
+5. **The admin's switch**, in **Settings → Integrations**, but only where 1–4 already allow it.
+   Switching on a provider its licence does not allow here is refused.
+
+#### The providers
+
+| Provider | Licence | Commercial / Cloud | Self-hosted (personal) | Cached | AI and spoken briefings | Attribution shown |
+| --- | --- | --- | --- | --- | --- | --- |
+| MET Norway Locationforecast (weather, the default) | NLOD 2.0 / CC BY 4.0 | Yes | Yes | Yes, honouring its `Expires` | Yes | "Weather data from MET Norway" |
+| Open-Meteo forecast, commercial API (optional) | Paid subscription; data CC BY 4.0 | With the operator's subscription | With the operator's subscription | Yes | Yes | "Weather data by Open-Meteo.com" |
+| Open-Meteo place search | Free endpoint non-commercial only | Only with the subscription | Yes (free endpoint) | 24 hours | Yes | GeoNames / Open-Meteo |
+| Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours (searches); venue positions are kept, up to 5,000 | Yes | OS / Royal Mail / ONS notice |
+| Postcodes.io place names, Great Britain (OS Open Names) | Free open data from Ordnance Survey; licence wording to be confirmed ([report](reports/town-search-options.md)) | Yes | Yes | 24 hours | Yes | "Contains OS data © Crown copyright and database right" |
+| Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | Where licensed, venue positions are deleted after 24 hours | No | — |
+| GOV.UK bank holidays | OGL v3.0 | Yes | Yes | Yes | Yes | GOV.UK, OGL |
+| Skiddle affiliate XML feeds | Affiliate agreement | With the agreement | With the agreement | 24 hours | No | "Event listings from Skiddle" |
+| Ticketmaster Discovery API | Commercial use pending approval | **No** | Yes, with your own key | 6 hours | No | Ticketmaster |
+| Awin product feeds | Publisher agreement | With the agreement | With the agreement | 24 hours | No | Awin, affiliate link |
+| Community calendar feeds (ICS) | Supplied by the household | Yes | Yes | Yes | Yes | — |
+| OpenStreetMap address search (Nominatim) | ODbL 1.0 | Yes | Yes | 24 hours | Yes | "© OpenStreetMap contributors" |
+| OpenStreetMap map tiles | ODbL 1.0, under the tile usage policy | Yes | Yes | At least 7 days | No | "© OpenStreetMap contributors" |
+| OpenStreetMap places (public Overpass API) | ODbL 1.0 | **No** on Homewick Cloud (it would send the home's location) | Yes, once an admin switches it on | 7 days | Yes | "© OpenStreetMap contributors" |
+
+**Withdrawn:** the Skiddle Events API and reading Wowcher's website. Homewick no longer
+uses either. A Wowcher link someone shares is saved as typed.
+
+### Settings on the server (operator only)
+
+These are in `.env`, never in the database and never sent to a browser, except that server
+diagnostics shows an admin the reference you give for an agreement. Leave them unset on an
+ordinary family server. Restart after a change.
+
+| Setting | What it does |
+| --- | --- |
+| `HOMEWICK_COMMERCIAL=1` | This self-hosted server is used commercially: providers without a commercial licence stay off. Always on for Homewick Cloud. |
+| `HOMEWICK_PROVIDER_APPROVALS` | The agreements the operator holds, as `provider=reference` pairs separated by commas, e.g. `awin=AWIN-123,skiddle-affiliate=SK-9`. |
+| `HOMEWICK_PROVIDER_CONTACT` | The contact (an `https://` page or `mailto:` address) put in the User-Agent so providers can reach whoever runs the server. Default `https://homewick.app/`. |
+| `HOMEWICK_OPEN_METEO_API_KEY` | The Open-Meteo commercial subscription key. Needs `open-meteo-forecast` (and, for place search on a commercial server, `open-meteo-geocoding`) in the approvals. |
+| `HOMEWICK_AWIN_API_KEY`, `HOMEWICK_AWIN_FEED_IDS` | The Awin publisher feed key and the approved advertisers' feed ids (comma-separated numbers). |
+| `HOMEWICK_SKIDDLE_FEED_URLS` | The feed addresses issued under the Skiddle affiliate agreement (comma- or space-separated). |
+
+### Skiddle affiliate feeds and Awin offers
+
+**Nothing for a household to set up.** These need an agreement that you sign with Skiddle
+(affiliate event feeds) or Awin (product feeds from advertisers who have approved you).
+Set the feed addresses or key above together with the agreement's reference in
+`HOMEWICK_PROVIDER_APPROVALS`. Without all of them, nothing is fetched and nothing is shown.
+Once they are set, each has a switch under **Settings → Integrations → Optional sources**.
+
+- **What is sent:** nothing about the household. Homewick downloads your
+  feeds — every six hours for Skiddle, once a day for Awin — and keeps the
+  listings that suit the household's area.
+- **Links:** "Book" and "View offer" go through the affiliate link exactly as
+  Skiddle or Awin issued it, so the tracking is kept. Pictures are not copied.
+- **AI:** these listings are not given to Ember's AI or read aloud.
+
+### Requests, caching and back-off
+
+Every request names Homewick, its version and the operator contact in its User-Agent, and carries no
+household data in it. Each provider is asked no more often than its entry allows; a provider that
+answers "slow down" (HTTP 429) or fails is left alone for a while, and the last good copy is shown
+meanwhile. A Discover source may only reach its own provider's addresses.
+
+When a community calendar holds more events than Homewick takes, events are not marked as
+cancelled just because they are missing.
+
+### Hidden, not deleted
+
+When a provider stops being allowed (withdrawn, switched off, or an agreement lapses), what it
+supplied earlier is **hidden, not deleted**: listings and offers it provided stop appearing in
+Discover and stop reaching Ember, but stay in the database, and come back if the provider is allowed
+again. Anything the family made themselves — calendar entries, saved or hidden marks, offers they
+typed in or imported, notes — is never touched.
+
+### AI models and spoken briefings
+
+Content from a provider whose licence does not cover it (Skiddle, Awin, Ticketmaster, Northern Ireland
+postcode data) is never given to an AI model and is never read out in a spoken briefing. Ember can still
+mention that Discover has listings; it does not see or repeat their details.

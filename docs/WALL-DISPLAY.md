@@ -417,7 +417,7 @@ The panels are:
 | Lists | The lists you pin, such as the shopping list |
 | Photo slideshow | Family photos, one after another — favourites first |
 | Ideas | Things to do, picked for the weather and your free days |
-| What's on nearby | Shows and events near home (needs a Ticketmaster key — see [INTEGRATIONS.md](INTEGRATIONS.md)) |
+| What's on nearby | Shows and events near home (only where the server has a Ticketmaster key — see [INTEGRATIONS.md](INTEGRATIONS.md#events-near-you-ticketmaster)) |
 
 A panel only takes up room when it has something to show: with no bins set
 up, or no photos uploaded yet, that panel quietly stays away.

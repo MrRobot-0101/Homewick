@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import type { CalendarFeed, CalendarFeedInput, Category, ID } from '@homewick/shared';
 import { api, readFailed } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
-import { useCategories } from '../../../lib/hooks';
+import { useCategories, useSettings } from '../../../lib/hooks';
 import { AvatarStack, Button, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Select, TextInput, confirmDialog, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { Group, Meta, Panel, QueryError, ReadOnlyNote } from './parts';
@@ -40,6 +40,7 @@ const hostOf = (url: string): string => {
 export function CalendarFeeds() {
   const { isAdult } = useAuth();
   const qc = useQueryClient();
+  const settings = useSettings();
   const categories = useCategories();
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const [editing, setEditing] = useState<CalendarFeed | 'new' | null>(null);
@@ -98,13 +99,16 @@ export function CalendarFeeds() {
   };
 
   const feeds = q.data ?? [];
+  // False where new calendar links are not offered: links already added stay, and can be removed.
+  const canAdd = isAdult && settings?.integrationStatus?.calendarLinks !== false;
+  if (!canAdd && isAdult && q.data && !feeds.length) return null;
 
   return (
     <SettingsSection
       title="Subscribe to a calendar link"
-      description="Read-only iCal links."
+      description="Read-only."
       actions={
-        isAdult &&
+        canAdd &&
         feeds.length > 0 && (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
             Add calendar
@@ -127,7 +131,7 @@ export function CalendarFeeds() {
             title="No other calendars yet"
             body={isAdult ? undefined : 'An adult can add one.'}
             action={
-              isAdult && (
+              canAdd && (
                 <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
                   Add calendar
                 </Button>

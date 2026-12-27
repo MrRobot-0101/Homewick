@@ -289,7 +289,7 @@ export function EmberKnowsSection() {
           <li><strong>Trip and plan settings</strong> (a dog on one outing, a budget for one day) apply to that plan only and never change this page.</li>
           <li><strong>What Ember picked up</strong> is a guess from your own activity in Homewick. Doing nothing is never read as a dislike, and “too expensive” changes price, not what you like.</li>
           <li>Group plans combine only what each person going allows. Nobody sees who said no to something.</li>
-          <li>All of this stays on your Homewick server. AI providers and Homewick Cloud never receive it.</li>
+          <li>All of this stays in your Homewick. AI providers and Homewick Cloud never receive it.</li>
           <li>{t.retention}</li>
         </ul>
       </section>

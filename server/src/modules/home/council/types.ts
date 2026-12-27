@@ -90,14 +90,14 @@ export const errorKind = (err: unknown): string => (err instanceof Error ? err.n
 export function failureMessage(reason: CouncilFailureReason, councilName: string): string {
   const council = councilName || 'Your council';
   switch (reason) {
+    // What the server would need for these is for whoever runs it (docs/INTEGRATIONS.md).
     case 'not_installed':
-      return `${council} isn't one of the councils Homewick can look up by itself. It needs the extra council helper, and that isn't switched on on this server.`;
     case 'unknown_council':
-      return `The council helper on this server doesn't know about ${council} yet. Updating the helper should fix that.`;
     case 'needs_browser':
-      return `${council}'s website only works in a full web browser, and this server doesn't have the browser helper set up.`;
+    case 'restricted':
+      return `Homewick can't look up bin days for ${council} automatically. You can add them by hand.`;
     case 'browser':
-      return `${council}'s website needs the browser helper, and it couldn't be reached or didn't finish.`;
+      return `${council}'s website couldn't be read just now. Homewick will try again.`;
     case 'timeout':
       return `${council}'s website took too long to answer.`;
     case 'site':
@@ -110,8 +110,6 @@ export function failureMessage(reason: CouncilFailureReason, councilName: string
       return `${council} isn't listing any upcoming collections for this address at the moment.`;
     case 'rate_limit':
       return `${council}'s website asked Homewick to slow down. It will try again later.`;
-    case 'restricted':
-      return `Homewick Cloud limits which websites your household's server can reach, so ${council} can't be asked from here. You can still add your bin days by hand.`;
     case 'reconfirm':
       return `Homewick needs you to choose your property again for ${council}. The dates you already have are unchanged.`;
   }

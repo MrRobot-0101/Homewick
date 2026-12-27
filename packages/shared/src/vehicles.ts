@@ -551,6 +551,8 @@ export interface FuelPriceFigure {
  * a JSON file of its sites with `prices: { E10, E5, B7, SDV }` in pence). Switched on by an admin.
  */
 export interface FuelFeedStatus {
+  /** Forecourt feeds can be read from here (not on Homewick Cloud, unless they were set up before). */
+  offered?: boolean;
   enabled: boolean;
   /** The feed addresses. Only admins are sent them; everyone else gets []. */
   urls: string[];

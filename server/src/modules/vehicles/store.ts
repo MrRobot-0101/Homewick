@@ -3,6 +3,7 @@
  * worked out from them (key-date status, finance schedule, mileage, running costs, battery status,
  * tonight's charging plan). Routes, jobs and the registry providers all go through here.
  */
+import { hostReaches } from '../../core/reach.js';
 import type { FastifyInstance } from 'fastify';
 import { entitled } from '../../core/licensing/index.js';
 import type {
@@ -598,7 +599,7 @@ export function createStore(app: FastifyInstance) {
       peakEnd: s.peakEnd,
       peakRate: s.peakRate,
       // Live half-hourly prices are EV charging (Plus): on Free the standard rate stands.
-      agile: s.mode === 'agile' && cache.region === s.agileRegion && entitled(app, 'vehicles.evCharging') ? cache.rates : [],
+      agile: s.mode === 'agile' && cache.region === s.agileRegion && livePrices() && entitled(app, 'vehicles.evCharging') ? cache.rates : [],
     };
   }
 
@@ -621,18 +622,21 @@ export function createStore(app: FastifyInstance) {
     return { pence, source: isDefault ? 'default' : 'manual', updatedAt };
   }
 
+  const livePrices = (): boolean => hostReaches(app.config, 'energy-prices');
+
   function fuelFeedView(isAdmin: boolean): FuelFeedStatus {
     const feed = fuelFeedConfig();
     const cache = fuelCache();
     const nextTryAt = cache.failures > 0 && cache.attemptedAt ? new Date(Date.parse(cache.attemptedAt) + feedRetryAfter(cache.failures)).toISOString() : null;
     return {
+      offered: !app.config.cloud || feed.urls.length > 0,
       enabled: feed.enabled,
       urls: isAdmin ? feed.urls : [],
       radiusMiles: feed.radiusMiles,
       fetchedAt: cache.fetchedAt,
       attemptedAt: cache.attemptedAt,
-      problem: feed.enabled ? cache.problem : null,
-      nextTryAt: feed.enabled ? nextTryAt : null,
+      problem: isAdmin && feed.enabled && !app.config.cloud ? cache.problem : null,
+      nextTryAt: isAdmin && feed.enabled && !app.config.cloud ? nextTryAt : null,
       // Never run against the live feeds yet.
       verified: false,
       averages: cache.averages,
@@ -644,7 +648,7 @@ export function createStore(app: FastifyInstance) {
     const cache = agileCache();
     const household = householdRate();
     const effective = standardRateOf(s, household);
-    const mine = cache.region === s.agileRegion ? cache : EMPTY_AGILE;
+    const mine = cache.region === s.agileRegion && livePrices() ? cache : EMPTY_AGILE;
     const lastRate = mine.rates[mine.rates.length - 1];
     const ready = s.mode === 'standard' ? effective !== null : s.mode === 'overnight' ? effective !== null && s.offPeakRate !== null : isAgileRegion(s.agileRegion) && (mine.rates.length > 0 || effective !== null);
     return {
@@ -659,7 +663,7 @@ export function createStore(app: FastifyInstance) {
         product: mine.product,
         fetchedAt: mine.fetchedAt,
         knownUntil: lastRate ? new Date(lastRate.to).toISOString() : null,
-        problem: s.mode === 'agile' ? cache.problem : null,
+        problem: s.mode !== 'agile' ? null : livePrices() ? cache.problem : 'Half-hourly prices aren’t available on this Homewick yet. Type your own prices in instead.',
       },
       ready,
     };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IntegrationHealth } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../test/helpers.js';
+import { cloudHousehold, createTestApp, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { scrubSecrets } from './health.js';
 
@@ -19,8 +19,8 @@ describe('integration health', () => {
     const health = t.app.services.health!;
     health.report('homeassistant', { status: 'ok', message: 'Connected', verified: false });
     let list = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body;
-    // Not set up in settings → shown as off even though it reported.
-    expect(find(list, 'homeassistant')?.status).toBe('off');
+    // Not set up → not listed, even though it reported.
+    expect(find(list, 'homeassistant')).toBeUndefined();
 
     t.app.settings.patch({ integrations: { homeAssistantUrl: 'http://ha.local:8123' } } as never);
     list = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body;
@@ -48,23 +48,48 @@ describe('integration health', () => {
     expect(back.detail.lastProblem).toBe("Home Assistant didn't answer");
   });
 
-  it('lists configured-but-silent integrations as unknown and unconfigured ones as off', async () => {
+  it('lists configured-but-silent integrations as unknown, and unconfigured ones not at all', async () => {
     const list = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body;
     // The test household has a location, so weather is expected.
     expect(find(list, 'weather')?.status).toBe('unknown');
-    expect(find(list, 'anthropic')?.status).toBe('off');
-    expect(find(list, 'gcal')?.status).toBe('off');
-    t.app.settings.patch({ integrations: { googleClientId: 'client-id-123.apps.googleusercontent.com' } } as never);
+    for (const name of ['anthropic', 'gcal', 'dvla', 'homeassistant', 'push', 'council-bins', 'pangolin']) expect(find(list, name), name).toBeUndefined();
+    t.app.settings.patch({ integrations: { googleClientId: 'client-id-123.apps.googleusercontent.com', googleClientSecret: 'secret-123' } } as never);
     const after = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body;
     expect(find(after, 'gcal')?.status).toBe('unknown');
   });
 
-  it('shows an integration of a switched-off area as off', async () => {
+  it('leaves out an integration of a switched-off area', async () => {
     t.app.settings.patch({ integrations: { dvlaApiKey: 'dvla-key-abcdef' } } as never);
     t.app.services.health!.report('dvla', { status: 'ok' });
     expect(find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'dvla')?.status).toBe('ok');
     t.app.settings.patch({ disabledModules: ['vehicles'] });
-    expect(find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'dvla')?.status).toBe('off');
+    expect(find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'dvla')).toBeUndefined();
+  });
+
+  it('never lists what is withdrawn, removed or not in use, whatever the table still says about it', async () => {
+    const at = '2026-10-01T06:00:00.000Z';
+    const add = t.app.db.prepare("INSERT INTO integration_health (name, label, status, message, last_error_at, last_error_message, last_report_at) VALUES (?, ?, 'error', 'HTTP 503', ?, 'HTTP 503', ?)");
+    const old = ['discover-skiddle', 'discover-wowcher', 'discover-price-a-zoo', 'discover-a-theatre', 'discover-icsfeeds', 'discover-skiddle-feed', 'discover-osm-places', 'regional-catalogue', 'recipe-import', 'discover-link-import', 'deal-feeds', 'ticketmaster', 'constructor'];
+    for (const name of old) add.run(name, name, at, at);
+    const names = (await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body.map((h) => h.name);
+    for (const name of old) expect(names).not.toContain(name);
+    // The record itself is kept.
+    expect((t.app.db.prepare('SELECT COUNT(*) AS n FROM integration_health').get() as { n: number }).n).toBeGreaterThanOrEqual(old.length);
+  });
+
+  it('is only there where whoever runs the server switched diagnostics on, and never on Homewick Cloud', async () => {
+    for (const config of [{ diagnostics: false }, cloudHousehold({ diagnostics: true }), { diagnostics: true, demo: true }]) {
+      const other = await createTestApp({ config, ...(config.demo || 'cloud' in config ? { edition: 'free' as const } : {}) });
+      try {
+        for (const url of ['/api/admin/integrations', '/api/admin/providers', '/api/discover/admin/sources']) {
+          const res = await other.api('GET', url);
+          expect([403, 404], `${JSON.stringify(config)} ${url}`).toContain(res.status);
+          expect(JSON.stringify(res.body)).not.toMatch(/HOMEWICK_|licen[cs]ed|Overpass/);
+        }
+      } finally {
+        await other.close();
+      }
+    }
   });
 
   it('never stores or returns credentials', async () => {
@@ -123,15 +148,15 @@ describe('integration health', () => {
   });
 
   it('counts Ember as set up when the provider keeps its own Anthropic key, and shows what went wrong', async () => {
-    const anthropic = async () => find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'anthropic')!;
+    const anthropic = async () => find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'anthropic');
     t.app.db
       .prepare("INSERT INTO ember_providers (id, kind, label, location, base_url, api_key, created_at, updated_at) VALUES ('own','anthropic','Anthropic','cloud','','sk-ant-api03-ownkey','2026-01-01','2026-01-01')")
       .run();
-    expect((await anthropic()).status).toBe('unknown');
+    expect((await anthropic())?.status).toBe('unknown');
     t.app.services.health!.report('anthropic', { status: 'error', ok: false, message: 'The Anthropic API key was turned down. Check it in Settings → Ember AI.' });
     expect(await anthropic()).toMatchObject({ status: 'error', message: expect.stringContaining('turned down') });
     t.app.db.prepare("UPDATE ember_providers SET enabled = 0 WHERE id = 'own'").run();
-    expect((await anthropic()).status).toBe('off');
+    expect(await anthropic()).toBeUndefined();
   });
 
   it('scrubs keys stored by Ember, Home Assistant, Google and Discover sources', async () => {
@@ -216,9 +241,8 @@ describe('integration health', () => {
     expect(await seen('a5.example.net')).toContain('a5.example.net');
   });
 
-  it('pangolin is listed as off when PUBLIC_URL is not set', async () => {
-    const p = find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'pangolin')!;
-    expect(p.status).toBe('off');
+  it('remote access is not listed when PUBLIC_URL is not set', async () => {
+    expect(find((await t.api<IntegrationHealth[]>('GET', '/api/admin/integrations')).body, 'pangolin')).toBeUndefined();
   });
 });
 

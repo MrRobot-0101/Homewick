@@ -1,4 +1,5 @@
 /** HTTP routes for the vehicles module. Adults only, enforced here (not just in the app). */
+import { hostReaches } from '../../core/reach.js';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
@@ -256,7 +257,6 @@ const fuelFields = {
 const fuelCreate = z.object(fuelFields).partial().extend({ cost: fuelFields.cost });
 const fuelPatch = z.object(fuelFields).partial();
 
-const keyBody = z.object({ apiKey: z.string().trim().min(8, 'that looks too short to be a DVLA key').max(200) });
 const lookupBody = z.object({ registration: z.string().trim().min(1).max(12) });
 
 const isAdult = (req: FastifyRequest): boolean => req.auth?.role === 'admin' || req.auth?.role === 'adult';
@@ -512,6 +512,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const next = { ...before, ...patch };
     // Typing a price of your own (without saying otherwise) means "use this one", as it always has.
     if (patch.rateSource === undefined && patch.standardRate !== undefined) next.rateSource = patch.standardRate === null ? 'household' : 'own';
+    if (next.mode === 'agile' && before.mode !== 'agile' && !hostReaches(app.config, 'energy-prices')) throw badRequest('Half-hourly prices aren’t available on this Homewick yet. Type your own prices in instead.');
     if (next.mode === 'agile' && !isAgileRegion(next.agileRegion)) throw badRequest('agileRegion: pick your region so Homewick can fetch the right prices');
     if (next.mode === 'overnight' && next.offPeakStart === next.offPeakEnd) throw badRequest('offPeakEnd: the cheaper window needs a start and an end that differ');
     if (next.mode === 'overnight' && next.peakRate !== null && next.peakStart === next.peakEnd) throw badRequest('peakEnd: the peak needs a start and an end that differ');
@@ -547,11 +548,13 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
 
   /* ───────────────────────────── Forecourt fuel prices ───────────────────────────── */
 
+  const NO_FEEDS_ON_CLOUD = 'Homewick Cloud can’t read forecourt prices. Type your own petrol and diesel prices in instead.';
   app.put('/api/vehicles/charging/fuel-feed', ADMIN, async (req): Promise<ChargingSetup> => {
     const input = parse(fuelFeedBody, req.body);
     const before = store.fuelFeedConfig();
     const urls = input.urls === undefined ? before.urls : [...new Set(input.urls.filter(Boolean))];
-    if (input.enabled && urls.length === 0) throw badRequest(`urls: add at least one price feed (for example ${SUGGESTED_FEEDS[0]})`);
+    if (app.config.cloud && ((input.enabled && !before.enabled) || urls.some((u) => !before.urls.includes(u)))) throw badRequest(NO_FEEDS_ON_CLOUD);
+    if (input.enabled && urls.length === 0) throw badRequest('Add at least one price feed address first.');
     store.saveFuelFeedConfig({ enabled: input.enabled, urls, radiusMiles: input.radiusMiles ?? before.radiusMiles });
     // A different list of feeds starts again: no backing off from the old one's failures.
     if (urls.join('\n') !== before.urls.join('\n')) store.saveFuelCache({ ...store.fuelCache(), failures: 0, problem: null });
@@ -569,6 +572,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
   });
 
   app.post('/api/vehicles/charging/fuel-feed/refresh', ADMIN, async (): Promise<ChargingSetup> => {
+    if (app.config.cloud) throw badRequest(NO_FEEDS_ON_CLOUD);
     await jobs.refreshFuelPrices(true);
     return store.setupView(true);
   });
@@ -583,29 +587,11 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
   const dvlaKey = (): string => app.settings.get().integrations.dvlaApiKey ?? '';
   const dvlaStatus = (): DvlaStatus => ({ configured: Boolean(dvlaKey()) });
 
+  // The key is the server's (DVLA_API_KEY). One saved here by an earlier version still works, and can be removed.
   app.get('/api/vehicles/dvla/status', ADULT, async (): Promise<DvlaStatus> => dvlaStatus());
-
-  const dvlaHealth = (status: 'unknown' | 'off', message: string) => {
-    try {
-      app.services.health?.report('dvla', { label: 'DVLA vehicle look-up', status, message, verified: false });
-    } catch (err) {
-      app.log.error({ err }, 'vehicles: could not report DVLA health');
-    }
-  };
-
-  app.put('/api/vehicles/dvla/key', ADMIN, async (req): Promise<DvlaStatus> => {
-    const { apiKey } = parse(keyBody, req.body);
-    app.settings.patch({ integrations: { dvlaApiKey: apiKey } });
-    dvlaHealth('unknown', 'A key has been saved. It is checked the first time a vehicle is looked up.');
-    platform.record(req, 'updated', 'vehicles.dvla', null, 'Set up the DVLA look-up', { url: '/vehicles' });
-    app.bus.publish('settings');
-    changed();
-    return dvlaStatus();
-  });
 
   app.delete('/api/vehicles/dvla/key', ADMIN, async (req): Promise<DvlaStatus> => {
     app.settings.patch({ integrations: { dvlaApiKey: '' } });
-    dvlaHealth('off', 'No DVLA key. Tax and MOT dates are typed in by hand.');
     platform.record(req, 'updated', 'vehicles.dvla', null, 'Removed the DVLA key', { url: '/vehicles' });
     app.bus.publish('settings');
     changed();

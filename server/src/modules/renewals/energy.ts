@@ -6,8 +6,9 @@
  * It is a sanity check, not a market comparison: Homewick never sees the whole
  * market and says so in every message it writes.
  */
+import { hostReaches } from '../../core/reach.js';
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   EnergyCapFigure,
   EnergyComparison,
@@ -735,7 +736,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       staleMessage: !chosen
         ? 'Homewick has no price-cap figures. An admin can type the current ones in from Ofgem’s website.'
         : stale
-          ? `Homewick’s newest price-cap figures are for ${chosen.row.label}, which ended on ${longDate(chosen.row.periodTo)}. Check the current cap on Ofgem’s website; an admin can type the new figures in or set up a price-cap file.`
+          ? `Homewick’s newest price-cap figures are for ${chosen.row.label}, which ended on ${longDate(chosen.row.periodTo)}. Check the current cap on Ofgem’s website; an admin can type the new figures in.`
           : null,
       region,
       regionName: capRegionName(region),
@@ -961,7 +962,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
   }
 
   async function refreshSupplier(maxAgeMs: number): Promise<boolean> {
-    if (!inGreatBritain()) return false;
+    if (!inGreatBritain() || !hostReaches(app.config, 'energy-prices')) return false;
     const cached = kv.get<StoredSupplier>(KEY_SUPPLIER);
     const nowMs = state.now().getTime();
     if (cached && nowMs - new Date(cached.updatedAt).getTime() < maxAgeMs) return false;
@@ -1068,7 +1069,17 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
 
   /* Price-cap reference data. */
 
-  app.get('/api/energy/price-cap', { config: { adult: true } }, async (): Promise<EnergyPriceCapOverview> => priceCap());
+  const NO_FILE_ON_CLOUD = 'Homewick Cloud can’t read a price file. Figures can be typed in.';
+  /** Where the figures come from, and how that is going, is for an admin; and on Homewick Cloud, only one who set it up before. */
+  const shownTo = (req: FastifyRequest): EnergyPriceCapOverview => {
+    const cap = priceCap();
+    const offered = req.auth?.role === 'admin' && (!app.config.cloud || !!cap.feed.url);
+    // On Homewick Cloud a saved address can only be switched off or removed.
+    if (offered && app.config.cloud) return { ...cap, feed: { ...cap.feed, lastAttemptAt: null, lastError: null, offered } };
+    return offered ? { ...cap, feed: { ...cap.feed, offered } } : { ...cap, feed: { url: '', enabled: false, ...CAP_FEED_EMPTY, offered } };
+  };
+
+  app.get('/api/energy/price-cap', { config: { adult: true } }, async (req): Promise<EnergyPriceCapOverview> => shownTo(req));
 
   // Region and payment type are the household's own choice (any grown-up); the file address is admin-only.
   app.put('/api/energy/price-cap/settings', { config: { adult: true } }, async (req): Promise<EnergyPriceCapOverview> => {
@@ -1076,6 +1087,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     if ((input.feedUrl !== undefined || input.feedEnabled !== undefined) && req.auth?.role !== 'admin') {
       throw forbidden('Only an admin can change where Homewick gets the price cap from');
     }
+    if (app.config.cloud && ((input.feedUrl && input.feedUrl !== capSettings().feedUrl) || (input.feedEnabled && !capSettings().feedEnabled))) throw badRequest(NO_FILE_ON_CLOUD);
     const next: CapSettings = { ...capSettings() };
     if (input.feedUrl !== undefined) next.feedUrl = input.feedUrl;
     if (input.feedEnabled !== undefined) next.feedEnabled = input.feedEnabled;
@@ -1093,13 +1105,14 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       app.services.health?.report('energy-reference', { label: 'Energy price cap figures', status: 'off', ok: true, verified: false, message: `Automatic price-cap updates are off; Homewick ${uses}` });
     }
     renewalsChanged(app);
-    return priceCap();
+    return shownTo(req);
   });
 
-  app.post('/api/energy/price-cap/fetch', { config: { admin: true } }, async (): Promise<EnergyPriceCapOverview> => {
+  app.post('/api/energy/price-cap/fetch', { config: { admin: true } }, async (req): Promise<EnergyPriceCapOverview> => {
+    if (app.config.cloud) throw badRequest(NO_FILE_ON_CLOUD);
     if (!capSettings().feedUrl) throw badRequest('Enter the price-cap file’s web address first');
     await fetchPriceCap();
-    return priceCap();
+    return shownTo(req);
   });
 
   app.put('/api/energy/price-cap/override', { config: { admin: true } }, async (req): Promise<EnergyPriceCapOverview> => {
@@ -1139,7 +1152,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       CAP_FIGURES.filter((f) => (before ? before[f] : null) !== after[f]).map((f) => ({ at, by, source: 'manual' as const, rateId: id, label, field: f, from: before ? before[f] : null, to: after[f] })),
     );
     renewalsChanged(app);
-    return priceCap();
+    return shownTo(req);
   });
 
   app.delete('/api/energy/price-cap/override', { config: { admin: true } }, async (req): Promise<EnergyPriceCapOverview> => {
@@ -1150,7 +1163,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     const id = capRowId(q.periodFrom, q.region ?? PRICE_CAP_REGION_GB, q.paymentType ?? 'direct-debit');
     const stored = capStored();
     const prev = stored[id];
-    if (!prev?.manual || !Object.keys(prev.manual).length) return priceCap();
+    if (!prev?.manual || !Object.keys(prev.manual).length) return shownTo(req);
     const before = mergeCapRows(stored, today()).find((r) => r.id === id) ?? null;
     const at = state.now().toISOString();
     const seed = builtInCapRows();
@@ -1172,7 +1185,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
       })),
     );
     renewalsChanged(app);
-    return priceCap();
+    return shownTo(req);
   });
 
   return { tariff, comparison, priceCap, fetchPriceCap, refreshSupplier };

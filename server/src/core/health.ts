@@ -1,6 +1,6 @@
 /**
- * Integration health: how each outside service Homewick talks to is doing, for the admin's
- * Settings → Integrations page.
+ * Integration health: how each outside service Homewick talks to is doing. It is a record for whoever runs the server;
+ * what a household is told comes from it, in plain words, through modules/integrations.
  *
  * Areas call `app.services.health?.report(name, { status, ok, message, verified, detail })` on every
  * success and failure. Core keeps the last state per integration in `integration_health` (status,
@@ -8,14 +8,17 @@
  * scrubbed of anything that looks like a key, token or password, and of the household's own secret
  * values, before they are written.
  *
- * `GET /api/admin/integrations` (admins) lists every integration that has reported, plus the ones that
- * are set up but have not been heard from yet (`unknown`) and the ones that are not set up (`off`).
+ * `list()` gives the services in use here (IN_USE): what they last reported, or `unknown` when set up but not heard
+ * from yet. Anything not in use is left out, whatever the table still holds about it.
+ * `GET /api/admin/integrations` answers the same, only where server diagnostics are switched on.
  *
  * Remote access (Pangolin or any reverse proxy): Homewick cannot test the tunnel. It reports only what it
  * can see — whether requests arrive with a forwarded https host matching PUBLIC_URL, and when one last did.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { IntegrationHealth, IntegrationStatus } from '@homewick/shared';
+import type { IntegrationHealth, IntegrationStatus, ProviderId } from '@homewick/shared';
+import { diagnosticsRoute } from './diagnostics.js';
+import { entitled } from './licensing/index.js';
 import type { Migration, PlatformServices } from './types.js';
 import { nowIso } from './util.js';
 
@@ -44,9 +47,9 @@ const STATUSES: readonly IntegrationStatus[] = ['ok', 'warning', 'error', 'off',
 
 /** Friendly names for the integrations Homewick knows about. Anything else shows the label it reported. */
 export const INTEGRATION_LABELS: Record<string, string> = {
-  weather: 'Weather (Open-Meteo)',
-  geocode: 'Place search (Open-Meteo and postcodes.io)',
-  places: 'Place search (OpenStreetMap)',
+  weather: 'Weather',
+  geocode: 'Town and postcode search',
+  places: 'Address search (OpenStreetMap)',
   'map-tiles': 'Map tiles',
   'bank-holidays': 'Bank holidays (GOV.UK)',
   'council-bins': 'Bin days from the council',
@@ -57,10 +60,9 @@ export const INTEGRATION_LABELS: Record<string, string> = {
   dvla: 'DVLA vehicle look-up',
   'fuel-prices': 'Fuel prices',
   'energy-reference': 'Energy price reference data',
-  octopus: 'Octopus Energy',
   ticketmaster: 'Nearby events (Ticketmaster)',
   'deal-feeds': 'Deal feeds',
-  pangolin: 'Remote access (Pangolin)',
+  pangolin: 'Remote access',
 };
 
 const SECRET_KEY = /(pass(word)?|secret|token|api[-_]?key|apikey|^key$|_key$|-key$|^pin(code|hash)?$|[_-]pin$|^pin[_-]|auth|cookie|session|credential|bearer)/i;
@@ -124,14 +126,6 @@ interface Row {
   detail: string;
 }
 
-interface Expected {
-  name: string;
-  /** True when the household has set this integration up (so silence means "unknown", not "off"). */
-  configured(app: FastifyInstance): boolean;
-  /** Only listed while it applies at all (e.g. an area that is switched on). */
-  module?: string;
-}
-
 const tableHas = (app: FastifyInstance, table: string, where = '1'): boolean => {
   try {
     const t = app.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
@@ -142,29 +136,44 @@ const tableHas = (app: FastifyInstance, table: string, where = '1'): boolean => 
   }
 };
 
-/** Integrations listed even before they report, with how to tell whether they are set up. */
-const EXPECTED: Expected[] = [
-  { name: 'weather', configured: (app) => app.settings.get().latitude != null && app.settings.get().longitude != null },
-  { name: 'bank-holidays', configured: () => true },
-  { name: 'council-bins', configured: (app) => tableHas(app, 'home_council') },
-  // A provider added in Settings → Ember AI keeps its own key (ember_providers); the settings field is then blank.
-  {
-    name: 'anthropic',
-    configured: (app) => !!app.settings.get().integrations.anthropicApiKey || tableHas(app, 'ember_providers', "kind = 'anthropic' AND enabled = 1 AND api_key != ''"),
-  },
-  { name: 'push', configured: (app) => tableHas(app, 'push_subscriptions') },
-  // Smart home keeps its own address and token (smarthome_kv); the old settings field is usually blank.
-  {
-    name: 'homeassistant',
-    module: 'smarthome',
-    configured: (app) => !!app.settings.get().integrations.homeAssistantUrl || tableHas(app, 'smarthome_kv', "key = 'token' AND value NOT IN ('\"\"', '')"),
-  },
-  { name: 'gcal', configured: (app) => !!app.settings.get().integrations.googleClientId },
-  { name: 'dvla', module: 'vehicles', configured: (app) => !!app.settings.get().integrations.dvlaApiKey },
-  { name: 'pangolin', configured: (app) => !!app.config.publicUrl },
-];
+const homeSet = (app: FastifyInstance) => app.settings.get().latitude != null && app.settings.get().longitude != null;
+const active = (app: FastifyInstance, ...ids: ProviderId[]) => ids.some((id) => app.providers.permits(id));
 
-const NOT_SET_UP = 'Not set up';
+/**
+ * When each service is in use here: switched on, set up, and part of an area this household has on. Only these are
+ * ever listed. The table keeps the last thing every service reported, for good, so a row on its own means nothing: it
+ * may be about something since removed, switched off or withdrawn. Areas add their own with `applies()`.
+ * `silent`: listed as "not heard from yet" before its first report.
+ */
+const IN_USE: Record<string, { module?: string; silent?: boolean; when(app: FastifyInstance): boolean }> = {
+  weather: { silent: true, when: (app) => homeSet(app) && active(app, 'met-norway', 'open-meteo-forecast') },
+  geocode: { when: (app) => active(app, 'open-meteo-geocoding', 'postcodes-io', 'postcodes-io-places') },
+  places: { when: (app) => active(app, 'osm-nominatim') },
+  'map-tiles': { when: (app) => active(app, 'osm-tiles') || !!process.env.HOMEWICK_MAP_TILE_URL },
+  'bank-holidays': { silent: true, when: (app) => app.settings.get().country === 'GB' && active(app, 'gov-uk-bank-holidays') },
+  'council-bins': { silent: true, when: (app) => tableHas(app, 'home_council') && entitled(app, 'bins.councilIntegration') },
+  // A provider added in Settings → Ember AI keeps its own key (ember_providers). On Homewick Cloud Ember is not the household's to set up.
+  anthropic: {
+    silent: true,
+    when: (app) => !app.config.cloud && (!!app.settings.get().integrations.anthropicApiKey || tableHas(app, 'ember_providers', "kind = 'anthropic' AND enabled = 1 AND api_key != ''")),
+  },
+  push: { silent: true, when: (app) => tableHas(app, 'push_subscriptions') },
+  // Smart home keeps its own address and token (smarthome_kv); the old settings field is usually blank.
+  homeassistant: {
+    module: 'smarthome',
+    silent: true,
+    when: (app) => !!app.settings.get().integrations.homeAssistantUrl || tableHas(app, 'smarthome_kv', "key = 'token' AND value NOT IN ('\"\"', '')"),
+  },
+  gcal: { silent: true, when: (app) => ((!!app.settings.get().integrations.googleClientId && !!app.settings.get().integrations.googleClientSecret) || tableHas(app, 'gcal_accounts')) && entitled(app, 'calendar.googleSync') },
+  dvla: { module: 'vehicles', silent: true, when: (app) => !!app.settings.get().integrations.dvlaApiKey },
+  'fuel-prices': { module: 'vehicles', when: () => true },
+  'octopus-agile': { module: 'vehicles', when: () => true },
+  'energy-reference': { module: 'renewals', when: () => true },
+  ticketmaster: { module: 'discover', when: (app) => active(app, 'ticketmaster') },
+  'deal-feeds': { module: 'discover', when: (app) => app.settings.get().integrations.dealFeeds.length > 0 },
+  pangolin: { silent: true, when: (app) => !app.config.cloud && !!app.config.publicUrl },
+};
+
 const SILENT = "Set up, but Homewick hasn't heard from it yet";
 
 /** Hosts a forwarded request may legitimately name for PUBLIC_URL (lower-case, no port for 443). */
@@ -212,7 +221,7 @@ export function registerHealth(app: FastifyInstance): HealthService {
       const i = app.settings.get().integrations;
       const c = app.config;
       out.push(i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken);
-      out.push(c.anthropicApiKey, c.ticketmasterApiKey, c.aiGateway?.token, c.providers?.openMeteoApiKey, c.providers?.awinApiKey, ...(c.providers?.skiddleFeedUrls ?? []));
+      out.push(c.anthropicApiKey, c.ticketmasterApiKey, c.googleClientSecret, c.googleClientId, c.dvlaApiKey, c.aiGateway?.token, c.providers?.openMeteoApiKey, c.providers?.awinApiKey, ...(c.providers?.skiddleFeedUrls ?? []));
     } catch {
       /* settings not ready yet */
     }
@@ -301,28 +310,29 @@ export function registerHealth(app: FastifyInstance): HealthService {
     };
   }
 
+  const vouched = new Map<string, () => boolean>();
+  function applies(name: string, inUse: () => boolean): void {
+    vouched.set(name, inUse);
+  }
+
+  function inUse(name: string): boolean {
+    try {
+      const known = Object.hasOwn(IN_USE, name) ? IN_USE[name]! : null;
+      if (known) return (!known.module || app.moduleEnabled(known.module)) && known.when(app);
+      return vouched.get(name)?.() ?? false;
+    } catch {
+      return false;
+    }
+  }
+
   function list(): IntegrationHealth[] {
     const rows = new Map((selectAll.all() as Row[]).map((r) => [r.name, fromRow(r)]));
     const out: IntegrationHealth[] = [];
-    for (const e of EXPECTED) {
-      if (e.module && !app.moduleEnabled(e.module)) {
-        const h = rows.get(e.name);
-        if (h) out.push({ ...h, status: 'off', message: 'This area of Homewick is switched off' });
-        rows.delete(e.name);
-        continue;
-      }
-      const configured = e.configured(app);
-      const h = rows.get(e.name);
-      rows.delete(e.name);
-      if (!configured) {
-        out.push({ ...(h ?? blank(e.name)), status: 'off', message: NOT_SET_UP });
-      } else if (h) {
-        out.push(h);
-      } else {
-        out.push({ ...blank(e.name), status: 'unknown', message: SILENT });
-      }
+    for (const h of rows.values()) if (h.status !== 'off' && inUse(h.name)) out.push(h);
+    for (const [name, k] of Object.entries(IN_USE)) {
+      const said = rows.get(name);
+      if (k.silent && (!said || said.status === 'off') && inUse(name)) out.push({ ...blank(name), message: SILENT });
     }
-    for (const h of rows.values()) out.push(h);
     const rank: Record<IntegrationStatus, number> = { error: 0, warning: 1, unknown: 2, ok: 3, off: 4 };
     return out.sort((a, b) => rank[a.status] - rank[b.status] || a.label.localeCompare(b.label));
   }
@@ -394,9 +404,10 @@ export function registerHealth(app: FastifyInstance): HealthService {
     }
   });
 
-  app.get('/api/admin/integrations', { config: { admin: true } }, async (): Promise<IntegrationHealth[]> => list());
+  // Everything above, as recorded: for whoever runs the server, when they have switched it on (core/diagnostics.ts).
+  app.get('/api/admin/integrations', diagnosticsRoute(app), async (): Promise<IntegrationHealth[]> => list());
 
-  const service: HealthService = { report, list, get };
+  const service: HealthService = { report, list, get, applies };
   app.services.health = service;
   return service;
 }

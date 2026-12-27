@@ -306,11 +306,11 @@ export function ImportSheet({ open, onClose, defaults }: { open: boolean; onClos
                   : 'Some sites can’t be read. Type in the details instead.'}
               </p>
               <Field label="Link">
-                <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.wowcher.co.uk/deal/…" required />
+                <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" required />
               </Field>
               <div className="ofr-form__actions">
                 <Button type="submit" variant="primary" loading={actions.readLink.isPending} disabled={url.trim().length < 8}>
-                  Read link
+                  Use this link
                 </Button>
               </div>
             </form>

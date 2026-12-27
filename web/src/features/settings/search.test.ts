@@ -8,7 +8,7 @@ import { searchable, searchSettings, wordsOf, type Searcher } from './search';
 import { AREA_WORDS, NOTIFICATION_WORDS, SEARCH_INDEX } from './searchIndex';
 import { canOpen, SECTIONS } from './sections';
 
-const admin: Searcher = { isAdmin: true, isAdult: true, cloud: false, ember: true, enabled: () => true, entitled: () => true };
+const admin: Searcher = { isAdmin: true, isAdult: true, cloud: false, ember: true, enabled: () => true, offered: () => true, entitled: () => true };
 const adult: Searcher = { ...admin, isAdmin: false };
 const child: Searcher = { ...adult, isAdult: false };
 
@@ -146,11 +146,21 @@ describe('only what a person may use', () => {
     expect(all(off)).toEqual(expect.arrayContaining(['ember', 'ember-admin:Ember for this household']));
   });
 
+  it('finds a connection or a source only while the server offers it, and says nothing about the rest', () => {
+    const nothing = { ...admin, offered: () => false };
+    const words = ['google calendar', 'home assistant', 'community calendars', 'deal feeds', 'ticketmaster', 'places near you', 'saved keys', 'api key'];
+    for (const w of words) expect(names(w, nothing).filter((n) => /^(Integrations|Calendars): (?!Show|Import)/.test(n)), w).toEqual([]);
+    expect(names('ticketmaster', { ...admin, offered: (o: string) => o === 'ticketmaster' })).toEqual(['Integrations: Ticketmaster']);
+    expect(names('gmail', { ...admin, offered: (o: string) => o === 'google-calendar' })).toEqual(['Calendars: Google Calendar']);
+    // Nothing in the index is about providers, licences or developer accounts.
+    for (const w of ['data providers', 'oauth', 'client secret', 'skiddle', 'awin', 'pangolin']) expect(names(w).filter((n) => /^(Integrations|Calendars)/.test(n)), w).toEqual([]);
+  });
+
   it('keeps apart Homewick Cloud and a server at home, and offers neither until it knows which', () => {
     const cloud = { ...admin, cloud: true };
     const unknown = { ...admin, cloud: undefined };
-    expect(all(admin)).toEqual(expect.arrayContaining(['integrations:Ticketmaster', 'licence:Add a licence', 'backups:Back up every night']));
-    for (const key of ['integrations:Ticketmaster', 'licence:Add a licence', 'backups:Back up every night', 'about:Tell admins about new versions']) {
+    expect(all(admin)).toEqual(expect.arrayContaining(['licence:Add a licence', 'backups:Back up every night']));
+    for (const key of ['licence:Add a licence', 'backups:Back up every night', 'about:Tell admins about new versions']) {
       expect(all(cloud)).not.toContain(key);
       expect(all(unknown)).not.toContain(key);
     }

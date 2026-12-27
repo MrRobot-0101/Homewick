@@ -1,38 +1,34 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MapPinOff, RefreshCw } from 'lucide-react';
+import { MapPinOff } from 'lucide-react';
 import type { CatalogueEventsStatus } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
-import { Button, toastError } from '../../../ui';
 import { PROVIDER_CREDITS } from '../ProviderCredits';
 
 const KEY = ['discover', 'catalogue'] as const;
 
-/** Homewick Cloud's regional catalogue as Discover's Events list sees it (inactive on self-hosted servers). */
+/** Homewick Cloud's local listings as Discover's Events list sees it (inactive on self-hosted servers). */
 export function useCatalogueStatus(enabled = true) {
   return useQuery({ queryKey: KEY, queryFn: () => api.get<CatalogueEventsStatus>('/api/discover/catalogue'), enabled, retry: false, staleTime: 60_000 });
 }
 
 /**
- * Above the Events list on Homewick Cloud: asks the catalogue for any areas that are due when the list opens (an
- * admin can ask for everything now), says plainly when the household has no home position to look near, and carries
- * the credit a provider's terms require where its listings appear. Renders nothing elsewhere.
+ * Above the Events list on Homewick Cloud: asks for any areas that are due when the list opens, says plainly when the
+ * household has no home position to look near, and carries the credit a provider's terms require where its listings
+ * appear. Renders nothing elsewhere.
  */
-export function CatalogueNote({ sessions = false }: { /** Classes and sessions are listed, which are counted apart. */ sessions?: boolean }) {
-  const { role, isAdmin } = useAuth();
+export function CatalogueNote() {
+  const { role } = useAuth();
   const member = role !== null && role !== 'display';
   const qc = useQueryClient();
   const status = useCatalogueStatus(member);
   const refresh = useMutation({
-    mutationFn: (force: boolean) => api.post<CatalogueEventsStatus>('/api/discover/catalogue/refresh', { force }),
+    mutationFn: () => api.post<CatalogueEventsStatus>('/api/discover/catalogue/refresh', {}),
     onSuccess: (s) => {
       qc.setQueryData(KEY, s);
       void qc.invalidateQueries({ queryKey: ['discover', 'local'] });
-    },
-    onError: (err, force) => {
-      if (force) toastError(err);
     },
   });
   const asked = useRef(false);
@@ -40,7 +36,7 @@ export function CatalogueNote({ sessions = false }: { /** Classes and sessions a
   useEffect(() => {
     if (!s?.active || !s.hasHome || asked.current) return;
     asked.current = true;
-    refresh.mutate(false);
+    refresh.mutate();
   }, [s?.active, s?.hasHome, refresh]);
 
   if (!s || !s.active) return null;
@@ -55,34 +51,21 @@ export function CatalogueNote({ sessions = false }: { /** Classes and sessions a
       </div>
     );
   }
-  if (!s.events && !isAdmin) return null;
-  const none = sessions ? 'Includes classes and sessions from Homewick Cloud.' : 'No local listings from Homewick Cloud for your area yet.';
   const credits = s.credits.filter((c) => PROVIDER_CREDITS[c]);
+  if (!s.events || !credits.length) return null;
   return (
     <div className="lev-catalogue muted">
       <p>
-        {s.events ? (
-          <>
-            Includes {s.events === 1 ? 'one local listing' : `${s.events} local listings`} from Homewick Cloud
-            {credits.map((c) => {
-              const Credit = PROVIDER_CREDITS[c]!;
-              return (
-                <span key={c}>
-                  {' · '}
-                  <Credit />
-                </span>
-              );
-            })}
-          </>
-        ) : (
-          none
-        )}
+        {credits.map((c, i) => {
+          const Credit = PROVIDER_CREDITS[c]!;
+          return (
+            <span key={c}>
+              {i > 0 && ' · '}
+              <Credit />
+            </span>
+          );
+        })}
       </p>
-      {isAdmin && (
-        <Button size="sm" variant="ghost" icon={<RefreshCw size={16} />} loading={refresh.isPending} onClick={() => refresh.mutate(true)}>
-          Refresh now
-        </Button>
-      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ Who can do what, in short:
 - [Devices and wall displays](#devices-and-wall-displays)
 - [Family members](#family-members)
 - [Switching areas on and off](#switching-areas-on-and-off)
-- [Integrations and how they're doing](#integrations-and-how-theyre-doing)
+- [Integrations](#integrations)
 - [Backups and restoring](#backups-and-restoring)
 - [Exporting the household's data](#exporting-the-households-data)
 - [Recently deleted and the activity log](#recently-deleted-and-the-activity-log)
@@ -275,11 +275,34 @@ Money, Vehicles and Renewals are for grown-ups only whether or not they're
 switched on: children don't see them in the menu, and a direct link shows a
 friendly "This isn't available to you" page.
 
-## Integrations and how they're doing
+## Integrations
 
-**Settings → Integrations** (admins) has the keys and settings for outside
-services, and **Status** at the top: every outside service Homewick
-uses and when it last worked. It refreshes every minute.
+**Settings → Integrations** (admins) is where the household connects services
+and chooses what Homewick looks up online. It shows only what your Homewick can
+offer:
+
+- **Connected services**: Google Calendar and Home Assistant, with Plus on your own server.
+- **Optional sources**: more things to do and offers for Discover.
+- **Privacy and preferences**: pictures from outside websites, the weather
+  forecast, maps, address and postcode search, and bank holidays.
+
+When something you use stops working, a message at the top of the page says so
+and what to do. No message means nothing needs you.
+
+An integration that needs a key, such as Ticketmaster or the DVLA look-up, is
+switched on by whoever runs the server, not in the app
+([how](INTEGRATIONS.md#setting-up-on-your-own-server)). Until then it isn't
+shown. Homewick never shows a key or token in the app. If an earlier version saved
+some, **Settings → Integrations → Saved keys** lists which, and you can remove them.
+
+[INTEGRATIONS.md](INTEGRATIONS.md) says what each one sends, and to whom.
+
+### Server diagnostics
+
+If you run the server yourself, you can switch on more detail: put
+`HOMEWICK_DIAGNOSTICS=1` in `.env` and restart Homewick. Admins then have
+**Settings → Integrations → Server diagnostics**. **Status** there lists the outside
+services in use, and refreshes every minute:
 
 | It says | Meaning |
 | --- | --- |
@@ -287,14 +310,13 @@ uses and when it last worked. It refreshes every minute.
 | **Needs a look** | It worked only partly, or something looks wrong. The message says what. |
 | **Not working** | The last attempt failed. The message says what to check. |
 | **Not heard from yet** | It's set up, but Homewick hasn't needed it yet. |
-| **Not set up** | You haven't set it up (or its area is switched off). Shown under "Show … services not set up". |
 
-**Remote access (Pangolin)** only shows what Homewick can see: whether requests
-are arriving through your `PUBLIC_URL` over `https`. Homewick can't test the
-tunnel itself.
+**Remote access** only shows what Homewick can see: whether requests
+are arriving through your `PUBLIC_URL` over `https`. Homewick can't test a
+tunnel or proxy itself.
 
-Homewick never shows keys or tokens on this page or anywhere else in the app:
-once saved, other members see a blank and admins see a mask.
+The page also lists the data providers with their licences, and each collection of
+events and offers. Take the line out of `.env` and restart to hide it all again.
 
 ## Backups and restoring
 
@@ -434,11 +456,10 @@ heating sensors can be kept for longer; doors, locks and people never can.
 
 ## Google Calendar: importing, and sending changes back
 
-The one-off Google set-up (a client ID and secret) is in
-[INTEGRATIONS.md](INTEGRATIONS.md#google-calendar-two-way-sync), entered under
-**Settings → Integrations → Google Calendar**. After that, each grown-up
-connects their own account under **Settings → Calendars**. Children can't
-connect one.
+On your own server, whoever runs it does a one-off Google set-up first: see
+[INTEGRATIONS.md](INTEGRATIONS.md#google-calendar-two-way-sync). After that, each
+grown-up connects their own account under **Settings → Calendars**. Until it is
+set up, Google Calendar isn't shown there. Children can't connect one.
 
 - **A grown-up made a child** has their Google Calendar disconnected. Events
   already copied stay.

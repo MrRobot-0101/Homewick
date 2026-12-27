@@ -28,6 +28,7 @@ const REFUSED_WRITES: [RegExp, string][] = [
   // Data providers and their keys. Fetching the sample sources again is still allowed.
   [/^\/api\/discover\/admin\/sources\/[^/]+$/, NOT_IN_DEMO],
   [/^\/api\/vehicles\/dvla\/key$/, NOT_IN_DEMO],
+  [/^\/api\/integrations\//, NOT_IN_DEMO],
   [/^\/api\/security\//, 'Devices are looked after for you in the demo.'],
   [/^\/api\/auth\/(invites|join|pin-upgrade|display-links|devices)(\/|$)/, 'The demo’s people and devices stay as they are.'],
   // Nobody new, and no PIN reset links. The sample people's own name, PIN, role and place in the household are

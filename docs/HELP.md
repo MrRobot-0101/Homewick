@@ -332,7 +332,7 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   search uses OpenStreetMap: only the words you search for (and a dropped
   pin's position) leave your Homewick, never your home's address.
 - **The map** comes from OpenStreetMap through your Homewick, credited on the
-  map. An admin can switch it off in **Settings → Integrations**; search and
+  map. An admin can switch it off in **Settings → Integrations → Maps**; search and
   exact addresses still work without it.
 - **Guests:** under **Who's going**, type a name to add someone who isn't in
   the household, such as "Nan". Grown-ups add new guests; everyone can pick
@@ -347,7 +347,7 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 
 ### Google Calendar
 
-Each grown-up can connect their own Google account under **Settings →
+With Plus on your own server. It is planned for Homewick Cloud. Each grown-up can connect their own Google account under **Settings →
 Calendars** and tick the calendars they want in Homewick.
 
 - **Also send Homewick changes to Google** is off to begin with. While it's
@@ -552,12 +552,12 @@ your pharmacist or doctor.
   event. Check the details with the organiser before you go.
 - **Nothing showing?** If Discover says it doesn't know where your home is, an
   admin can set the home location in **Settings → Household**. Listings from
-  Homewick Cloud are checked when you open the list; an admin can choose
-  **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
+  Homewick Cloud are checked when you open the list, and cover about the next
+  two weeks.
 - **Children** don't see events their listing says are for adults only.
 - **Pictures** on some event and deal cards come straight from another website,
   which can see your internet address. An admin can hide them in **Settings →
-  Integrations → Event and deal pictures**
+  Integrations → Show pictures from outside websites**
   ([more about this](INTEGRATIONS.md#event-and-deal-pictures)).
 - **Search and filters.** Search, **Today**, **This weekend** and **Pick dates**
   are always on show. Everything else (dates, category, distance from home,
@@ -592,8 +592,7 @@ Homewick Plus. It is for family members, not the wall display.
   at the bottom of the page and choose **Show again**. A place Homewick no longer
   holds information about isn't listed there until it does again.
 - **No places?** The page says why. If you run Homewick yourself, an admin
-  switches on **OpenStreetMap places** in **Settings → Integrations → Data
-  providers** and then under **Place sources** in Discover.
+  switches them on in **Settings → Integrations → Places near you**.
 - **Classes and sessions.** On Homewick Cloud, once it has switched them on,
   dated sessions from leisure centres and clubs are listed under **What's On →
   Classes and sessions**, each naming who published it. A few for this week show

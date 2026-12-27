@@ -19,7 +19,7 @@ export function pricingSection(): string {
       const rows = FEATURE_MATRIX.filter((r) => r.group === g)
         .map((r: MatrixRow) => {
           const label = esc(r.label) + (AI_NOTE.has(r.id) ? '*' : '');
-          return `<tr><th scope="row">${label}</th><td>${cell(r.free)}</td><td>${cell(r.plus)}</td><td>${r.plus === true ? 'Planned' : cell(r.plus)}</td></tr>`;
+          return `<tr><th scope="row">${label}</th><td>${cell(r.free)}</td><td>${cell(r.plus)}</td><td>${cell(r.cloud)}</td></tr>`;
         })
         .join('\n');
       return `<tr class="compare-group"><th colspan="4" scope="colgroup">${esc(g)}</th></tr>\n${rows}`;
@@ -81,11 +81,11 @@ ${li('Imports, price feeds, integrations &amp; Ember AI with your own keys')}
 <div class="plan-label">Managed · coming soon</div>
 <h3>Cloud</h3>
 <div class="price">£6.99 <small>/ household / mo</small></div>
-<p>Everything in Plus, hosted for you.</p>
+<p>Most of Plus, hosted for you.</p>
 <ul>
 ${li('£69.99 per year alternative')}
 ${li('Managed hosting, updates &amp; backups')}
-${li('All application features')}
+${li('Planning, home and money features from Plus')}
 ${li('Proposed 10 GB storage')}
 ${li('Limited included AI allowance')}
 </ul>

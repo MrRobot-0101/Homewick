@@ -1,9 +1,10 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { cleanPanelSizes, cleanSeasonal, DAY_KINDS, DEFAULT_PALETTE, defaultSeasonal, DISPLAY_PANELS as WIDGET_PANELS, HOUSEHOLD_LAYOUT_ID, isHHmm, isPaletteId, isSchemeChoice, isSeasonMode, isSeasonTheme, type DayLayouts, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
+import { cleanPanelSizes, cleanSeasonal, DAY_KINDS, DEFAULT_PALETTE, defaultSeasonal, DISPLAY_PANELS as WIDGET_PANELS, HOUSEHOLD_LAYOUT_ID, isHHmm, isPaletteId, isSchemeChoice, isSeasonMode, isSeasonTheme, type DayLayouts, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SavedKeyId, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
+import { hostReaches } from './reach.js';
 import type { Migration, SettingsStore } from './types.js';
-import { badRequest, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
+import { badRequest, httpError, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
 
 export const settingsMigrations: Migration[] = [
   { id: 'core-settings-001', sql: `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);` },
@@ -203,6 +204,15 @@ function readField<T>(schema: z.ZodType<T>, stored: unknown, fallback: T): T {
   return r.success ? r.data : fallback;
 }
 
+/** Home Assistant is or was connected (Smart home keeps its own token; a disconnect keeps the address, to connect again). */
+function homeAssistantSaved(db: Database.Database): boolean {
+  try {
+    return !!db.prepare("SELECT 1 FROM smarthome_kv WHERE key IN ('token', 'address') AND value NOT IN ('\"\"', '')").get();
+  } catch {
+    return false; // that area's table is not there yet
+  }
+}
+
 export function createSettingsStore(db: Database.Database, config: Config, warn: (message: string) => void = () => undefined): SettingsStore {
   const read = db.prepare('SELECT value FROM settings WHERE key = ?');
   const write = db.prepare(
@@ -258,9 +268,16 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     merged.appearance = cleanAppearance(stored.appearance, d.appearance!);
     if (!isPaletteId(merged.display.palette)) merged.display.palette = null;
     if (!['auto', 'light', 'dark'].includes(merged.display.theme)) merged.display.theme = 'auto';
-    // Environment variables act as fallbacks for keys not entered in Settings.
+    // Service keys come from the server's environment. One saved in the app by an earlier version still works, and is
+    // used first, so nothing already connected changes; an admin can remove it (Settings → Integrations).
     if (!merged.integrations.ticketmasterApiKey) merged.integrations.ticketmasterApiKey = config.ticketmasterApiKey;
     if (!merged.integrations.anthropicApiKey) merged.integrations.anthropicApiKey = config.anthropicApiKey;
+    if (!merged.integrations.dvlaApiKey) merged.integrations.dvlaApiKey = config.dvlaApiKey;
+    // Both halves of the Google client from the same place, never one from each.
+    if (!(merged.integrations.googleClientId.trim() && merged.integrations.googleClientSecret.trim()) && config.googleClientId) {
+      merged.integrations.googleClientId = config.googleClientId;
+      merged.integrations.googleClientSecret = config.googleClientSecret;
+    }
     return {
       ...merged,
       integrationStatus: {
@@ -269,6 +286,10 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
         ai: Boolean(merged.integrations.anthropicApiKey),
         dealFeeds: merged.integrations.dealFeeds.length,
         providedByCloud: Boolean(config.cloud),
+        calendarLinks: hostReaches(config, 'calendar-links'),
+        homeAssistant: hostReaches(config, 'home-assistant') || homeAssistantSaved(db),
+        recipeImport: hostReaches(config, 'recipe-sites'),
+        energyPrices: hostReaches(config, 'energy-prices'),
       },
     };
   }
@@ -276,6 +297,11 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
   return {
     get() {
       return (cache ??= load());
+    },
+    savedKeys() {
+      const row = read.get('household') as { value: string } | undefined;
+      const saved = ((row ? (JSON.parse(row.value) as Partial<HouseholdSettings>) : {}).integrations ?? {}) as unknown as Record<string, unknown>;
+      return (Object.keys(SERVICE_KEYS) as SavedKeyId[]).filter((id) => SERVICE_KEYS[id].some((field) => typeof saved[field] === 'string' && saved[field].trim() !== ''));
     },
     patch(patch: SettingsPatch) {
       const row = read.get('household') as { value: string } | undefined;
@@ -358,29 +384,54 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
   };
 }
 
+/**
+ * Keys that belong to the server, not to a person: each is a developer account with the service. They are set in the
+ * server's environment. Homewick 0.9.20 and earlier also took them in the app; those keep working until removed.
+ */
+export const SERVICE_KEYS: Record<SavedKeyId, readonly (keyof HouseholdSettings['integrations'])[]> = {
+  ticketmaster: ['ticketmasterApiKey'],
+  anthropic: ['anthropicApiKey'],
+  'google-calendar': ['googleClientId', 'googleClientSecret'],
+  dvla: ['dvlaApiKey'],
+};
+
+/**
+ * Refuse a new service key, or a new deal feed, sent here (an old page still open, or a script). Removing is always
+ * allowed. Deal feeds are added at `PATCH /api/integrations/sources/deal-feeds`, which checks them; and since this
+ * route no longer sends the list, a page that adds to what it was sent would lose the rest.
+ */
+export function refuseNewServiceKeys(patch: SettingsPatch, cloud: boolean, dealFeeds: readonly string[]): void {
+  const sent = (patch.integrations ?? {}) as Record<string, unknown>;
+  if (Array.isArray(sent.dealFeeds) && sent.dealFeeds.some((url) => !dealFeeds.includes(url as string))) {
+    throw httpError(409, 'use_integrations', 'Open Settings → Integrations again to add a feed.');
+  }
+  for (const field of Object.values(SERVICE_KEYS).flat()) {
+    if (typeof sent[field] === 'string' && (sent[field] as string).trim() !== '') {
+      throw httpError(409, 'set_on_server', cloud ? 'Homewick Cloud looks after that for you, so there is no key to add.' : 'Service keys are now set where Homewick is installed, not in the app. See “Optional integrations” in the installation guide.');
+    }
+  }
+}
+
 /** Keys and tokens. Once saved they never leave the server again — not even to an admin's browser. */
 const SECRET_FIELDS = ['ticketmasterApiKey', 'anthropicApiKey', 'googleClientSecret', 'dvlaApiKey', 'homeAssistantToken'] as const;
 /** What a browser gets in place of a saved secret: dots, plus the last four characters of a long one so an admin can tell keys apart. */
 export const SECRET_MASK = '••••••••';
-const masked = (value: unknown): string => (typeof value === 'string' && value ? `${SECRET_MASK}${value.length >= 12 ? value.slice(-4) : ''}` : '');
 export const isMaskedSecret = (value: unknown): boolean => typeof value === 'string' && value.startsWith(SECRET_MASK);
 
 /**
- * What a browser may see. Non-admins and displays: every integration setting blanked.
- * Admins: the settings, with each saved secret replaced by a mask (see `withoutMaskedSecrets`).
+ * What a browser may see: keys, tokens and addresses are always blank. `GET /api/integrations` says what is connected.
  */
 export function sanitiseSettings(s: HouseholdSettings, isAdmin: boolean): HouseholdSettings {
-  if (!isAdmin) {
-    return { ...s, integrations: { ticketmasterApiKey: '', anthropicApiKey: '', dealFeeds: [], googleClientId: '', googleClientSecret: '', dvlaApiKey: '', homeAssistantUrl: '', homeAssistantToken: '' } };
-  }
-  const integrations = { ...s.integrations };
-  for (const field of SECRET_FIELDS) integrations[field] = masked(integrations[field]);
-  return { ...s, integrations };
+  return {
+    ...s,
+    integrations: { ticketmasterApiKey: '', anthropicApiKey: '', dealFeeds: [], googleClientId: '', googleClientSecret: '', dvlaApiKey: '', homeAssistantUrl: '', homeAssistantToken: '' },
+    integrationStatus: isAdmin ? s.integrationStatus : { ...s.integrationStatus, ticketmaster: false, ai: false, dealFeeds: 0 },
+  };
 }
 
 /**
- * A settings form sends back what it was given, so a secret the admin did not retype arrives as its
- * mask: leave those fields out, which keeps the saved value. An empty string still removes a key.
+ * A page from an earlier version, still open, sends back the masks it was given: leave those fields out, which
+ * keeps the saved value. An empty string still removes a key.
  */
 export function withoutMaskedSecrets(patch: SettingsPatch): SettingsPatch {
   if (!patch.integrations || typeof patch.integrations !== 'object') return patch;

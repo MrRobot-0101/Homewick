@@ -144,7 +144,7 @@ describe('Routing', () => {
     const calls = fakeProviders(state, (_req, row) => (row.label === 'Local' ? new ProviderError('unreachable', 'down') : answer('From the cloud')));
     const res = await chat(t, 'Is swimming on Tuesday?');
     expect(calls.map((c) => c.label)).toEqual(['Local']);
-    expect(res.text).toContain("couldn't reach");
+    expect(res.text).toContain("Ember can't chat just now");
 
     // From a cloud model, the listed fallback is used when the first one fails before saying anything.
     const backup = provider(state, { label: 'Backup' });

@@ -1,7 +1,7 @@
 import { PlannerSettings } from '../plan/PlannerSettings';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Settings2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import type { DiscoverMemberPrefs, LocalEventCategory } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
@@ -30,13 +30,9 @@ export function DiscoverSettings() {
       <FeedsPanel />
       {isAdmin && <PlannerSettings />}
       {isAdmin && (
-        <section className="lev-section">
-          <SectionTitle>Event sources</SectionTitle>
-          <Link className="h-btn h-btn--secondary h-btn--md" to="/discover/sources">
-            <Settings2 size={18} aria-hidden="true" />
-            <span>Manage event sources</span>
-          </Link>
-        </section>
+        <Link className="dsc-textlink" to="/settings/integrations">
+          Sources and pictures
+        </Link>
       )}
     </div>
   );

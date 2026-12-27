@@ -26,6 +26,8 @@ export interface SettingEntry {
   hosting?: 'self' | 'cloud';
   /** For a setting its page shows as part of Plus: left out while the household does not have it. */
   feature?: FeatureId;
+  /** Only while the server offers this here (useOffers): what is not on offer is never found. */
+  offer?: string;
   /** Only while Ember is on for the person looking. */
   needsEmber?: boolean;
   /** A page inside the section, for example "install" for /settings/about/install. */
@@ -135,11 +137,11 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
   categories: { words: 'event types labels tags color emoji calendar', settings: [] },
   guests: { words: 'visitors friends grandparents nan babysitter relatives events', settings: [] },
   calendars: {
-    words: 'google outlook apple icloud ical ics sync events',
+    words: 'outlook apple icloud ical ics sync events',
     settings: [
-      { title: 'Google Calendar', words: 'gmail sync connect link two-way account', who: 'adult', feature: 'calendar.googleSync' },
+      { title: 'Google Calendar', words: 'gmail sync connect link two-way account', who: 'adult', feature: 'calendar.googleSync', offer: 'google-calendar' },
       { title: 'Show Homewick in another calendar app', words: 'export share apple icloud outlook iphone webcal private link feed', who: 'admin' },
-      { title: 'Subscribe to a calendar link', words: 'add ical ics webcal school football fixtures outlook apple feed url', who: 'adult' },
+      { title: 'Subscribe to a calendar link', words: 'add ical ics webcal school football fixtures outlook apple feed url', who: 'adult', offer: 'calendar-links' },
       { title: 'Import a calendar file (.ics)', words: 'upload ical outlook copy events' },
     ],
   },
@@ -207,7 +209,7 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
       { title: 'Grown-ups can use Ember', words: 'adults access ai' },
       { title: 'Let the AI write briefings', words: 'summary morning evening ai' },
       { title: 'AI providers', words: 'api key openai chatgpt anthropic claude gemini ollama local model connect', hosting: 'self', feature: 'ember.aiProviders' },
-      { title: 'Cloud allowance for Ember', at: 'Homewick Cloud', words: 'ai usage messages left limit', hosting: 'cloud' },
+      { title: 'Cloud allowance for Ember', at: 'Your Ember allowance', words: 'ai usage messages left limit', hosting: 'cloud' },
       { title: 'Everyday model', words: 'ai choose llm', hosting: 'self' },
       { title: 'Advanced model', words: 'ai choose llm', hosting: 'self' },
       { title: 'Answer routine questions without AI', words: 'built-in free simple answers' },
@@ -216,24 +218,29 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
       { title: 'Children’s chats', words: 'kids conversations read see messages history parental' },
       { title: 'Blocked words and phrases', words: 'swearing filter ban language' },
       { title: 'Tool permissions', words: 'what ember can do actions money smart home allow' },
-      { title: 'Privacy and memory', words: 'data allergies diets cloud providers remember' },
+      { title: 'Privacy and memory', words: 'data allergies diets cloud remember' },
       { title: 'Conversation retention', words: 'keep chats history delete how long' },
-      { title: 'Usage and costs', words: 'spend money bill price tokens ai' },
+      { title: 'Usage and costs', words: 'spend money bill price tokens ai', hosting: 'self' },
+      { title: 'Usage', words: 'how much ember ai messages who', hosting: 'cloud' },
       { title: 'Spending and limits', words: 'budget cap money messages a day maximum ai cost' },
       { title: 'Activity history', words: 'log ember what happened' },
-      { title: 'Connection diagnostics', words: 'test broken not working problem error ember ai' },
+      { title: 'Connection diagnostics', words: 'test broken not working problem error ember ai', hosting: 'self' },
     ],
   },
   integrations: {
-    words: 'connect services api keys accounts link third party',
+    words: 'connect services accounts link third party privacy',
     settings: [
-      { title: 'Status', words: 'health working broken connection errors services' },
-      { title: 'Data providers', words: 'sources weather events licence api' },
-      { title: 'Ticketmaster', words: 'events tickets concerts api key', hosting: 'self' },
-      { title: 'Anthropic', words: 'claude ai api key ember', hosting: 'self' },
-      { title: 'Google Calendar', words: 'client id secret oauth set up sync gmail' },
-      { title: 'Deal feeds', words: 'offers rss vouchers discounts bargains' },
-      { title: 'Event and deal pictures', at: 'Show pictures from outside websites', words: 'images photos privacy tracking' },
+      { title: 'Home Assistant', at: 'Connected services', words: 'smart home lights heating sensors connect', offer: 'home-assistant' },
+      { title: 'Community calendars', at: 'Optional sources', words: 'school club council events things to do', offer: 'community-calendars' },
+      { title: 'Deal feeds', at: 'Optional sources', words: 'offers rss vouchers discounts bargains', offer: 'deal-feeds' },
+      { title: 'Places near you', at: 'Optional sources', words: 'parks beaches museums cafes openstreetmap', offer: 'nearby-places' },
+      { title: 'Ticketmaster', at: 'Optional sources', words: 'events tickets concerts shows', offer: 'ticketmaster' },
+      { title: 'Event and offer pictures', at: 'Show pictures from outside websites', words: 'images photos privacy tracking deal', offer: 'pictures' },
+      { title: 'Weather forecast', words: 'location privacy online', offer: 'weather' },
+      { title: 'Maps', words: 'privacy online openstreetmap', offer: 'maps' },
+      { title: 'Address search', at: 'Address and postcode search', words: 'privacy online places', offer: 'place-search' },
+      { title: 'Bank holidays', words: 'gov.uk online', offer: 'bank-holidays' },
+      { title: 'Saved keys', words: 'api key remove', offer: 'saved-keys' },
     ],
   },
 

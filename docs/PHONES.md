@@ -340,7 +340,7 @@ other admins are told.
 
 ## Showing Google and school calendars inside Homewick
 
-Free and Plus both support ICS imports and subscriptions. Two-way Google Calendar synchronisation requires Plus; see [the integration guide](INTEGRATIONS.md#google-calendar-two-way-sync).
+Free and Plus both support ICS imports and subscriptions. On Homewick Cloud, calendar links are not available yet: import a calendar file instead. Two-way Google Calendar synchronisation requires Plus; see [the integration guide](INTEGRATIONS.md#google-calendar-two-way-sync).
 
 The other direction: bring calendars from elsewhere *into* Homewick, so a school
 term calendar, a club's fixtures or someone's own Google Calendar appear on

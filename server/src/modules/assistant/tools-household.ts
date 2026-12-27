@@ -2386,7 +2386,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     async run(_input, ctx) {
       const v = await smartHome(ctx);
       if (!v?.status?.configured) {
-        return { data: { available: false, note: 'The smart home is not set up. An admin can connect Home Assistant under Smart home in Homewick.' } };
+        return { data: { available: false, note: ctx.app.settings.get().integrationStatus.homeAssistant === false ? 'There is no smart home in this Homewick.' : 'The smart home is not set up. An admin can connect Home Assistant under Smart home in Homewick.' } };
       }
       const open = arr(v.openings).filter((o) => o.open);
       const data: Record<string, unknown> = {

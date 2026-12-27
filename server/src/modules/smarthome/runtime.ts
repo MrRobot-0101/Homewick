@@ -473,7 +473,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
           ? c?.lastFailure === 'untrusted_certificate'
             ? app.config.cloud
               ? 'Home Assistant’s certificate is not one Homewick Cloud trusts. Use an https address with a certificate from a public provider, such as your Nabu Casa address.'
-              : 'Home Assistant’s certificate is not one this computer trusts. Use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.'
+              : 'Home Assistant’s certificate is not one this computer trusts. Use its http address on your home network, or see the Home Assistant guide.'
             : 'Home Assistant is not answering. Homewick will keep trying — check that it is switched on and that Homewick can reach it.'
           : state === 'bad_token'
             ? 'Home Assistant no longer accepts the access token. An admin needs to create a new one and reconnect. Homewick tries again every twenty minutes.'
@@ -487,7 +487,8 @@ export function createRuntime(app: FastifyInstance): Runtime {
         address: auth.role === 'admin' && store.address() ? store.address() : null,
         setupDone: configured && rt.setupDone(),
         lastUpdated: c?.lastHeard ? new Date(c.lastHeard).toISOString() : null,
-        problem,
+        // Why, and what to do about it, is for an admin.
+        problem: problem && auth.role !== 'admin' ? 'The smart home isn’t answering just now.' : problem,
         thingCount: configured ? store.things().filter((t) => rt.visible(t)).length : 0,
         // Demo server only: the house is the simulated one in ./demo.ts.
         ...(app.config.demo ? { simulated: true } : {}),
@@ -643,7 +644,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
         message = c.live ? 'Connected, with live updates' : 'Connected, but checking every 20 seconds instead of live updates';
       } else {
         status = 'error';
-        message = rt.status({ sessionId: '', role: 'adult', memberId: null }).problem ?? 'Home Assistant is not answering';
+        message = rt.status({ sessionId: '', role: 'admin', memberId: null }).problem ?? 'Home Assistant is not answering';
       }
       const key = `${status}|${message}`;
       if (!force && key === lastHealth) return;

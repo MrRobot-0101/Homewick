@@ -44,7 +44,7 @@ const BUILT_IN_STARTERS: Starter[] = [
 
 /** The AI notice under the composer: what Ember is, and where messages go. */
 export function AiNotice({ chat, cloud, child, dictation }: { chat: boolean; cloud: string | null; child: boolean; dictation: boolean }) {
-  const answered = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud}.` : 'Answered on your own network.';
+  const answered = !chat ? 'Answered by Homewick.' : cloud ? `Messages are sent to ${cloud}.` : 'Answered on your own network.';
   const where = dictation && !(chat && cloud) ? `${answered} Dictating uses your browser’s speech service.` : answered;
   return <p className="ember-chat__notice">{child ? `Ember is a computer helper and can get things wrong. Your grown-ups can read your chats. ${where}` : `Ember is AI and can make mistakes. ${where}`}</p>;
 }
@@ -252,7 +252,7 @@ export default function AssistantFeature() {
               </p>
               {builtInOnly && isAdmin && (
                 <Button icon={<Settings size={18} />} onClick={() => navigate('/settings/ember-admin')}>
-                  Set up an AI provider
+                  Ember AI settings
                 </Button>
               )}
               <ul className="ember-starters" aria-label="Things to ask">

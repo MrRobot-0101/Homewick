@@ -696,7 +696,7 @@ describe('pairing a phone or a wall display with a code', () => {
   });
 
   it('a wall display gets a dashboard-only credential: no sign-in, no admin, no private settings', async () => {
-    await t.api('PATCH', '/api/settings', { integrations: { anthropicApiKey: 'sk-secret-123456789' } });
+    t.app.settings.patch({ integrations: { anthropicApiKey: 'sk-secret-123456789' } } as never);
     const display = await t.pairDisplay('Kitchen');
     const wall = new Browser(t.app, display.cookie);
     const status = await wall.status();

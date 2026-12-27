@@ -343,34 +343,20 @@ export function NoPlaces({ status, cloud }: { status: Exclude<NearbyPlacesStatus
     body = isAdmin ? "Homewick doesn't know where your home is on the map. Set it in Settings → Household." : "Homewick doesn't know where your home is yet. Ask a family admin to set it.";
     action = isAdmin ? link('/settings/household', 'Set your home') : undefined;
   } else if (status === 'off') {
-    title = 'Places are switched off';
-    if (cloud) body = "Homewick Cloud isn't providing places for this home at the moment.";
-    else if (!isAdmin) body = 'No source of places is switched on. Ask a family admin.';
-    else {
-      body = 'Switch on OpenStreetMap places twice: in Settings → Integrations → Data providers, then under Place sources in Discover.';
-      action = (
-        <span className="places-actions">
-          {link('/settings/integrations', 'Data providers')}
-          {link('/discover/sources', 'Place sources')}
-        </span>
-      );
-    }
+    title = 'No places to show';
+    // On a server of your own, an admin can switch them on; on Homewick Cloud there is nothing to do.
+    body = !cloud && isAdmin ? 'Homewick can find parks, beaches, museums and cafés near your home.' : 'There are no places to show just now.';
+    action = !cloud && isAdmin ? link('/settings/integrations', 'Switch on places near you') : undefined;
   } else if (status === 'not-covered') {
     title = 'Not covered yet';
-    body = isAdmin ? "Homewick Cloud doesn't have places for your area yet. Check your home's location in Settings → Household." : "Homewick doesn't have places for your area yet.";
+    body = isAdmin ? "Homewick doesn't have places for your area yet. Check that your home's location is right in Settings → Household." : "Homewick doesn't have places for your area yet.";
     action = isAdmin ? link('/settings/household', 'Check your home') : undefined;
   } else if (status === 'failing') {
     title = "Homewick couldn't get places just now";
-    if (cloud) body = 'Homewick will try again. Look again later.';
-    else if (!isAdmin) body = 'Ask a family admin to check the place source.';
-    else {
-      body = 'The place source could not be reached. Homewick will try again.';
-      action = link('/discover/sources', 'Place sources');
-    }
+    body = 'Homewick will try again automatically. Look again later.';
   } else {
     title = 'No places yet';
     body = 'Places are still being collected. Look again later.';
-    action = isAdmin && !cloud ? link('/discover/sources', 'Place sources') : undefined;
   }
   return <EmptyState icon={<MapPinned size={40} strokeWidth={1.5} />} title={title} body={body} action={action} />;
 }

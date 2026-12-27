@@ -33,7 +33,8 @@ export function BinsSection() {
   const binsQ = useBins();
   const upcomingQ = useUpcomingCollections();
   const overridesQ = useBinOverrides();
-  const councilName = useCouncilStatus().data?.connection?.councilName ?? null;
+  const council = useCouncilStatus().data;
+  const councilName = council?.connection?.councilName ?? null;
   const councilAvailable = useEntitled('bins.councilIntegration');
   const holidaysQ = useHolidays(today, addDaysIso(today, UPCOMING_DAYS));
 
@@ -116,7 +117,7 @@ export function BinsSection() {
             <EmptyState
               icon={<Trash2 size={40} strokeWidth={1.5} />}
               title="No bins set up yet"
-              body={isAdult && councilAvailable ? 'Set up your council above, or add bins by hand.' : undefined}
+              body={isAdult && councilAvailable && council && (council.connection || council.builtinCouncils > 0 || council.helper.available) ? 'Set up your council above, or add bins by hand.' : undefined}
               action={
                 isAdult && (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
