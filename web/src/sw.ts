@@ -61,12 +61,21 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: str
 
 /* ───────────────────────────── App shell ───────────────────────────── */
 
+/**
+ * A page asks for the new version just as it is opening something, so with requests on their way to the old worker. If one
+ * of them reaches the old worker while the browser is stopping it, Chrome before 161 starts it again and forgets that it
+ * was to stop: the new worker is then held back for half a minute or more, up to five minutes
+ * (https://crrev.com/c/8827133). Asking again does not help, so let those requests go by first. Requests that go on for longer
+ * can still meet it; the page then moves when the browser lets go.
+ */
+const TAKE_OVER_AFTER_MS = 1000;
+
 // A new worker waits until the page asks (see pwa/index.ts) so a running app is never swapped mid-use;
 // once active it takes over open pages straight away.
 clientsClaim();
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | null)?.type;
-  if (type === MSG_SKIP_WAITING) void self.skipWaiting();
+  if (type === MSG_SKIP_WAITING) event.waitUntil(new Promise((done) => setTimeout(done, TAKE_OVER_AFTER_MS)).then(() => self.skipWaiting()));
   if (type === MSG_CLEAR_PRIVATE) {
     event.waitUntil(clearPrivateCaches());
     // What is still on the lock screen was for whoever has just gone.

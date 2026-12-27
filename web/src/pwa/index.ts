@@ -157,8 +157,8 @@ function watchForUpdates(reg: ServiceWorkerRegistration): void {
     reloadPending = true;
     // `activating` lasts ten seconds. A slow device can need longer, and a page that cannot go on without the new version
     // still has to move to it then.
-    // Another tab, or a file picked since this page asked, can leave work in hand here: it is finished first.
-    if (!workInHand() && (activating || ((updateNeeded || document.visibilityState === 'hidden') && !userIsBusy()))) window.location.reload();
+    // Another tab, or something begun since this page asked (a file picked, a form opened), can leave work in hand here: it is finished first.
+    if ((activating || updateNeeded || document.visibilityState === 'hidden') && !userIsBusy()) window.location.reload();
   });
 
   onRouteChange(() => {

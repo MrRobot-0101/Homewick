@@ -61,3 +61,33 @@ it('asks for the new version once it has registered, when a part was missing bef
   expect(reloads).toBe(0);
   vi.useRealTimers();
 });
+
+it('does not reload over a form that was opened while the new version was taking over', async () => {
+  let reloads = 0;
+  const waiting = { state: 'installed', addEventListener: () => undefined, postMessage: () => undefined };
+  const registration = { waiting, installing: null, addEventListener: () => undefined, update: async () => undefined };
+  const workers = Object.assign(new EventTarget(), { controller: {}, register: async () => registration });
+  vi.stubGlobal('navigator', { onLine: true, userAgent: 'test', serviceWorker: workers });
+  Object.assign(page.document, { readyState: 'complete', visibilityState: 'visible' });
+  Object.assign(page.window.location, { reload: () => void (reloads += 1) });
+  const { registerServiceWorker } = await import('./index');
+
+  registerServiceWorker();
+  await new Promise((r) => setTimeout(r, 10));
+  // They go to another page, which is when the new version is asked to take over, and open a form there.
+  const goTo = async (path: string) => {
+    Object.assign(page.window.location, { pathname: path });
+    page.window.dispatchEvent(new Event('popstate'));
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  await goTo('/calendar');
+  Object.assign(page.document, { querySelector: () => ({}) });
+  Object.assign(registration, { waiting: null });
+  workers.dispatchEvent(new Event('controllerchange'));
+  expect(reloads).toBe(0);
+
+  // Once it is closed, the next change of page moves to the new version.
+  Object.assign(page.document, { querySelector: () => null });
+  await goTo('/lists');
+  expect(reloads).toBe(1);
+});
