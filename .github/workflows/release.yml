@@ -251,6 +251,10 @@ jobs:
           fi
           {
             echo
+            echo "[Install or update Homewick](https://github.com/${GITHUB_REPOSITORY}#install-with-docker)"
+            echo
+            echo "<details><summary>Docker images and verification</summary>"
+            echo
             echo "**Docker image:** \`${IMAGE}:${VERSION}\` (amd64 and arm64), and \`${IMAGE}:${VERSION}-council\` with the council bin-days helper."
             echo
             echo "**Image digests:**"
@@ -260,7 +264,7 @@ jobs:
             echo
             echo "**Check where an image was built:** \`gh attestation verify oci://${IMAGE}:${VERSION} --repo ${GITHUB_REPOSITORY}\`"
             echo
-            echo "**Install or update:** see the [README](https://github.com/${GITHUB_REPOSITORY}#install-with-docker)."
+            echo "</details>"
           } >> notes.md
       - id: tags
         name: Tag the version, then move latest if this is still the newest stable release
