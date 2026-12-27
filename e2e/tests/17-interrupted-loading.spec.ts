@@ -252,6 +252,31 @@ for (const [how, takesOverAfterMs, failsFirst] of [['', 0, false], [', also when
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.waiting)).toBeNull();
 });
 
+test('a new version takes over although the page is asking for other things just as it asks for that', async ({ server, gateway, newDevice }) => {
+  const { page } = await newDevice({ through: gateway, serviceWorker: true });
+  await setUpHousehold(page, { ...server, url: gateway.url }, madeUpPerson());
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
+  // Whether a request meets the old worker just as it stops is chance, so several new versions, one after another. (Chrome 161
+  // no longer minds: from there on this passes without the wait in web/src/sw.ts too.)
+  for (let version = 1; version <= 3; version++) {
+    gateway.newVersion(undefined, version);
+    const tookOver = await page.evaluate(async () => {
+      const reg = (await navigator.serviceWorker.getRegistration())!;
+      // Asked again each second: a check the browser had already begun can find nothing.
+      for (let n = 0; !reg.waiting; n++) {
+        if (n % 20 === 0) await reg.update();
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      const next = reg.waiting;
+      next.postMessage({ type: 'SKIP_WAITING' });
+      for (const until = Date.now() + 300; Date.now() < until; await new Promise((done) => setTimeout(done, 5))) void fetch('/api/health').catch(() => undefined);
+      for (const until = Date.now() + 10_000; reg.waiting === next && Date.now() < until; ) await new Promise((done) => setTimeout(done, 50));
+      return reg.waiting !== next;
+    });
+    expect(tookOver, `version ${version}`).toBe(true);
+  }
+});
+
 test.describe('a map inside a page', () => {
   // Once the map does load, the server asks the map service for its pictures and is refused.
   test.use({ expectedRefusals: ['tile.openstreetmap.org'] });

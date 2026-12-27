@@ -1,5 +1,14 @@
 # What's new in Homewick
 
+## 0.9.20
+
+This update makes an open app move to a new version more dependably. Nothing needs setting up afterwards.
+
+**After an update**
+
+- After an update, an open app could be held on the old version for half a minute or longer. One cause is a fault in Chrome, Edge and other browsers built on them, which Chrome 161 puts right. Homewick now picks a quieter moment to change over, which makes this much less likely, already when you update to this version.
+- If you open a form or start typing just as the new version takes over, the page no longer reloads over it. This works from the update after this one.
+
 ## 0.9.19
 
 This update adds **Places near you** to Discover: parks, play areas, museums, places to eat and more around home, with the
