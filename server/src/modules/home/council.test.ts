@@ -1036,6 +1036,37 @@ describe('council bins: how the dates combine', () => {
     expect(summary(await upcoming(50))).toEqual(['2026-12-10 Recycling', '2026-12-24 Recycling', '2026-12-31 Recycling', '2027-01-14 Recycling']);
   });
 
+  it('shows the council’s dates and the family’s changes for a bin whose own back-up repeat cannot be read', async () => {
+    await setUp();
+    const mk = async (input: Record<string, unknown>) => (await t.api<Bin>('POST', '/api/bins', input)).body;
+    const recycling = await mk({ name: 'Recycling', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-03' });
+    await check(ABERDEEN);
+    await save({
+      ...ABERDEEN,
+      mappings: [
+        { type: 'Recycling', action: 'existing', binId: recycling.id },
+        { type: 'General Waste', action: 'ignore' },
+        { type: 'Garden Waste', action: 'ignore' },
+      ],
+    });
+    // One change to a date the council gave, one to a date that only the back-up repeat reaches.
+    for (const [originalDate, newDate] of [['2026-12-24', '2026-12-28'], ['2027-01-07', '2027-01-08']]) {
+      expect((await t.api('POST', '/api/bins/overrides', { binId: recycling.id, originalDate, newDate })).status).toBe(200);
+    }
+    const changes = (await t.api('GET', '/api/bins/overrides')).body;
+    expect(changes).toHaveLength(2);
+    t.app.db.prepare("UPDATE home_bins SET rrule = 'FREQ=WEEKLY;INTERVAL=X;BYDAY=TH' WHERE id = ?").run(recycling.id);
+
+    const known = ['2026-12-10 Recycling', '2026-12-28 Recycling (moved)'];
+    expect(summary(await upcoming(50))).toEqual(known);
+    // Fetching the council's dates again keeps both changes: the second cannot be judged while the repeat is unreadable.
+    await check(ABERDEEN);
+    expect((await save({ ...ABERDEEN })).status).toBe(200);
+    expect(summary(await upcoming(50))).toEqual(known);
+    expect((await t.api('GET', '/api/bins/overrides')).body).toEqual(changes);
+    expect((await allBins())[0]).toMatchObject({ fromCouncil: true, knownDates: ['2026-12-10', '2026-12-24'] });
+  });
+
   it('feeds bin-night reminders and the bins service from the council’s dates', async () => {
     await setUp();
     await check(ABERDEEN);
