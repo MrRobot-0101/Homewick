@@ -23,7 +23,7 @@ import { Safe } from './parts';
 import { PetsCard } from './PetsCard';
 import { MedicinesCard } from './MedicinesCard';
 import { PhotoMemory } from './PhotoMemory';
-import { QuickActions } from './QuickActions';
+import { QuickActions } from './QuickActionsBar';
 import { ShoppingQuickAdd } from './ShoppingQuickAdd';
 import { isoDate, useNow } from './time';
 import { PHONE_QUERY, slotId, TodayGlance, useMediaQuery } from './TodayGlance';
