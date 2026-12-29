@@ -1545,6 +1545,18 @@ describe('assistant module', () => {
       }
     });
 
+    it('keeps missing rain odds distinct from zero in Ember weather results', async () => {
+      const data = forecast(['2026-06-08', '2026-06-09'], ['2026-06-08T14:00:00.000Z']);
+      data.hourly[0].precipitationChance = null;
+      data.daily[0].precipitationChance = null;
+      data.daily[1].precipitationChance = 0;
+      const result = await runTool('get_weather', {}, context(async () => json(200, data)));
+      expect(JSON.parse(result.content)).toMatchObject({
+        hourly: [{ rainChance: null }],
+        daily: [{ rainChance: null }, { rainChance: 0 }],
+      });
+    });
+
     it('keeps the town but removes the home postcode from weather results sent to Ember', async () => {
       const weather: InjectFn = async () => json(200, { ...forecast(['2026-06-08']), locationName: 'bs14dj, Bristol' });
       const result = await runTool('get_weather', {}, context(weather));

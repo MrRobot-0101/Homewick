@@ -30,10 +30,10 @@ function wetWord(condition: WeatherCondition): string {
 function outlook(wetNow: boolean, hours: WeatherHour[], clock: (d: string) => string): string | null {
   const later = hours.slice(1);
   if (!wetNow) {
-    const next = later.find((h) => isWet(h.condition) && h.precipitationChance >= 40);
+    const next = later.find((h) => isWet(h.condition) && (h.precipitationChance === null || h.precipitationChance >= 40));
     return next ? `${wetWord(next.condition)} likely from around ${clock(next.time)}` : null;
   }
-  const dry = later.find((h) => !isWet(h.condition) && h.precipitationChance < 40);
+  const dry = later.find((h) => !isWet(h.condition) && (h.precipitationChance === null || h.precipitationChance < 40));
   return dry ? `Should ease off around ${clock(dry.time)}` : null;
 }
 
@@ -173,7 +173,7 @@ export function WeatherStrip({ now }: { now: Date }) {
             {staleNote && <span className="home-weather__stale">{staleNote}</span>}
             {todays && (
               <span className="home-weather__brief tabular">
-                High {deg(todays.tempMax)} · Low {deg(todays.tempMin)} · Rain {Math.round(todays.precipitationChance)}%
+                High {deg(todays.tempMax)} · Low {deg(todays.tempMin)}{todays.precipitationChance !== null && ` · Rain ${Math.round(todays.precipitationChance)}%`}
               </span>
             )}
           </div>
@@ -205,7 +205,7 @@ export function WeatherStrip({ now }: { now: Date }) {
                   </span>
                 </li>
               )}
-              {todays && (
+              {todays && todays.precipitationChance !== null && (
                 <li title="Chance of rain today">
                   <Umbrella size={14} aria-hidden />
                   <span className="tabular">{Math.round(todays.precipitationChance)}%</span>
@@ -230,13 +230,13 @@ export function WeatherStrip({ now }: { now: Date }) {
       {hours.length > 1 && (
         <ol className="home-weather__hours" id={`${moreId}-hours`} aria-label="Next 12 hours" tabIndex={0}>
           {hours.map((h, i) => {
-            const chance = Math.round(h.precipitationChance);
+            const chance = h.precipitationChance === null ? null : Math.round(h.precipitationChance);
             return (
               <li key={h.time} className={clsx('home-hour', i === 0 && 'is-now')}>
                 <span className="home-hour__time">{i === 0 ? 'Now' : clock(h.time)}</span>
                 <WeatherIcon condition={h.condition} isDay={h.isDay} size={22} label={h.condition.replace('-', ' ')} />
                 <span className="home-hour__temp tabular">{deg(h.temperature)}</span>
-                <span className={clsx('home-hour__rain tabular', chance < 20 && 'is-dry')}>{chance >= 20 ? `${chance}%` : '–'}</span>
+                <span className={clsx('home-hour__rain tabular', chance !== null && chance < 20 && 'is-dry')}>{chance !== null && chance >= 20 ? `${chance}%` : '–'}</span>
               </li>
             );
           })}

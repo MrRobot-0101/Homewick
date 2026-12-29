@@ -120,14 +120,14 @@ const CONDITION_PENALTY: Record<WeatherCondition, number> = {
  * 16–24 °C high), wind above a stiff breeze, and the kind of weather itself.
  */
 export function outdoorScore(
-  day: { condition: WeatherCondition; tempMax: number; precipitationChance: number; precipitationMm: number; windSpeedMax: number },
+  day: { condition: WeatherCondition; tempMax: number; precipitationChance: number | null; precipitationMm: number; windSpeedMax: number },
   units: Units,
 ): number {
   const tempC = units === 'imperial' ? ((day.tempMax - 32) * 5) / 9 : day.tempMax;
   const windKmh = units === 'imperial' ? day.windSpeedMax * 1.609344 : day.windSpeedMax;
 
   let score = 100;
-  score -= 0.35 * clamp(day.precipitationChance, 0, 100);
+  if (day.precipitationChance !== null) score -= 0.35 * clamp(day.precipitationChance, 0, 100);
   score -= Math.min(25, Math.max(0, day.precipitationMm) * 2.5);
   if (tempC < 16) score -= Math.min(35, (16 - tempC) * 2.5);
   else if (tempC > 24) score -= Math.min(30, (tempC - 24) * 3);
@@ -225,7 +225,7 @@ export function parseOpenMeteo(raw: unknown, tz: string, units: Units, fetchedAt
       time,
       temperature,
       condition: describeWeatherCode(hCode[i], isDay).condition,
-      precipitationChance: percent(hRain[i]),
+      precipitationChance: num(hRain[i]) === null ? null : percent(hRain[i]),
       isDay,
     });
   });
@@ -250,7 +250,7 @@ export function parseOpenMeteo(raw: unknown, tz: string, units: Units, fetchedAt
     const partial = {
       condition,
       tempMax,
-      precipitationChance: percent(dChance[i]),
+      precipitationChance: num(dChance[i]) === null ? null : percent(dChance[i]),
       precipitationMm: Math.max(0, num(dSum[i]) ?? 0),
       windSpeedMax: Math.max(0, num(dWind[i]) ?? 0),
     };

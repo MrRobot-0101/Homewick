@@ -1212,6 +1212,23 @@ describe('home: weather (MET Norway, the default provider)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps missing rain probability distinct from a measured zero', () => {
+    const step = (time: string, details: Record<string, number>) => ({
+      time,
+      data: { instant: { details: { air_temperature: 8 } }, next_1_hours: { summary: { symbol_code: 'rain' }, details } },
+    });
+    const raw = { properties: { timeseries: [
+      step('2026-12-06T15:00:00Z', { precipitation_amount: 4.3 }),
+      step('2026-12-06T16:00:00Z', { precipitation_amount: 0 }),
+      step('2026-12-07T08:00:00Z', { precipitation_amount: 0, probability_of_precipitation: 0 }),
+      step('2026-12-07T09:00:00Z', { precipitation_amount: 0, probability_of_precipitation: 0 }),
+    ] } };
+    const w = parseMetNorway(raw, { latitude: 51.45, longitude: -2.59 }, 'Europe/London', 'metric', NOW);
+    expect(w.days.map((d) => d.precipitationChance)).toEqual([null, 0]);
+    expect(w.days[0].precipitationMm).toBe(4.3);
+    expect(w.hours.map((h) => h.precipitationChance)).toEqual([null, null, 0, 0]);
+  });
+
   it('counts a period’s chance of rain for the day most of it falls in', () => {
     // A dry Saturday, then rain from 03:00 on Sunday: six-hourly periods, as further ahead.
     const step = (time: string, chance: number) => ({

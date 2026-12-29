@@ -1076,7 +1076,7 @@ const TOOL_DEFS: ToolDef[] = [
             time: isoLocal(ctx.tz, h.time),
             temp: r(h.temperature),
             condition: h.condition,
-            rainChance: r(h.precipitationChance),
+            rainChance: h.precipitationChance,
           })),
           daily: (w.daily ?? []).slice(0, 10).map((d) => ({
             date: d.date,
@@ -1084,7 +1084,7 @@ const TOOL_DEFS: ToolDef[] = [
             summary: d.summary,
             min: r(d.tempMin),
             max: r(d.tempMax),
-            rainChance: r(d.precipitationChance),
+            rainChance: d.precipitationChance,
             rainMm: Math.round(d.precipitationMm * 10) / 10,
             wind: r(d.windSpeedMax),
             outdoorScore: r(d.outdoorScore),

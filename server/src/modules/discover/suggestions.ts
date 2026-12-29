@@ -219,7 +219,7 @@ function analyseWeather(day: WeatherDay, units: 'metric' | 'imperial'): Wx {
   const heavy = c === 'heavy-rain' || c === 'thunder';
   const snow = c === 'snow';
   const wet =
-    heavy || snow || c === 'rain' || c === 'sleet' || chance >= 60 || (c === 'drizzle' && chance >= 40) || day.outdoorScore < 30;
+    heavy || snow || c === 'rain' || c === 'sleet' || (chance !== null && chance >= 60) || (c === 'drizzle' && (chance === null || chance >= 40)) || day.outdoorScore < 30;
   return {
     raw: day,
     tempC,
@@ -229,7 +229,7 @@ function analyseWeather(day: WeatherDay, units: 'metric' | 'imperial'): Wx {
     heavy,
     snow,
     good: !wet && day.outdoorScore >= 60,
-    clear: (c === 'clear' || c === 'partly-cloudy') && chance < 30,
+    clear: (c === 'clear' || c === 'partly-cloudy') && chance !== null && chance < 30,
   };
 }
 
@@ -254,7 +254,7 @@ function wetLead(wx: Wx): string {
     case 'thunder':
       return 'Thunderstorms forecast';
     default:
-      return wx.raw.precipitationChance >= 60 ? 'Showers likely' : wx.windKmh >= 45 ? 'Wild and windy' : 'Grim weather forecast';
+      return wx.raw.precipitationChance !== null && wx.raw.precipitationChance >= 60 ? 'Showers likely' : wx.windKmh >= 45 ? 'Wild and windy' : 'Grim weather forecast';
   }
 }
 

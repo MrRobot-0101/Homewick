@@ -166,14 +166,14 @@ export function wetDuring(forecast: WeatherForecast | null, tz: string, ev: Ev):
       return t + 60 * 60_000 > from && t < to;
     });
     if (hours.length > 0) {
-      const wet = hours.find((h) => h.precipitationChance >= 55 || (WET.has(h.condition) && h.precipitationChance >= 35));
+      const wet = hours.find((h) => h.precipitationChance === null ? WET.has(h.condition) : h.precipitationChance >= 55 || (WET.has(h.condition) && h.precipitationChance >= 35));
       if (!wet) return null;
       return { what: wetKind(wet.condition), time: localTime(tz, new Date(Math.max(new Date(wet.time).getTime(), from))) };
     }
   }
   const day = (forecast.daily ?? []).find((d) => d.date === ev.date);
   if (!day) return null;
-  if (day.precipitationChance >= 60 || (WET.has(day.condition) && day.precipitationChance >= 40)) {
+  if (day.precipitationChance === null ? WET.has(day.condition) : day.precipitationChance >= 60 || (WET.has(day.condition) && day.precipitationChance >= 40)) {
     return { what: wetKind(day.condition), time: null };
   }
   return null;
@@ -219,7 +219,7 @@ export interface BriefingFacts {
   weather: {
     available: boolean;
     unit: '°C' | '°F';
-    days: { date: IsoDate; summary: string; min: number; max: number; rainChance: number; outdoorScore: number }[];
+    days: { date: IsoDate; summary: string; min: number; max: number; rainChance: number | null; outdoorScore: number }[];
   };
   /** Outdoor-looking plans that the forecast threatens. */
   weatherWarnings: { title: string; date: IsoDate; time: string | null; what: WetKind }[];
@@ -368,7 +368,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
       summary: d.summary,
       min: Math.round(d.tempMin),
       max: Math.round(d.tempMax),
-      rainChance: Math.round(d.precipitationChance),
+      rainChance: d.precipitationChance,
       outdoorScore: Math.round(d.outdoorScore),
     }));
 
@@ -523,7 +523,7 @@ function weatherSentence(facts: BriefingFacts, date: IsoDate): string | null {
   const day = facts.weather.days.find((d) => d.date === date);
   if (!day) return null;
   const u = facts.weather.unit;
-  const rain = day.rainChance >= 30 ? `, ${day.rainChance}% chance of rain` : '';
+  const rain = day.rainChance !== null && day.rainChance >= 30 ? `, ${day.rainChance}% chance of rain` : '';
   return `${day.summary}, ${day.min}${u} to ${day.max}${u}${rain}.`;
 }
 
