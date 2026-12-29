@@ -286,6 +286,20 @@ describe('what is said about a person', () => {
     expect(plainLine('uses the peanut butter')).toBe(true);
   });
 
+  it('omits postcodes from the home location even when no town is available', async () => {
+    t = await createTestApp();
+    const members = t.app.listMembers();
+    for (const [locationName, expected] of [
+      ['BS1 4DJ, Bristol', 'Bristol'], ['bs14dj', 'not set'], ['BS1', 'not set'],
+      ['London SW1A 1AA', 'London'], ['GIR 0AA', 'not set'], ['Bristol', 'Bristol'],
+    ]) {
+      const settings = { ...t.app.settings.get(), locationName };
+      const result = buildContext({ settings, members, me: members[0], now: NOW });
+      expect(result.split('\n')).toContain('Home location: ' + expected);
+      expect(settings.locationName).toBe(locationName);
+    }
+  });
+
   it('builds the prompt without the household name, a date of birth or anything about allergies', async () => {
     t = await createTestApp();
     await family(t);
@@ -312,6 +326,9 @@ describe('what reaches a provider', () => {
     const state = assistantState(t.app);
     state.now = () => NOW;
     const { soup } = await family(t);
+    const locationName = 'BS1 4DJ, Bristol';
+    expect((await t.api('PATCH', '/api/settings', { locationName })).status).toBe(200);
+    expect(t.app.settings.get().locationName).toBe(locationName);
     expect((await t.api('PUT', '/api/meals/plan', { date: TODAY, recipeId: soup.id })).status).toBe(200);
     const model = addProvider(state, [
       { tools: [{ name: 'get_family', input: {} }, { name: 'get_meal_planning_context', input: {} }, { name: 'get_meals', input: {} }, { name: 'get_meals', input: { view: 'use_it_up' } }] },
@@ -324,6 +341,7 @@ describe('what reaches a provider', () => {
     expect(model.requests).toHaveLength(3);
     const sent = model.sent();
     expectNone(sent, [...NEVER, ...HEALTH]);
+    expect(sent).not.toMatch(/BS1\s*4DJ/i);
     // Birthdays are listed without ages.
     expect(sent).not.toMatch(/turns \d/i);
     // What Ember does get: names, roles, a child's age, the town, a birthday's day, and that dietary needs are not shared.

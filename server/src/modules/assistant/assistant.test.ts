@@ -1545,6 +1545,14 @@ describe('assistant module', () => {
       }
     });
 
+    it('keeps the town but removes the home postcode from weather results sent to Ember', async () => {
+      const weather: InjectFn = async () => json(200, { ...forecast(['2026-06-08']), locationName: 'bs14dj, Bristol' });
+      const result = await runTool('get_weather', {}, context(weather));
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.content)).toMatchObject({ available: true, location: 'Bristol' });
+      expect(result.content.toLowerCase()).not.toContain('bs14dj');
+    });
+
     it('never passes coordinates on, and tolerates modules that are not there', async () => {
       const robin = await t.addMember({ name: 'Robin', role: 'adult' });
       const located: InjectFn = async () =>

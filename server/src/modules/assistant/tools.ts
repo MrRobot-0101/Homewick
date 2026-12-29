@@ -7,6 +7,7 @@
  * time and names (not UTC and IDs) to the model, keep results small, and report
  * each successful write as an `AssistantAction` chip.
  */
+import { withoutPostcode } from '../../core/location-label.js';
 import { needsConfirmation, policyRefusal, WRITES_WORDS, type PolicyAudience } from './tool-policy.js';
 import { onlyOwnWords } from './own-words.js';
 import type { FastifyInstance } from 'fastify';
@@ -1066,7 +1067,7 @@ const TOOL_DEFS: ToolDef[] = [
         data: {
           available: true,
           ...(w.stale && w.fetchedAt ? { stale: `Couldn't update: this forecast is from ${isoLocal(ctx.tz, w.fetchedAt)}. Say so.` } : {}),
-          location: w.locationName,
+          location: withoutPostcode(w.locationName ?? ''),
           units: w.units === 'imperial' ? '°F, mph' : '°C, km/h',
           ...(w.current
             ? { now: { summary: w.current.summary, temp: r(w.current.temperature), feelsLike: r(w.current.feelsLike), wind: r(w.current.windSpeed) } }
