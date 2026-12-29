@@ -143,6 +143,8 @@ export function excludedBecause(p: PlannerPlace, input: EngineInput, role: 'main
   if (p.kind === 'lead') return 'a lead, not a place';
   if (p.kind === 'at-home') return effects.atHomeOnly ? homeIdeaRuledOut(p, input) : 'at home';
   if (effects.atHomeOnly) return 'staying at home';
+  // A brief sightseeing stop can accompany a day out. Never stretch it to fill the main visit.
+  if (role === 'main' && effects.dayOut && !p.event && p.typicalMinutes.max <= 30) return 'too short for the main visit';
   if (p.status !== 'open') return p.status === 'temporarily-closed' ? 'temporarily closed' : p.status;
   if (askedToLeaveOut(p, input)) return LEFT_OUT;
   if (role === 'meal' && taste.foodDislikes.some((d) => p.name.toLowerCase().includes(d.toLowerCase()))) return LEFT_OUT;
@@ -498,7 +500,7 @@ function menuFor(input: EngineInput): Menu {
     meals: () => (meals ??= input.places.filter((p) => isMealPlace(p) && excludedBecause(p, input, 'meal') === null)),
     extras: () => (extras ??= input.places
       .filter((p) => !isMealPlace(p) && !p.event && excludedBecause(p, input, 'extra') === null)
-      .filter((p) => p.fee === 'free' || (p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? Infinity) <= 600)
+      .filter((p) => p.fee === 'free' || (input.effects.dayOut && p.fee === 'unknown' && !p.prices.length && p.categories.includes('park')) || (p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? Infinity) <= 600)
       .filter((p) => p.typicalMinutes.min <= 90)
       .sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))),
   };
@@ -528,13 +530,18 @@ export function mealRank(p: PlannerPlace, input: EngineInput, leg: PlanTravelLeg
   return cheap + leg.minutes / 3 + parking - Math.min(6, input.taste.weights.food ?? 0) - quality + (hash(input.seed + p.id) % 3);
 }
 
-function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>, menu: Menu): PlannerPlace[] {
+function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>, menu: Menu, needsStop: boolean): PlannerPlace[] {
   const at = point(after)!;
   const mainGroup = after.categories.some((c) => WALKING.has(c) || c === 'accessible-route');
   const found: PlannerPlace[] = [];
   // The list is already best first, so the search stops as soon as there are enough near ones.
   for (const p of menu.extras()) {
-    if (exclude.has(p.id) || p.categories.some((c) => WALKING.has(c) || c === 'accessible-route') === mainGroup) continue;
+    if (exclude.has(p.id)) continue;
+    // A short city-centre itinerary can still fit a free gallery after lunch or a park with unlisted fees.
+    // The timeline checks opening hours, travel and budget, keeping every unknown charge visible.
+    if (!needsStop && p.fee === 'unknown' && !p.prices.length) continue;
+    const sameGroup = p.categories.some((c) => WALKING.has(c) || c === 'accessible-route') === mainGroup;
+    if (sameGroup && !(needsStop && p.fee === 'free' && p.categories.some(c => c === 'gallery' || c === 'museum'))) continue;
     if (estimateLeg(at, point(p)!, input.request.transport).minutes > EXTRA_MAX_FROM_LAST) continue;
     if (found.push(p) >= EXTRAS_TRIED) break;
   }
@@ -568,12 +575,13 @@ export function composeAround(main: PlannerPlace, input: EngineInput, planSeed: 
     if (!found) mealNote = meal === 'lunch' ? 'No lunch stop fits nearby: take a picnic or eat on the way' : 'No dinner stop fits nearby';
   }
   const spare = minutesOf(input.request.window.end) - best.returnAt;
-  if (spare >= 100 && !input.effects.shorterVisits && input.request.requirements.meal !== false) {
+  const needsStop = input.effects.dayOut && !isLongDay(best.option);
+  if ((spare >= 100 || (needsStop && spare >= 45)) && !input.effects.shorterVisits && input.request.requirements.meal !== false) {
     const used = new Set(sequence.map((p) => p.id));
-    for (const x of extraChoices(sequence[sequence.length - 1]!, input, used, menu)) {
+    for (const x of extraChoices(sequence[sequence.length - 1]!, input, used, menu, needsStop)) {
       const slots: Slot[] = [...sequence.map((p) => ({ place: p, role: (p === main ? 'main' : isMealPlace(p) ? 'meal' : 'extra') as Slot['role'] })), { place: x, role: 'extra' }];
       const tl = buildTimeline(slots, input, planSeed);
-      if (tl.ok) {
+      if (tl.ok && (!needsStop || isLongDay(tl.option))) {
         best = tl;
         sequence = slots.map((s) => s.place);
         break;

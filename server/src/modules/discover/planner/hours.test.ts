@@ -58,3 +58,10 @@ describe('planningHours: hours not listed are daytime only', () => {
     expect(planningHours(hoursOn('Mo-Su 10:00-23:00', SAT), SAT, true)).toMatchObject({ assumed: false, intervals: [[600, 1380]] });
   });
 });
+
+it('keeps winter closures when the time range contains spaces', () => {
+  const spec = 'Mo-Sa 10:00 - 16:30; Su 12:00 - 16:30; Nov-Mar Mo off; Nov-Mar We-Sa off';
+  expect(hoursOn(spec, '2027-01-09')).toMatchObject({ known: true, intervals: [] });
+  expect(spans(spec, '2027-01-10')).toEqual(['12:00-16:30']);
+  expect(spans(spec, '2027-06-12')).toEqual(['10:00-16:30']);
+});

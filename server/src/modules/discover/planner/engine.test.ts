@@ -8,7 +8,8 @@ import { partyFromIntent, readIntent } from './intent.js';
 import { modeEffects } from './modes.js';
 import { applyEdit } from './edits.js';
 import type { PlannerPlace } from './model.js';
-import { atHomeIdeas, fromLocalEvent } from './places.js';
+import { atHomeIdeas, fromLocalEvent, fromRegionalItem } from './places.js';
+import { osmItem } from '../sources/places/osm.js';
 import { isDayOutPlace } from './things.js';
 import { estimateLeg, KM_PER_MILE } from './travel.js';
 
@@ -522,4 +523,58 @@ describe('changing one thing', () => {
     const hall = r.pool.find((b) => b.main.id === 'fixture:tram-hall');
     if (hall) expect(applyEdit('less-walking', hall.option, base, 'test', byId).message).toMatch(/Every stop already suits|Changed for/);
   });
+});
+
+describe('short sights on a day out', () => {
+  const element = { type: 'node' as const, id: 1, lat: BLACKPOOL.latitude, lon: BLACKPOOL.longitude };
+  for (const historic of ['monument', 'memorial', 'cannon', 'wayside_cross']) {
+    it(`keeps a ${historic} available as a short stop without turning it into a three-hour attraction`, () => {
+      const row = osmItem({ ...element, tags: { name: 'Test sight', tourism: 'attraction', historic } }, new Date().toISOString())!;
+      const p = fromRegionalItem(row, null, new Date())!;
+      const day = input({}, { modes: ['big-day-out'] });
+      expect(p.typicalMinutes.max).toBeLessThanOrEqual(30);
+      expect(excludedBecause(p, day, 'main')).toBeTruthy();
+      expect(excludedBecause(p, day, 'extra')).toBeNull();
+      expect(excludedBecause(p, input(), 'main')).toBeNull();
+    });
+  }
+  it('keeps a museum in a historic building and leaves out private places', () => {
+    const tags = { name: 'Test museum', tourism: 'museum', historic: 'monument' };
+    const now = new Date().toISOString();
+    expect(osmItem({ ...element, tags }, now)?.osmTag).toBe('tourism=museum');
+    expect(osmItem({ ...element, tags: { ...tags, access: 'private' } }, now)).toBeNull();
+  });
+});
+
+describe('a compact town centre on a family day out', () => {
+  const place = (id: number, tags: Record<string, string>, min: number, max: number) => {
+    const row = osmItem({ type: 'node', id, lat: BLACKPOOL.latitude, lon: BLACKPOOL.longitude, tags }, new Date().toISOString())!;
+    return fromRegionalItem({ ...row, typicalMinutes: { min, max, basis: 'category-default' } }, null, new Date())!;
+  };
+  const main = place(1, { name: 'Town Museum', tourism: 'museum' }, 60, 150);
+  const lunch = place(2, { name: 'Lunch', amenity: 'cafe' }, 30, 60);
+  for (const extra of [
+    place(3, { name: 'Town Park', leisure: 'park' }, 30, 90),
+    place(4, { name: 'Art Gallery', tourism: 'gallery', fee: 'no' }, 45, 90),
+  ]) {
+    it(`can add ${extra.name} after lunch without promising a price`, () => {
+      const day = input({ places: [main, lunch, extra], party: { adults: 2, childAges: [6, 9] }, goingCount: 4 },
+        { modes: ['big-day-out'], window: { start: '10:00', end: '16:00' }, requirements: { ...request().requirements, meal: true } });
+      const option = plan(day).options.find(o => o.stops[0]?.title === main.name);
+      expect(option?.stops.map(s => s.title).slice(0, 3)).toEqual([main.name, lunch.name, extra.name]);
+      expect(option?.money.withinBudget).toBe('uncertain');
+      if (extra.fee === 'unknown') expect(option?.money.unknown).toContain(extra.name);
+    });
+  }
+});
+
+it('recognises a standalone closure notice without hiding scheduled openings', () => {
+  const row = osmItem({ type: 'node', id: 1, lat: BLACKPOOL.latitude, lon: BLACKPOOL.longitude,
+    tags: { name: 'Test museum', tourism: 'museum' } }, new Date().toISOString())!;
+  for (const openingHours of ['"closed for refurbishment"', 'Temporarily closed', 'off', 'closed for repairs']) {
+    const p = fromRegionalItem({ ...row, openingHours }, null, new Date())!;
+    expect(p.status).toBe('temporarily-closed');
+    expect(excludedBecause(p, input(), 'extra')).toBe('temporarily closed');
+  }
+  expect(fromRegionalItem({ ...row, openingHours: 'Tu-Su 10:00-17:00; Mo off' }, null, new Date())?.status).toBe('open');
 });

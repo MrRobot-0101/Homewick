@@ -117,6 +117,8 @@ export function categoriesForTags(t: Record<string, string>): string[] {
   return [...c];
 }
 
+const shortSights = ['monument', 'memorial', 'cannon', 'wayside_cross'];
+
 /** The one tag that says best what the place is ("amenity=cafe"), for how it is named and grouped. */
 export function osmTagFor(t: Record<string, string>): string | undefined {
   const pick = (key: string, values?: string[]) => (t[key] && (!values || values.includes(t[key]!)) ? `${key}=${t[key]}` : undefined);
@@ -126,6 +128,7 @@ export function osmTagFor(t: Record<string, string>): string | undefined {
     pick('leisure') ??
     pick('natural') ??
     pick('shop') ??
+    pick('historic', shortSights) ??
     pick('tourism') ??
     pick('amenity') ??
     pick('historic')
@@ -137,6 +140,7 @@ export function osmItem(e: OsmElement, checkedAt: string): SourcedPlace | null {
   const lat = e.lat ?? e.center?.lat;
   const lon = e.lon ?? e.center?.lon;
   if (!t.name || typeof lat !== 'number' || typeof lon !== 'number') return null;
+  if (['private', 'no', 'members', 'customers'].includes(t.access ?? '')) return null;
   // A pub that says it serves no food is not a place to eat.
   if (t.amenity === 'pub' && t.food === 'no') return null;
   const categories = categoriesForTags(t);
@@ -145,6 +149,8 @@ export function osmItem(e: OsmElement, checkedAt: string): SourcedPlace | null {
   const dog = t.dog === 'yes' ? 'yes' : t.dog === 'leashed' ? 'leashed' : t.dog === 'no' ? 'no' : 'unknown';
   const fee = t.fee === 'no' ? 'free' : t.fee === 'yes' ? 'paid' : t.fee === 'donation' ? 'donation' : 'unknown';
   const website = (t.website ?? t['contact:website'] ?? '').trim();
+  const osmTag = osmTagFor(t);
+  const quickStop = osmTag?.startsWith('historic=') && shortSights.includes(t.historic ?? '');
   const id = `${e.type}/${e.id}`;
   return {
     id: `osm-overpass:${id}`,
@@ -159,7 +165,8 @@ export function osmItem(e: OsmElement, checkedAt: string): SourcedPlace | null {
     status: t.disused === 'yes' || t['disused:amenity'] ? 'closed' : 'open',
     rights: { attribution: '© OpenStreetMap contributors, ODbL 1.0', aiSummaries: true, spokenBriefings: true, cacheMaxMinutes: 7 * 24 * 60, redistribution: true },
     openingHours: t.opening_hours ? t.opening_hours.slice(0, 255) : null,
-    osmTag: osmTagFor(t),
+    osmTag,
+    ...(quickStop ? { typicalMinutes: { min: 15, max: 30, basis: 'category-default' as const } } : {}),
     seasonalMonths: null,
     indoor,
     fee,

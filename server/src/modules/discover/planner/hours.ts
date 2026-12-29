@@ -120,7 +120,7 @@ function parseRule(raw: string): Rule | null {
       rule.closeUnknown = true;
       continue;
     }
-    const m = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/.exec(span.trim());
+    const m = /^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/.exec(span.trim());
     if (!m) return null;
     const a = toMinutes(m[1]!);
     let b = toMinutes(m[2]!, true);

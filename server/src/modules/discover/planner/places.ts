@@ -143,6 +143,10 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
   // An event needs times that can be read, and a status or season dates that are not words are not guessed at.
   if (item.type === 'event' && (!isTime(item.start) || (item.end != null && !isTime(item.end)))) return null;
   if ([item.status, item.fromDate, item.toDate].some((v) => v != null && typeof v !== 'string')) return null;
+  // Older catalogue rows may report an open venue with a standalone closure notice in opening_hours.
+  // Never treat a scheduled exception such as "Mo off" as a closure for the whole week.
+  const closure = typeof item.openingHours === 'string' &&
+    /^"?(?:off|(?:temporarily )?closed(?: for (?:refurbishment|renovations?|repairs?))?)"?$/i.test(item.openingHours.trim());
   const { lat, lon } = item.location;
   if (typeof lat !== 'number' || typeof lon !== 'number' || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const categories = Array.isArray(item.categories) ? item.categories.filter((c) => typeof c === 'string').slice(0, 12) : [];
@@ -181,7 +185,7 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     website: https(item.website),
     bookingUrl: null,
     evidenceUrl: https(item.evidenceUrl),
-    status: item.status ?? 'open',
+    status: closure && (!item.status || item.status === 'open') ? 'temporarily-closed' : item.status ?? 'open',
     rights,
     lastCheckedAt: textOrNull(item.lastCheckedAt),
     freshness: staleAfter ? (Date.parse(staleAfter) < now.getTime() ? 'stale' : 'fresh') : 'unknown',
