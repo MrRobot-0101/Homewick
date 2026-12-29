@@ -1,5 +1,9 @@
 # What’s new in Homewick
 
+## 0.9.22
+
+We’ve made bin reminders more reliable and fixed a problem that could show a 0% chance of rain when the forecast was missing. We’ve also improved privacy when you ask Ember about the weather.
+
 ## 0.9.21
 
 We’ve improved integration settings, simplified connected services and fixed incorrect status warnings.
@@ -26,12 +30,12 @@ We’ve fixed errors in dates and spending totals and improved privacy on shared
 
 Some children may need a new PIN or invitation to sign in again.
 
+<details>
+<summary>Earlier releases</summary>
+
 ## 0.9.15
 
 You can mark chores as done straight from a notification. We’ve also added festive touches to the wall display.
-
-<details>
-<summary>Earlier releases</summary>
 
 ## 0.9.14
 
