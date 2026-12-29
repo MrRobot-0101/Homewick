@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { pipeline } from 'node:stream/promises';
+import { streamUpload } from '../../core/upload-stream.js';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Album, AlbumWithPhotos, Photo, SearchHit, SessionRole, Visibility } from '@homewick/shared';
@@ -599,16 +599,7 @@ const mod: HomewickModule = {
           const tmp = storage.tmpFile(photoId);
           tmpIds.push(photoId);
           // Straight to disk: a 40 MB original never sits in memory.
-          await pipeline(
-            part.file,
-            async function* (source: AsyncIterable<Buffer>) {
-              for await (const chunk of source) {
-                arriving.take(chunk.length);
-                yield chunk;
-              }
-            },
-            fs.createWriteStream(tmp, { flags: 'wx' }),
-          );
+          await streamUpload(part.file, tmp, (bytes) => arriving.take(bytes));
           const size = (await fsp.stat(tmp)).size;
           if (size === 0 && !part.filename) {
             // An empty file input in a browser form — not an upload at all.

@@ -593,6 +593,7 @@ describe('photos: storage and the activity log', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe('storage_full');
     expect(written).toHaveBeenCalledTimes(3);
+    expect(fs.readdirSync(path.join(t.app.config.dataDir, 'photos', '.tmp'))).toEqual([]);
     expect(fs.readdirSync(albumDir(t, album.id))).toEqual([]);
     // Nothing is left counted once the request is over.
     expect((await upload(t, album.id, t.cookie)).status).toBe(200);
