@@ -930,6 +930,55 @@ describe('home: bins', () => {
     expect(extra.body.message).toContain('up to 50 bins');
   });
 
+  it('refuses a repeat interval that is not a whole number, on a new bin and on an edit', async () => {
+    const base = { name: 'Rubbish', startDate: '2026-12-03' };
+    const bin = await addBin({ ...base, rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH' });
+    for (const interval of ['x', '', '0', '-1', '+2', '1.5', '1,2', '1/2', '1e1', '0x2', 'Infinity', '1001', '2;INTERVAL=x', 'x;INTERVAL=2', '2;INTERVAL=3']) {
+      const rrule = `FREQ=WEEKLY;INTERVAL=${interval};BYDAY=TH`;
+      const made = await t.api('POST', '/api/bins', { ...base, rrule });
+      expect([interval, made.status, made.body]).toEqual([interval, 400, { error: 'validation', message: 'rrule: INTERVAL must be a whole number from 1 to 1000' }]);
+      expect([interval, (await t.api('PATCH', `/api/bins/${bin.id}`, { rrule })).status]).toEqual([interval, 400]);
+    }
+    // Nothing was added or changed, and the usual intervals are still taken.
+    expect((await t.api<Bin[]>('GET', '/api/bins')).body).toEqual([bin]);
+    for (const interval of ['1', '2', '3', '4', '52', '1000']) expect(normaliseBinRule(`FREQ=WEEKLY;INTERVAL=${interval}`, '2026-12-03')).toBe(`FREQ=WEEKLY;INTERVAL=${interval}`);
+  });
+
+  it('lives with a saved bin whose repeat interval cannot be read, and keeps everything about it', async () => {
+    const bad = await addBin({ name: 'Garden', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03', notes: 'Brown lid' });
+    const good = await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
+    const change = (await t.api<BinOverride>('POST', '/api/bins/overrides', { binId: bad.id, originalDate: '2026-12-24', newDate: '2026-12-28' })).body;
+    const save = t.app.db.prepare('UPDATE home_bins SET rrule = ? WHERE id = ?');
+    for (const interval of ['X', '', '0', '-1', '1.5', '1,2', '1/2', 'INFINITY', '1E999', '2;INTERVAL=X', 'X;INTERVAL=2']) {
+      const rrule = `FREQ=WEEKLY;INTERVAL=${interval}`;
+      save.run(rrule, bad.id);
+      // It has no collections, and the other bin is unaffected.
+      expect([interval, summary(await upcoming(14))]).toEqual([interval, ['2026-12-10 Food', '2026-12-17 Food']]);
+      expect((await t.api('POST', '/api/bins/overrides', { binId: bad.id, originalDate: '2026-12-10', newDate: null })).status).toBe(400);
+      expect((await t.api<Bin[]>('GET', '/api/bins')).body).toEqual([{ ...bad, rrule }, good]);
+      expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body).toEqual([change]);
+    }
+    // It can be renamed as it is; a new start date alone is refused, as the repeat still needs putting right.
+    expect((await t.api<Bin>('PATCH', `/api/bins/${bad.id}`, { name: 'Garden waste' })).body).toMatchObject({ name: 'Garden waste', notes: 'Brown lid' });
+    expect((await t.api('PATCH', `/api/bins/${bad.id}`, { startDate: '2026-12-10' })).status).toBe(400);
+    expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body).toEqual([change]);
+    // Choosing a schedule again brings the collections back, with the change made to one of them.
+    expect((await t.api('PATCH', `/api/bins/${bad.id}`, { rrule: 'FREQ=WEEKLY;BYDAY=TH' })).status).toBe(200);
+    expect(summary(await upcoming(24))).toEqual(['2026-12-10 Garden waste+Food', '2026-12-17 Garden waste+Food', '2026-12-24 Food', '2026-12-28 Garden waste (moved)']);
+  });
+
+  it('gives the same dates as before for saved intervals it can read, however they are written', () => {
+    const dates = (interval: string) => expandBinDates(`FREQ=WEEKLY;${interval}`, '2026-12-03', '2026-12-06', '2027-01-20');
+    const fortnightly = ['2026-12-17', '2026-12-31', '2027-01-14'];
+    for (const interval of ['INTERVAL=2', 'INTERVAL=2 ', 'INTERVAL= 2', 'INTERVAL=+2', 'INTERVAL=02']) expect([interval, dates(interval)]).toEqual([interval, fortnightly]);
+    expect(dates('INTERVAL=1')).toHaveLength(6);
+    expect(dates('BYDAY=TH')).toHaveLength(6);
+    expect(dates('INTERVAL=2000')).toEqual([]);
+    expect(expandBinDates('FREQ=DAILY;INTERVAL=10', '2026-12-03', '2026-12-06', '2027-01-05')).toEqual(['2026-12-13', '2026-12-23', '2027-01-02']);
+    expect(expandBinDates('FREQ=MONTHLY;INTERVAL=2;BYDAY=1MO', '2026-12-07', '2026-12-06', '2027-05-01')).toEqual(['2026-12-07', '2027-02-01', '2027-04-05']);
+    expect(expandBinDates('FREQ=WEEKLY;INTERVAL=2;COUNT=3', '2026-12-03', '2026-12-01', '2027-06-01')).toEqual(['2026-12-03', '2026-12-17', '2026-12-31']);
+  });
+
   it('lets only adults manage bins; everyone can see them', async () => {
     const bin = await addBin({ name: 'Rubbish', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
     const child = await t.addMember({ name: 'Robin', role: 'child' });
