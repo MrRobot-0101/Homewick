@@ -97,8 +97,14 @@ function bounded<T>(fn: () => T, timeoutMs = 250): T {
 
 const ALLOWED_FREQ = new Set([RRule.YEARLY, RRule.MONTHLY, RRule.WEEKLY, RRule.DAILY]);
 
+/** Every INTERVAL in a rule, as written: normally one, or none. */
+const intervalsOf = (rule: string): string[] => [...rule.matchAll(/(?:^|;)INTERVAL=([^;]*)/g)].map((m) => m[1]!);
+/** Whether a saved rule steps by whole periods. One that does not cannot be worked through, so it has no dates. */
+const hasUsableInterval = (rule: string): boolean => intervalsOf(rule).every((v) => Number.isInteger(Number(v)) && Number(v) >= 1);
+
 /** Bin days are whole calendar dates: build the rule in UTC, anchored at midnight on startDate. */
 function buildRule(rule: string, startDate: IsoDate) {
+  if (!hasUsableInterval(rule)) throw new Error('INTERVAL must be a whole number of 1 or more');
   const options = RRule.parseString(rule);
   if (options.freq === undefined || !ALLOWED_FREQ.has(options.freq)) throw new Error('FREQ must be DAILY, WEEKLY, MONTHLY or YEARLY');
   return new RRule({ ...options, dtstart: dayToUtc(startDate), tzid: undefined });
@@ -127,6 +133,10 @@ export function normaliseBinRule(input: string, startDate: IsoDate): string {
   }
   if (!/(^|;)FREQ=/.test(rule)) throw badRequest('rrule: FREQ is required, e.g. "FREQ=WEEKLY;BYDAY=TH"');
   if (/(^|;)BY(HOUR|MINUTE|SECOND)=/.test(rule)) throw badRequest('rrule: bin collections repeat by day, not by time');
+  const intervals = intervalsOf(rule);
+  if (intervals.length > 1 || !intervals.every((v) => /^\d{1,4}$/.test(v) && Number(v) >= 1 && Number(v) <= 1000)) {
+    throw badRequest('rrule: INTERVAL must be a whole number from 1 to 1000');
+  }
   let first: Date | null;
   try {
     first = bounded(() => buildRule(rule, startDate).after(dayToUtc(startDate), true));
@@ -452,6 +462,8 @@ export function registerBins(app: FastifyInstance): BinsInternals {
   const hasDates = (id: ID): boolean => (q.datesFor.all(id) as unknown[]).length > 0;
 
   function dropStaleOverrides(bin: BinRow, from?: IsoDate): void {
+    // Without a repeat that can be read, nobody can tell which changes are out of date: keep them all.
+    if (!hasUsableInterval(bin.rrule)) return;
     for (const o of q.overridesFor.all(bin.id) as OverrideRow[]) {
       if (from !== undefined && o.original_date < from) continue;
       if (!isScheduled(bin, o.original_date)) q.removeOverride.run(o.id);
