@@ -147,7 +147,7 @@ const GAS_KWH_PER_100FT3 = 31.77;
 /* ───────────────────────────── Usage maths (pure) ───────────────────────────── */
 
 /** What the usage maths needs from a reading; everything else is carried through. */
-type RawReading = Pick<HouseReading, 'id' | 'date' | 'value'> & Partial<Omit<HouseReading, 'usage' | 'days' | 'perDay'>>;
+type RawReading = { saveOrder?: number } & Pick<HouseReading, 'id' | 'date' | 'value'> & Partial<Omit<HouseReading, 'usage' | 'days' | 'perDay'>>;
 
 /**
  * "YYYY-MM-DD HH:mm": readings sort by when they were read, then by when they were saved. A correction that
@@ -155,12 +155,15 @@ type RawReading = Pick<HouseReading, 'id' | 'date' | 'value'> & Partial<Omit<Hou
  */
 const whenOf = (r: RawReading): string => `${r.date} ${r.time ?? '12:00'}`;
 const placeOf = (r: RawReading): string => r.sortAt ?? r.createdAt ?? '';
-const byWhen = (a: RawReading, b: RawReading): number => whenOf(a).localeCompare(whenOf(b)) || placeOf(a).localeCompare(placeOf(b)) || a.id.localeCompare(b.id);
+const byWhen = (a: RawReading, b: RawReading): number => whenOf(a).localeCompare(whenOf(b)) || placeOf(a).localeCompare(placeOf(b)) ||
+  (a.saveOrder ?? 0) - (b.saveOrder ?? 0) || a.id.localeCompare(b.id);
 
 /** Give each correction the place of the first reading it stands for. Takes all of a meter's readings, corrected ones too. */
 export function inPlace(readings: RawReading[]): RawReading[] {
-  const byId = new Map(readings.map((r) => [r.id, r]));
-  return readings.map((r) => {
+  // SQL supplies insertion order. A correction inherits that position even if saved timestamps tie.
+  const ordered = readings.map((r, saveOrder) => ({ ...r, saveOrder }));
+  const byId = new Map(ordered.map((r) => [r.id, r]));
+  return ordered.map((r) => {
     let first = r;
     const seen = new Set([r.id]);
     for (;;) {
@@ -169,7 +172,7 @@ export function inPlace(readings: RawReading[]): RawReading[] {
       seen.add(prev.id);
       first = prev;
     }
-    return first === r ? r : { ...r, sortAt: first.createdAt };
+    return first === r ? r : { ...r, sortAt: first.createdAt, saveOrder: first.saveOrder };
   });
 }
 
@@ -179,7 +182,7 @@ export function minutesBetween(a: { date: IsoDate; time: string }, b: { date: Is
   return Math.abs(at(a) - at(b)) / 60_000;
 }
 
-const fullReading = (r: RawReading): Omit<HouseReading, 'usage' | 'days' | 'perDay'> => ({
+const fullReading = ({ saveOrder: _saveOrder, ...r }: RawReading): Omit<HouseReading, 'usage' | 'days' | 'perDay'> => ({
   note: '',
   time: '12:00',
   source: 'manual',
@@ -465,13 +468,13 @@ export function registerUtilities(ctx: HouseCtx, settings: SettingsStore): Utili
     };
   }
 
-  const readingsOf = (meterId: string): ReadingRow[] => db.prepare('SELECT * FROM house_meter_readings WHERE meter_id = ?').all(meterId) as ReadingRow[];
+  const readingsOf = (meterId: string): ReadingRow[] => db.prepare('SELECT * FROM house_meter_readings WHERE meter_id = ? ORDER BY rowid').all(meterId) as ReadingRow[];
 
   function meters(): HouseMeter[] {
     const rows = db.prepare('SELECT * FROM house_meters ORDER BY created_at, rowid').all() as MeterRow[];
     if (!rows.length) return [];
     const byMeter = new Map<string, ReadingRow[]>();
-    for (const r of db.prepare('SELECT * FROM house_meter_readings').all() as ReadingRow[]) {
+    for (const r of db.prepare('SELECT * FROM house_meter_readings ORDER BY rowid').all() as ReadingRow[]) {
       const list = byMeter.get(r.meter_id);
       if (list) list.push(r);
       else byMeter.set(r.meter_id, [r]);

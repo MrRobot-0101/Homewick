@@ -58,6 +58,56 @@ afterEach(async () => {
 });
 
 describe('built-in backups', () => {
+  it('waits for setup before the first managed nightly copy and tests it on the next due tick', async () => {
+    const dataDir = tmp();
+    const setupToken = crypto.randomUUID();
+    vi.stubEnv('HOMEWICK_CLOUD', '1');
+    vi.stubEnv('HOMEWICK_INSTALLATION_ID', crypto.randomUUID());
+    vi.stubEnv('HOMEWICK_SETUP_TOKEN', setupToken);
+    vi.stubEnv('HOMEWICK_AI_GATEWAY_URL', 'https://ai.example.test');
+    vi.stubEnv('HOMEWICK_AI_GATEWAY_TOKEN', 'x'.repeat(48));
+    vi.stubEnv('BACKUP_ENABLED', '0');
+    vi.stubEnv('BACKUP_TIME', '00:00');
+    try {
+      const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'homewick.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+      apps.push(app);
+      const ctl = backupControl(app);
+      ctl.tempRoot = tmp();
+      expect(app.config.cloud).toBeTruthy();
+      await ctl.tick();
+      expect(app.db.prepare('SELECT state FROM backup_runs').all()).toEqual([]);
+      expect(app.db.prepare('SELECT state FROM backup_restore_tests').all()).toEqual([]);
+      const setup = await app.inject({
+        method: 'POST', url: '/api/auth/setup',
+        payload: { householdName: 'Test Family', member: { name: 'Alex', pin: TEST_PIN }, setupToken },
+      });
+      expect(setup.statusCode).toBe(200);
+      await ctl.tick();
+      await ctl.tick();
+      expect(app.db.prepare('SELECT kind, state FROM backup_runs').all()).toEqual([{ kind: 'nightly', state: 'verified' }]);
+      expect(app.db.prepare('SELECT state FROM backup_restore_tests').all()).toEqual([{ state: 'passed' }]);
+      expect((await scanBackups(ctl.dir))[0]!.manifest.tables.members).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('keeps reporting a memberless restore when managed backup history already exists', async () => {
+    const dataDir = tmp();
+    const app = await buildApp({
+      dataDir, dbFile: path.join(dataDir, 'homewick.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web'),
+      setupToken: crypto.randomUUID(),
+      cloud: { installationId: crypto.randomUUID(), licenceFile: path.join(dataDir, 'licence'), statusFile: path.join(dataDir, 'status.json') },
+    });
+    apps.push(app);
+    const ctl = backupControl(app);
+    ctl.tempRoot = tmp();
+    expect((await ctl.run('manual')).state).toBe('verified');
+    await ctl.tick(new Date('2026-12-29T14:00:00Z'));
+    expect(app.db.prepare("SELECT state FROM backup_runs WHERE kind = 'nightly'").get()).toEqual({ state: 'verified' });
+    expect(app.db.prepare('SELECT state FROM backup_restore_tests').get()).toEqual({ state: 'failed' });
+  });
+
   it('makes a verified backup with the database, files and a manifest', async () => {
     const { app, dataDir } = await household();
     const ctl = backupControl(app);

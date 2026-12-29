@@ -1,5 +1,9 @@
 # What’s new in Homewick
 
+## 0.9.23
+
+Ember now allows for shorter stops on days out and is less likely to suggest places that are closed. We’ve also fixed how corrected readings are ordered when you replace a meter.
+
 ## 0.9.22
 
 We’ve made bin reminders more reliable and fixed a problem that could show a 0% chance of rain when the forecast was missing. We’ve also improved privacy when you ask Ember about the weather.
@@ -24,14 +28,14 @@ Parents have more control over what children can see and change. We’ve also im
 
 If you run Homewick yourself, please update soon. Use HTTPS for Home Assistant connections outside your home network.
 
+<details>
+<summary>Earlier releases</summary>
+
 ## 0.9.17
 
 We’ve fixed errors in dates and spending totals and improved privacy on shared devices.
 
 Some children may need a new PIN or invitation to sign in again.
-
-<details>
-<summary>Earlier releases</summary>
 
 ## 0.9.15
 

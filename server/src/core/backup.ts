@@ -1600,6 +1600,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     if (!busy()) await clearOldRollbacks(app.config.dataDir, Boolean(cloud), at.getTime()).catch((err) => app.log.warn({ err }, "Data replaced by an old restore couldn't be deleted"));
     const s = settings();
     if (!s.enabled || busy()) return;
+    // A newly provisioned Cloud home can wait for its first admin for days. An empty copy
+    // cannot pass the member check and would consume the nightly slot before setup.
+    // Keep checking any installation with a backup history, even if its members disappear.
+    if (cloud && !q.lastRun.get() && !db.prepare('SELECT 1 FROM members LIMIT 1').get()) return;
     const zone = tz();
     const due = dueNight(s.time, zone, at);
     if (due === null) return;
