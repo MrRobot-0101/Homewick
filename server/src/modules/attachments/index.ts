@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { pipeline } from 'node:stream/promises';
+import { streamUpload } from '../../core/upload-stream.js';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Attachment, ID, SearchHit, SessionRole, StorageUsage, Visibility } from '@homewick/shared';
@@ -470,20 +470,13 @@ const mod: HomewickModule = {
           received.push(entry);
           // Straight to disk: a 40 MB file never sits in memory. Until the owner has been named and checked (a client that
           // sends it after the files), only a small amount is taken in, so a request that will be refused costs little.
-          await pipeline(
-            part.file,
-            async function* (source: AsyncIterable<Buffer>) {
-              for await (const chunk of source) {
-                if (!ownerChecked) {
-                  beforeOwner += chunk.length;
-                  if (beforeOwner > BYTES_BEFORE_OWNER) throw badRequest('Send ownerType and ownerId before the files');
-                }
-                arriving.take(chunk.length);
-                yield chunk;
-              }
-            },
-            fs.createWriteStream(storage.tmp(id), { flags: 'wx' }),
-          );
+          await streamUpload(part.file, storage.tmp(id), (bytes) => {
+            if (!ownerChecked) {
+              beforeOwner += bytes;
+              if (beforeOwner > BYTES_BEFORE_OWNER) throw badRequest('Send ownerType and ownerId before the files');
+            }
+            arriving.take(bytes);
+          });
           const size = (await fsp.stat(storage.tmp(id))).size;
           if (size === 0 && !part.filename) {
             // An empty file input in a browser form — not an upload at all.

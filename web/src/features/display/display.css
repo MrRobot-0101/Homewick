@@ -664,7 +664,7 @@
 }
 .wd-bins { flex-wrap: wrap; }
 .wd-bins__notes { flex: 1 1 100%; margin: 0; font-size: var(--fs-sm); }
-.wd--compact .wd-bins__notes { grid-column: 1 / -1; }
+.wd--landscape .wd-bins__notes, .wd--compact .wd-bins__notes { grid-column: 1 / -1; }
 .wd-bins__after { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wd-bins.is-urgent { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 /* Three pulses when the bins become urgent, then still: a loop would keep the screen redrawing for most of a day. */

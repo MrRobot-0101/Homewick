@@ -17,13 +17,18 @@ function rainOutlook(forecast: WeatherForecast, hourMs: number, fmt: (d: Date | 
   const hours: WeatherHour[] = forecast.hourly.filter((h) => new Date(h.time).getTime() >= hourMs).slice(0, 6);
   const snowy = (h: { condition: WeatherHour['condition'] }) => h.condition === 'snow' || h.condition === 'sleet';
   if (now && WET.has(now.condition)) {
-    const dry = hours.find((h) => h.precipitationChance < 30 && !WET.has(h.condition));
+    const dry = hours.find((h) => (h.precipitationChance === null || h.precipitationChance < 30) && !WET.has(h.condition));
     return { text: dry ? `Easing off around ${fmt(dry.time)}` : 'Set in for the next few hours', wet: true };
   }
   if (!hours.length) return { text: '', wet: false };
-  const peak = hours.reduce((a, b) => (b.precipitationChance > a.precipitationChance ? b : a));
+  const known = hours.filter((h): h is WeatherHour & { precipitationChance: number } => h.precipitationChance !== null);
+  if (known.length !== hours.length) {
+    const wet = hours.find((h) => WET.has(h.condition) || (h.precipitationChance !== null && h.precipitationChance >= 30));
+    return wet ? { text: `${snowy(wet) ? 'Snow' : 'Rain'} possible from ${fmt(wet.time)}`, wet: true } : { text: '', wet: false };
+  }
+  const peak = known.reduce((a, b) => (b.precipitationChance > a.precipitationChance ? b : a));
   if (peak.precipitationChance < 30) return { text: 'Dry for the next few hours', wet: false };
-  const first = hours.find((h) => h.precipitationChance >= 30) ?? peak;
+  const first = known.find((h) => h.precipitationChance >= 30) ?? peak;
   const what = snowy(first) ? 'snow' : 'rain';
   const pct = Math.round(peak.precipitationChance);
   const label = what === 'snow' ? 'Snow' : 'Rain';
@@ -90,10 +95,10 @@ export function WeatherDays({ forecast, className }: { forecast: WeatherForecast
             <b>{deg(d.tempMax)}</b>
             <i>{deg(d.tempMin)}</i>
           </span>
-          <span className={clsx('wd-day__rain', d.precipitationChance < 30 && 'is-dry')}>
+          {d.precipitationChance !== null && <span className={clsx('wd-day__rain', d.precipitationChance < 30 && 'is-dry')}>
             <Droplets aria-hidden />
             {Math.round(d.precipitationChance)}%
-          </span>
+          </span>}
         </li>
       ))}
     </ol>

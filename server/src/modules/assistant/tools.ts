@@ -7,6 +7,7 @@
  * time and names (not UTC and IDs) to the model, keep results small, and report
  * each successful write as an `AssistantAction` chip.
  */
+import { withoutPostcode } from '../../core/location-label.js';
 import { needsConfirmation, policyRefusal, WRITES_WORDS, type PolicyAudience } from './tool-policy.js';
 import { onlyOwnWords } from './own-words.js';
 import type { FastifyInstance } from 'fastify';
@@ -1066,7 +1067,7 @@ const TOOL_DEFS: ToolDef[] = [
         data: {
           available: true,
           ...(w.stale && w.fetchedAt ? { stale: `Couldn't update: this forecast is from ${isoLocal(ctx.tz, w.fetchedAt)}. Say so.` } : {}),
-          location: w.locationName,
+          location: withoutPostcode(w.locationName ?? ''),
           units: w.units === 'imperial' ? '°F, mph' : '°C, km/h',
           ...(w.current
             ? { now: { summary: w.current.summary, temp: r(w.current.temperature), feelsLike: r(w.current.feelsLike), wind: r(w.current.windSpeed) } }
@@ -1075,7 +1076,7 @@ const TOOL_DEFS: ToolDef[] = [
             time: isoLocal(ctx.tz, h.time),
             temp: r(h.temperature),
             condition: h.condition,
-            rainChance: r(h.precipitationChance),
+            rainChance: h.precipitationChance,
           })),
           daily: (w.daily ?? []).slice(0, 10).map((d) => ({
             date: d.date,
@@ -1083,7 +1084,7 @@ const TOOL_DEFS: ToolDef[] = [
             summary: d.summary,
             min: r(d.tempMin),
             max: r(d.tempMax),
-            rainChance: r(d.precipitationChance),
+            rainChance: d.precipitationChance,
             rainMm: Math.round(d.precipitationMm * 10) / 10,
             wind: r(d.windSpeedMax),
             outdoorScore: r(d.outdoorScore),

@@ -71,10 +71,10 @@ function wordEvents(data: Record<string, unknown>, when: string): string {
 function wordWeather(data: Record<string, unknown>): string {
   if (data.available === false) return "I can't see a forecast just now.";
   const now = data.now as { summary?: string; temp?: number } | undefined;
-  const days = Array.isArray(data.daily) ? (data.daily as { day?: string; summary?: string; min?: number; max?: number; rainChance?: number }[]) : [];
+  const days = Array.isArray(data.daily) ? (data.daily as { day?: string; summary?: string; min?: number; max?: number; rainChance?: number | null }[]) : [];
   const parts: string[] = [];
   if (now) parts.push(`Right now it's ${String(now.summary ?? '').toLowerCase()} and ${now.temp}°.`);
-  for (const d of days.slice(0, 3)) parts.push(`- **${d.day}**: ${d.summary}, ${d.min}° to ${d.max}°, ${d.rainChance}% chance of rain`);
+  for (const d of days.slice(0, 3)) parts.push(`- **${d.day}**: ${d.summary}, ${d.min}° to ${d.max}°${d.rainChance == null ? '' : `, ${d.rainChance}% chance of rain`}`);
   const wet = days.slice(0, 3).find((d) => (d.rainChance ?? 0) >= 50);
   if (wet) parts.push(`\nTake a coat on ${wet.day}.`);
   return parts.join('\n');

@@ -2044,12 +2044,24 @@ describe('council bins: Wyre’s own address list', () => {
     expect(lastArgs()).toEqual(['--uprn=100000000002', '--skip_get_url']);
   });
 
+  it('accepts a sparse, numbered address map and keeps each label with its own id', async () => {
+    await setUp();
+    stub(() => reply({ 4: WYRE_REPLY[1], 1: WYRE_REPLY[0] }));
+    const result = await search();
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual(WYRE_REPLY.map(({ uprn, label }) => ({ id: uprn, label })));
+  });
+
   it('an empty list is an empty answer; anything unexpected is "changed", never a guess', async () => {
     await setUp();
     stub(() => reply([]));
     expect((await search()).body).toEqual([]);
     const bad: [string, unknown][] = [
       ['an object', { uprn: '100000000001', label: 'x' }],
+      ['an empty object', {}],
+      ['a mixed map', { 1: WYRE_REPLY[0], error: WYRE_REPLY[1] }],
+      ['a bad numbered row', { 4: { uprn: 'abc', label: 'Invalid' } }],
+      ['too many numbered rows', Object.fromEntries(Array.from({ length: 301 }, (_, i) => [i, WYRE_REPLY[0]]))],
       ['not json', 'oops <html>'],
       ['an extra key', [{ uprn: '100000000001', label: 'x', other: 1 }]],
       ['a missing label', [{ uprn: '100000000001' }]],

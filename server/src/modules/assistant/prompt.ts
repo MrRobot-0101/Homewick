@@ -5,6 +5,7 @@
  * (same bytes for every member and every request), while `buildContext()`
  * carries everything that does — the household, who is asking, the clock.
  */
+import { withoutPostcode } from '../../core/location-label.js';
 import type { HouseholdSettings, Member, Role } from '@homewick/shared';
 import { addDays, localDate, localTime } from '../../core/util.js';
 import { fullDate, oneLine, shortDate } from './format.js';
@@ -131,7 +132,7 @@ export function buildContext({ settings, members, me, now, shareDietary = false 
 
   lines.push('# This household (reference details, refreshed with every message)');
   lines.push('');
-  lines.push(`Home location: ${oneLine(settings.locationName, 80) || 'not set'}`);
+  lines.push(`Home location: ${oneLine(withoutPostcode(settings.locationName ?? ''), 80) || 'not set'}`);
   lines.push(`Timezone: ${tz} (${utcOffsetLabel(tz, now)})`);
   lines.push(
     `Clock: ${settings.timeFormat === '12h' ? '12-hour (3pm, 3:30pm)' : '24-hour (15:00)'}. Units: ${

@@ -7,7 +7,7 @@ import type { Holiday, Member } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
-import { NextUp } from './NextUp';
+import { NextUp } from './NextUpCard';
 import { isoDate, relativeDay } from './time';
 
 type NoteKind = 'birthday' | 'bank' | 'school';

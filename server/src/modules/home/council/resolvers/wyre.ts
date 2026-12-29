@@ -2,7 +2,7 @@
  * Wyre Council's own address list.
  *
  * Wyre's bin page looks addresses up with `POST https://www.wyre.gov.uk/singlepoint_ajax/<postcode>`
- * (`Accept: application/json`, `X-Requested-With: XMLHttpRequest`). The answer is a JSON array of objects with exactly
+ * (`Accept: application/json`, `X-Requested-With: XMLHttpRequest`). The answer is an array or a sparse numbered object. Each address has exactly
  * two keys: `uprn` (digits) and `label` (the address line). Checked live once, on 2026-12-20, with the owner's consent.
  * Anything that is not exactly that is a `changed` failure rather than a guess.
  */
@@ -14,6 +14,14 @@ import { fetchCouncilText, isObject, MAX_ADDRESSES, parseJson, singleLine } from
 export const WYRE_HOST = 'www.wyre.gov.uk';
 
 export function parseWyreList(body: unknown): CouncilAddress[] {
+  // The council sometimes preserves numeric keys when filtering its list.
+  if (isObject(body)) {
+    const keys = Object.keys(body);
+    if (!keys.length || keys.length > MAX_ADDRESSES || !keys.every((k) => /^(0|[1-9]\d*)$/.test(k))) {
+      throw new LookupFailure('changed', 'not a numbered list');
+    }
+    body = Object.values(body);
+  }
   if (!Array.isArray(body) || body.length > MAX_ADDRESSES) throw new LookupFailure('changed', 'not a short list');
   return body.map((item) => {
     if (!isObject(item)) throw new LookupFailure('changed', 'item');

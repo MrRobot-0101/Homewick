@@ -194,24 +194,25 @@ export function parseMetNorway(raw: unknown, place: { latitude: number; longitud
   for (const s of series) {
     if (s.temp === null || !s.next1) continue;
     const isDay = isDayAt(s.time, s.next1.symbol);
+    const chance = s.next1.chance ?? s.next6?.chance;
     hours.push({
       time: new Date(s.time).toISOString(),
       temperature: t(s.temp),
       condition: describeMetSymbol(s.next1.symbol, isDay).condition,
-      precipitationChance: Math.round(Math.min(100, Math.max(0, s.next1.chance ?? s.next6?.chance ?? 0))),
+      precipitationChance: chance == null ? null : Math.round(Math.min(100, Math.max(0, chance))),
       isDay,
     });
   }
 
   // Days: group by household-local date. Rain is summed without counting a period twice (hourly periods
   // first, then six-hourly ones once the series thins out).
-  interface Acc { temps: number[]; mm: number; chance: number; windMs: number; uv: number; steps: Step[] }
+  interface Acc { temps: number[]; mm: number; chance: number | null; windMs: number; uv: number; steps: Step[] }
   const byDay = new Map<string, Acc>();
   let coveredUntil = -Infinity;
   for (const s of series) {
     const date = localDate(tz, new Date(s.time));
     let acc = byDay.get(date);
-    if (!acc) byDay.set(date, (acc = { temps: [], mm: 0, chance: 0, windMs: 0, uv: 0, steps: [] }));
+    if (!acc) byDay.set(date, (acc = { temps: [], mm: 0, chance: null, windMs: 0, uv: 0, steps: [] }));
     acc.steps.push(s);
     if (s.temp !== null) acc.temps.push(s.temp);
     if (s.windMs !== null) acc.windMs = Math.max(acc.windMs, s.windMs);
@@ -220,7 +221,8 @@ export function parseMetNorway(raw: unknown, place: { latitude: number; longitud
     // the six hours from 22:00 are mostly tomorrow's.
     const left = zonedToUtc(tz, addDays(date, 1), '00:00').getTime() - s.time;
     const mostly = (hours: number) => left > (hours * HOUR_MS) / 2;
-    acc.chance = Math.max(acc.chance, s.next1?.chance ?? (mostly(6) ? s.next6?.chance : null) ?? (mostly(12) ? s.next12?.chance : null) ?? 0);
+    const chance = s.next1?.chance ?? (mostly(6) ? s.next6?.chance : null) ?? (mostly(12) ? s.next12?.chance : null);
+    if (chance != null) acc.chance = Math.max(acc.chance ?? 0, chance);
     if (s.time >= coveredUntil) {
       if (s.next1 && s.next1.mm !== null) {
         acc.mm += s.next1.mm;
@@ -247,7 +249,7 @@ export function parseMetNorway(raw: unknown, place: { latitude: number; longitud
     const partial = {
       condition,
       tempMax: t(Math.max(...acc.temps)),
-      precipitationChance: Math.round(Math.min(100, acc.chance)),
+      precipitationChance: acc.chance === null ? null : Math.round(Math.min(100, acc.chance)),
       precipitationMm: round1(acc.mm),
       windSpeedMax: wind(acc.windMs),
     };

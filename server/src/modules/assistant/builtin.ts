@@ -90,15 +90,15 @@ async function weather(ctx: ToolContext): Promise<string | null> {
     location?: string;
     units?: string;
     now?: { summary: string; temp: number };
-    daily?: { day: string; summary: string; min: number; max: number; rainChance: number }[];
+    daily?: { day: string; summary: string; min: number; max: number; rainChance: number | null }[];
   }>('get_weather', {}, ctx);
   if (!w) return null;
   if (!w.available) return 'No forecast is available right now. The household location may need setting in Settings.';
   const deg = w.units?.startsWith('°F') ? '°F' : '°C';
   const today = w.daily?.[0];
   const parts: string[] = [];
-  if (w.now) parts.push(`Now in ${w.location}: ${w.now.summary.toLowerCase()}, ${w.now.temp}${deg}.`);
-  if (today) parts.push(`Today: ${today.summary.toLowerCase()}, ${today.min}–${today.max}${deg}, ${today.rainChance}% chance of rain.`);
+  if (w.now) parts.push(`Now${w.location ? " in " + w.location : ""}: ${w.now.summary.toLowerCase()}, ${w.now.temp}${deg}.`);
+  if (today) parts.push(`Today: ${today.summary.toLowerCase()}, ${today.min}–${today.max}${deg}${today.rainChance == null ? '' : `, ${today.rainChance}% chance of rain`}.`);
   const tomorrow = w.daily?.[1];
   if (tomorrow) parts.push(`Tomorrow: ${tomorrow.summary.toLowerCase()}, ${tomorrow.min}–${tomorrow.max}${deg}.`);
   return parts.join('\n') || null;

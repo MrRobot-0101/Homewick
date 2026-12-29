@@ -1164,8 +1164,8 @@ export interface WeatherHour {
   time: IsoDateTime;
   temperature: number;
   condition: WeatherCondition;
-  /** 0–100 */
-  precipitationChance: number;
+  /** 0–100, or null when the provider did not supply a probability. */
+  precipitationChance: number | null;
   isDay: boolean;
 }
 
@@ -1175,8 +1175,8 @@ export interface WeatherDay {
   summary: string;
   tempMax: number;
   tempMin: number;
-  /** 0–100 */
-  precipitationChance: number;
+  /** 0–100, or null when the provider did not supply a probability. */
+  precipitationChance: number | null;
   precipitationMm: number;
   windSpeedMax: number;
   sunrise: IsoDateTime;

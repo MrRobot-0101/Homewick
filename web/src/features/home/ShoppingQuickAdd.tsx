@@ -10,7 +10,7 @@ import { IconButton, TextInput, toastError } from '../../ui';
 import { listItemAddChange, listItemStandIn, useListItemToggle } from '../lists/data';
 import { splitShoppingText } from '../lists/util';
 import { HomeCard, Skeleton } from './parts';
-import { SHOPPING_INPUT_ID } from './QuickActions';
+import { SHOPPING_INPUT_ID } from './QuickActionsBar';
 import { itemName, shoppingChips, tickAnnouncement, tickLabel } from './shopping';
 import { pathId } from '../../lib/apiPath';
 
